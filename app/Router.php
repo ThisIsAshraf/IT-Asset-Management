@@ -728,6 +728,79 @@ final class Router
             redirect(url('maintenance'));
         }
 
+        // --- MAINTENANCE TICKET ACTIONS ---
+        if ($page === 'maintenance-update') {
+            Auth::requireRole(['Super Admin', 'IT Administrator']);
+            $ticketId = (int)($_POST['ticket_id'] ?? 0);
+            $status = $_POST['status'] ?? 'in_progress';
+            $vendorId = (int)($_POST['vendor_id'] ?? 0) ?: null;
+            $cost = is_numeric($_POST['cost'] ?? null) ? (float)$_POST['cost'] : null;
+            $notes = trim($_POST['notes'] ?? '');
+
+            if ($ticketId <= 0) {
+                flash('danger', 'Invalid maintenance record.');
+                redirect(url('maintenance'));
+            }
+
+            try {
+                $stmt = $pdo->prepare('UPDATE maintenance_records SET status = ?, vendor_id = ?, cost = ?, notes = CONCAT(IFNULL(notes, ""), "\n", ?), updated_at = NOW() WHERE id = ?');
+                $stmt->execute([$status, $vendorId, $cost, $notes ? date('Y-m-d H:i') . ": {$notes}" : '', $ticketId]);
+
+                audit('update_maintenance', 'maintenance', $ticketId, ['status' => $status, 'cost' => $cost]);
+                flash('success', 'Maintenance ticket updated.');
+            } catch (\Throwable $e) {
+                flash('danger', 'Failed to update ticket: ' . $e->getMessage());
+            }
+            redirect(url('maintenance'));
+        }
+
+        if ($page === 'maintenance-resolve') {
+            Auth::requireRole(['Super Admin', 'IT Administrator']);
+            $ticketId = (int)($_POST['ticket_id'] ?? 0);
+            $assetId = (int)($_POST['asset_id'] ?? 0);
+            $resolution = $_POST['resolution'] ?? 'repaired'; // repaired, irreparable
+            $finalCost = is_numeric($_POST['final_cost'] ?? null) ? (float)$_POST['final_cost'] : 0.00;
+            $notes = trim($_POST['completion_notes'] ?? '');
+
+            if ($ticketId <= 0 || $assetId <= 0) {
+                flash('danger', 'Invalid ticket or asset ID.');
+                redirect(url('maintenance'));
+            }
+
+            $pdo->beginTransaction();
+            try {
+                // Close ticket
+                $closeTicket = $pdo->prepare('UPDATE maintenance_records SET status = "completed", cost = ?, closed_at = NOW(), notes = CONCAT(IFNULL(notes, ""), "\n[Closed ", CURDATE(), "]: ", ?), updated_at = NOW() WHERE id = ?');
+                $closeTicket->execute([$finalCost, $notes ?: 'Service completed.', $ticketId]);
+
+                // Update asset status
+                if ($resolution === 'irreparable') {
+                    $upAsset = $pdo->prepare('UPDATE assets SET status = "retired", condition_status = "damaged", retired_at = NOW(), updated_at = NOW() WHERE id = ?');
+                    $upAsset->execute([$assetId]);
+
+                    $insDisp = $pdo->prepare('INSERT INTO asset_disposals(asset_id, disposal_date, disposal_method, salvage_value, currency, reason, authorized_by, created_at) VALUES (?, CURDATE(), "scrapped", 0.00, "USD", ?, ?, NOW())');
+                    $insDisp->execute([$assetId, 'Decommissioned following failed maintenance ticket #' . $ticketId, $uid]);
+                } else {
+                    $newCondition = $_POST['condition_status'] ?? 'good';
+                    $upAsset = $pdo->prepare('UPDATE assets SET status = "available", condition_status = ?, updated_at = NOW() WHERE id = ?');
+                    $upAsset->execute([$newCondition, $assetId]);
+                }
+
+                // Optional repair invoice upload
+                if (isset($_FILES['invoice']) && $_FILES['invoice']['error'] === UPLOAD_ERR_OK) {
+                    UploadService::store($_FILES['invoice'], 'maintenance', $ticketId, 'invoice', $uid);
+                }
+
+                $pdo->commit();
+                audit('resolve_maintenance', 'maintenance', $ticketId, ['resolution' => $resolution, 'final_cost' => $finalCost]);
+                flash('success', 'Ticket closed. Asset returned to ' . ($resolution === 'irreparable' ? 'retired' : 'available') . ' pool.');
+            } catch (\Throwable $e) {
+                $pdo->rollBack();
+                flash('danger', 'Failed to close ticket: ' . $e->getMessage());
+            }
+            redirect(url('maintenance'));
+        }
+
         if ($page === 'inventory-create') {
             $pdo->prepare("INSERT INTO inventory_sessions(name, branch_id, started_by, status, started_at) VALUES(?,?,?,'in_progress',NOW())")->execute([$_POST['name'], (int)$_POST['branch_id'], $uid]);
             $id = (int)$pdo->lastInsertId();
@@ -3257,57 +3330,204 @@ final class Router
     private static function maintenance(): void
     {
         $pdo = Database::pdo();
-        $assets = $pdo->query("SELECT id, asset_tag, name FROM assets WHERE status NOT IN ('retired') ORDER BY asset_tag")->fetchAll();
-        $rows = $pdo->query('SELECT m.*, a.asset_tag, a.name FROM maintenance_records m JOIN assets a ON a.id=m.asset_id ORDER BY m.id DESC')->fetchAll();
+        $assets = $pdo->query("SELECT id, asset_tag, name FROM assets WHERE status NOT IN ('retired') ORDER BY asset_tag ASC")->fetchAll();
+        $vendors = $pdo->query("SELECT id, name FROM vendors ORDER BY name ASC")->fetchAll();
 
-        self::layout('Maintenance & Repairs', function () use ($assets, $rows) { ?>
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white fw-bold">Log Repair Request</div>
-                <div class="card-body">
-                    <form method="post" action="<?= url('maintenance-create') ?>" class="row g-2">
-                        <?= csrf_field() ?>
-                        <div class="col-md-4">
-                            <select class="form-select" name="asset_id" required>
-                                <option value="">Select Asset...</option>
-                                <?php foreach ($assets as $a): ?>
-                                    <option value="<?= $a['id'] ?>"><?= e($a['asset_tag'] . ' — ' . $a['name']) ?></option>
-                                <?php endforeach; ?>
-                            </select>
+        $tab = $_GET['tab'] ?? 'open';
+        $statusWhere = ($tab === 'completed') ? "m.status IN ('completed', 'cancelled')" : "m.status IN ('open', 'in_progress')";
+
+        $stmt = $pdo->prepare("
+            SELECT m.*, a.asset_tag, a.name as asset_name, b.code as branch_code, v.name as vendor_name, u.name as opener_name,
+                   (SELECT id FROM attachments WHERE entity_type = 'maintenance' AND entity_id = m.id LIMIT 1) as invoice_att_id
+            FROM maintenance_records m
+            JOIN assets a ON a.id = m.asset_id
+            JOIN branches b ON b.id = a.branch_id
+            LEFT JOIN vendors v ON v.id = m.vendor_id
+            LEFT JOIN users u ON u.id = m.created_by
+            WHERE {$statusWhere}
+            ORDER BY m.id DESC
+        ");
+        $stmt->execute();
+        $tickets = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        self::layout('Maintenance & Repair Operations', function () use ($assets, $vendors, $tickets, $tab) { ?>
+            <div class="row g-4 mb-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Open Repair Ticket</div>
+                        <div class="card-body">
+                            <form method="post" action="<?= url('maintenance-create') ?>">
+                                <?= csrf_field() ?>
+                                <div class="mb-3">
+                                    <label class="form-label">Asset to Repair</label>
+                                    <select class="form-select" name="asset_id" required>
+                                        <option value="">Select Asset...</option>
+                                        <?php foreach ($assets as $a): ?>
+                                            <option value="<?= $a['id'] ?>"><?= e($a['asset_tag']) ?> — <?= e($a['name']) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <div class="form-text">Asset status will switch to "maintenance".</div>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Issue Summary</label>
+                                    <input class="form-control" name="issue" placeholder="e.g. Broken screen hinge, fan noise" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Assign Repair Vendor (Optional)</label>
+                                    <select class="form-select" name="vendor_id">
+                                        <option value="">Internal / In-House Repair</option>
+                                        <?php foreach ($vendors as $v): ?>
+                                            <option value="<?= $v['id'] ?>"><?= e($v['name']) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="row g-2 mb-3">
+                                    <div class="col-8">
+                                        <label class="form-label">Estimated Cost</label>
+                                        <input class="form-control" type="number" step="0.01" name="cost" placeholder="0.00">
+                                    </div>
+                                    <div class="col-4">
+                                        <label class="form-label">Currency</label>
+                                        <input class="form-control text-uppercase" name="currency" value="USD" maxlength="3">
+                                    </div>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Detailed Notes / Symptoms</label>
+                                    <textarea class="form-control" name="description" rows="2"></textarea>
+                                </div>
+                                <button class="btn btn-primary w-100">Dispatch to Maintenance</button>
+                            </form>
                         </div>
-                        <div class="col-md-4">
-                            <input class="form-control" name="issue" placeholder="Problem / Symptom" required>
-                        </div>
-                        <div class="col-md-2">
-                            <input class="form-control" name="cost" type="number" step=".01" placeholder="Est. Cost">
-                        </div>
-                        <div class="col-md-2">
-                            <button class="btn btn-primary w-100">Log Ticket</button>
-                        </div>
-                    </form>
+                    </div>
                 </div>
-            </div>
-            <div class="card shadow-sm">
-                <div class="table-responsive">
-                    <table class="table mb-0">
-                        <thead>
-                            <tr>
-                                <th>Asset</th>
-                                <th>Issue</th>
-                                <th>Status</th>
-                                <th>Cost</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($rows as $r): ?>
-                                <tr>
-                                    <td><span class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></span></td>
-                                    <td><?= e($r['issue']) ?></td>
-                                    <td><span class="badge text-bg-warning text-capitalize"><?= e($r['status']) ?></span></td>
-                                    <td><?= $r['cost'] ? e($r['currency'] . ' ' . number_format((float)$r['cost'], 2)) : '—' ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
+
+                <div class="col-lg-8">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                            <ul class="nav nav-pills card-header-pills">
+                                <li class="nav-item">
+                                    <a class="nav-link <?= $tab === 'open' ? 'active' : '' ?>" href="<?= url('maintenance', ['tab' => 'open']) ?>">Active Tickets</a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link <?= $tab === 'completed' ? 'active' : '' ?>" href="<?= url('maintenance', ['tab' => 'completed']) ?>">Resolved History</a>
+                                </li>
+                            </ul>
+                            <span class="badge bg-secondary"><?= count($tickets) ?> Records</span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Ticket #</th>
+                                        <th>Asset</th>
+                                        <th>Issue & Vendor</th>
+                                        <th>Cost</th>
+                                        <th>Status</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($tickets)): ?>
+                                        <tr>
+                                            <td colspan="6" class="text-center text-secondary py-4">No tickets in this view.</td>
+                                        </tr>
+                                    <?php endif; ?>
+                                    <?php foreach ($tickets as $t): ?>
+                                        <tr>
+                                            <td class="font-monospace fw-bold">#<?= $t['id'] ?></td>
+                                            <td>
+                                                <a href="<?= url('asset', ['id' => $t['asset_id']]) ?>" class="fw-bold font-monospace"><?= e($t['asset_tag']) ?></a>
+                                                <div class="small text-secondary"><?= e($t['asset_name']) ?> (<?= e($t['branch_code']) ?>)</div>
+                                            </td>
+                                            <td>
+                                                <div class="fw-semibold"><?= e($t['issue']) ?></div>
+                                                <div class="small text-secondary">
+                                                    Vendor: <?= e($t['vendor_name'] ?? 'In-House') ?> · Opened <?= e($t['opened_at']) ?>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <?= $t['cost'] ? e($t['currency'] . ' ' . number_format((float)$t['cost'], 2)) : '—' ?>
+                                            </td>
+                                            <td>
+                                                <?php
+                                                $badgeClass = match ($t['status']) {
+                                                    'open' => 'text-bg-warning',
+                                                    'in_progress' => 'text-bg-info',
+                                                    'completed' => 'text-bg-success',
+                                                    'cancelled' => 'text-bg-secondary',
+                                                    default => 'text-bg-light'
+                                                };
+                                                ?>
+                                                <span class="badge <?= $badgeClass ?> text-capitalize"><?= e(str_replace('_', ' ', $t['status'])) ?></span>
+                                            </td>
+                                            <td>
+                                                <?php if ($t['status'] !== 'completed' && $t['status'] !== 'cancelled'): ?>
+                                                    <button class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#resolveModal<?= $t['id'] ?>">Resolve</button>
+                                                <?php else: ?>
+                                                    <?php if ($t['invoice_att_id']): ?>
+                                                        <a href="<?= url('attachment', ['id' => $t['invoice_att_id']]) ?>" target="_blank" class="btn btn-sm btn-outline-primary">Invoice</a>
+                                                    <?php else: ?>
+                                                        <span class="text-secondary small">Closed <?= e($t['closed_at'] ?? '') ?></span>
+                                                    <?php endif; ?>
+                                                <?php endif; ?>
+
+                                                <!-- Resolve Modal -->
+                                                <div class="modal fade" id="resolveModal<?= $t['id'] ?>" tabindex="-1">
+                                                    <div class="modal-dialog">
+                                                        <div class="modal-content">
+                                                            <div class="modal-header">
+                                                                <h5 class="modal-title fw-bold">Close Ticket #<?= $t['id'] ?> (<?= e($t['asset_tag']) ?>)</h5>
+                                                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                                            </div>
+                                                            <form method="post" action="<?= url('maintenance-resolve') ?>" enctype="multipart/form-data">
+                                                                <div class="modal-body text-start">
+                                                                    <?= csrf_field() ?>
+                                                                    <input type="hidden" name="ticket_id" value="<?= $t['id'] ?>">
+                                                                    <input type="hidden" name="asset_id" value="<?= $t['asset_id'] ?>">
+
+                                                                    <div class="mb-3">
+                                                                        <label class="form-label">Service Outcome</label>
+                                                                        <select class="form-select" name="resolution" required>
+                                                                            <option value="repaired">Repaired & Functional (Return to Available Pool)</option>
+                                                                            <option value="irreparable">Irreparable (Mark as Retired / Scrapped)</option>
+                                                                        </select>
+                                                                    </div>
+                                                                    <div class="mb-3">
+                                                                        <label class="form-label">Post-Repair Condition</label>
+                                                                        <select class="form-select" name="condition_status">
+                                                                            <option value="good" selected>Good</option>
+                                                                            <option value="fair">Fair</option>
+                                                                            <option value="damaged">Damaged / Flawed</option>
+                                                                        </select>
+                                                                    </div>
+                                                                    <div class="mb-3">
+                                                                        <label class="form-label">Final Actual Cost (<?= e($t['currency'] ?? 'USD') ?>)</label>
+                                                                        <input class="form-control" type="number" step="0.01" name="final_cost" value="<?= e($t['cost'] ?? '0.00') ?>" required>
+                                                                    </div>
+                                                                    <div class="mb-3">
+                                                                        <label class="form-label">Attach Repair Invoice / Receipt (PDF or Image)</label>
+                                                                        <input class="form-control" type="file" name="invoice" accept=".pdf,.jpg,.jpeg,.png,.webp">
+                                                                    </div>
+                                                                    <div class="mb-3">
+                                                                        <label class="form-label">Completion / Work Notes</label>
+                                                                        <textarea class="form-control" name="completion_notes" rows="2" placeholder="Summary of work performed..."></textarea>
+                                                                    </div>
+                                                                </div>
+                                                                <div class="modal-footer">
+                                                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                                                    <button class="btn btn-success">Complete & Return Asset</button>
+                                                                </div>
+                                                            </form>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             </div>
         <?php });
