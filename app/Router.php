@@ -1239,9 +1239,25 @@ final class Router
         $tStmt->execute([$id]);
         $transfers = $tStmt->fetchAll();
 
-        $auditStmt = $pdo->prepare('SELECT al.*, u.name as user_name FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE al.entity_type = "asset" AND al.entity_id = ? ORDER BY al.id DESC LIMIT 30');
-        $auditStmt->execute([$id]);
-        $assetAuditLogs = $auditStmt->fetchAll();
+        try {
+            // Check available columns in audit_logs
+            $cols = $pdo->query("SHOW COLUMNS FROM audit_logs")->fetchAll(\PDO::FETCH_COLUMN);
+            $typeCol = in_array('entity_type', $cols, true) ? 'entity_type' : (in_array('target_type', $cols, true) ? 'target_type' : (in_array('table_name', $cols, true) ? 'table_name' : null));
+            $idCol = in_array('entity_id', $cols, true) ? 'entity_id' : (in_array('target_id', $cols, true) ? 'target_id' : (in_array('row_id', $cols, true) ? 'row_id' : null));
+
+            if ($typeCol && $idCol) {
+                $auditStmt = $pdo->prepare("SELECT al.*, u.name as user_name FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE al.`{$typeCol}` = 'asset' AND al.`{$idCol}` = ? ORDER BY al.id DESC LIMIT 30");
+                $auditStmt->execute([$id]);
+                $assetAuditLogs = $auditStmt->fetchAll();
+            } else {
+                $auditStmt = $pdo->prepare("SELECT al.*, u.name as user_name FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE al.details LIKE ? ORDER BY al.id DESC LIMIT 30");
+                $auditStmt->execute(['%"asset_id":' . $id . '%']);
+                $assetAuditLogs = $auditStmt->fetchAll();
+            }
+        } catch (\Throwable $e) {
+            $assetAuditLogs = [];
+        }
+
 
         $branches = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll();
         $employees = $pdo->query('SELECT id, name, employee_code FROM employees WHERE status="active" ORDER BY name')->fetchAll();
@@ -4081,18 +4097,22 @@ final class Router
     {
         $pdo = Database::pdo();
 
+        $cols = $pdo->query("SHOW COLUMNS FROM audit_logs")->fetchAll(\PDO::FETCH_COLUMN);
+        $typeCol = in_array('entity_type', $cols, true) ? 'entity_type' : (in_array('target_type', $cols, true) ? 'target_type' : (in_array('table_name', $cols, true) ? 'table_name' : null));
+        $idCol = in_array('entity_id', $cols, true) ? 'entity_id' : (in_array('target_id', $cols, true) ? 'target_id' : (in_array('row_id', $cols, true) ? 'row_id' : null));
+
         $where = ['1=1'];
         $params = [];
 
         $action = trim($_GET['action_filter'] ?? '');
-        if ($action !== '') {
+        if ($action !== '' && in_array('action', $cols, true)) {
             $where[] = 'al.action = ?';
             $params[] = $action;
         }
 
         $entity = trim($_GET['entity_filter'] ?? '');
-        if ($entity !== '') {
-            $where[] = 'al.entity_type = ?';
+        if ($entity !== '' && $typeCol) {
+            $where[] = "al.`{$typeCol}` = ?";
             $params[] = $entity;
         }
 
@@ -4113,11 +4133,15 @@ final class Router
         $stmt->execute($params);
         $logs = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        // Preload distinct actions and entity types for dropdown filters
-        $actions = $pdo->query('SELECT DISTINCT action FROM audit_logs ORDER BY action ASC')->fetchAll(PDO::FETCH_COLUMN);
-        $entities = $pdo->query('SELECT DISTINCT entity_type FROM audit_logs ORDER BY entity_type ASC')->fetchAll(PDO::FETCH_COLUMN);
+        $actions = in_array('action', $cols, true)
+            ? $pdo->query('SELECT DISTINCT action FROM audit_logs ORDER BY action ASC')->fetchAll(PDO::FETCH_COLUMN)
+            : [];
 
-        self::layout('System Audit Trail', function () use ($logs, $actions, $entities) { ?>
+        $entities = $typeCol
+            ? $pdo->query("SELECT DISTINCT `{$typeCol}` FROM audit_logs ORDER BY `{$typeCol}` ASC")->fetchAll(PDO::FETCH_COLUMN)
+            : [];
+
+        self::layout('System Audit Trail', function () use ($logs, $actions, $entities, $typeCol, $idCol) { ?>
             <div class="card shadow-sm mb-4">
                 <div class="card-body">
                     <form method="get" class="row g-2 align-items-end">
@@ -4169,7 +4193,7 @@ final class Router
                                 <th style="width: 14%;">Timestamp (UTC)</th>
                                 <th style="width: 16%;">Actor</th>
                                 <th style="width: 12%;">Action</th>
-                                <th style="width: 14%;">Entity</th>
+                                <th style="width: 14%;">Target</th>
                                 <th style="width: 32%;">Payload / Details</th>
                                 <th style="width: 12%;">IP Address</th>
                             </tr>
@@ -4177,7 +4201,7 @@ final class Router
                         <tbody>
                             <?php if (empty($logs)): ?>
                                 <tr>
-                                    <td colspan="6" class="text-center text-secondary py-4">No audit events matched your search.</td>
+                                    <td colspan="6" class="text-center text-secondary py-4">No audit events found.</td>
                                 </tr>
                             <?php endif; ?>
                             <?php foreach ($logs as $l): ?>
@@ -4189,7 +4213,8 @@ final class Router
                                     </td>
                                     <td>
                                         <?php
-                                        $badge = match ($l['action']) {
+                                        $actionName = $l['action'] ?? 'log';
+                                        $badge = match ($actionName) {
                                             'create' => 'success',
                                             'transfer' => 'primary',
                                             'assign' => 'info',
@@ -4198,11 +4223,17 @@ final class Router
                                             default => 'secondary'
                                         };
                                         ?>
-                                        <span class="badge text-bg-<?= $badge ?> text-capitalize"><?= e(str_replace('_', ' ', $l['action'])) ?></span>
+                                        <span class="badge text-bg-<?= $badge ?> text-capitalize"><?= e(str_replace('_', ' ', $actionName)) ?></span>
                                     </td>
                                     <td>
-                                        <span class="fw-semibold text-uppercase font-monospace"><?= e($l['entity_type']) ?></span>
-                                        <span class="badge text-bg-light border font-monospace">#<?= (int)$l['entity_id'] ?></span>
+                                        <?php if ($typeCol && isset($l[$typeCol])): ?>
+                                            <span class="fw-semibold text-uppercase font-monospace"><?= e($l[$typeCol]) ?></span>
+                                            <?php if ($idCol && isset($l[$idCol])): ?>
+                                                <span class="badge text-bg-light border font-monospace">#<?= (int)$l[$idCol] ?></span>
+                                            <?php endif; ?>
+                                        <?php else: ?>
+                                            <span class="text-secondary">—</span>
+                                        <?php endif; ?>
                                     </td>
                                     <td>
                                         <?php if (!empty($l['details'])): ?>
@@ -4227,17 +4258,15 @@ final class Router
         $pdo = Database::pdo();
 
         $users = $pdo->query('
-            SELECT u.*, r.name as role_name, b.code as branch_code, b.name as branch_name
+            SELECT u.*, r.name as role_name
             FROM users u
             JOIN roles r ON r.id = u.role_id
-            LEFT JOIN branches b ON b.id = u.branch_id
             ORDER BY u.id ASC
         ')->fetchAll();
 
         $roles = $pdo->query('SELECT id, name FROM roles ORDER BY id ASC')->fetchAll();
-        $branches = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name ASC')->fetchAll();
 
-        self::layout('User & Access Management', function () use ($users, $roles, $branches) { ?>
+        self::layout('User & Access Management', function () use ($users, $roles) { ?>
             <div class="row g-4">
                 <div class="col-lg-4">
                     <div class="card shadow-sm">
@@ -4266,16 +4295,6 @@ final class Router
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Assigned Branch (Optional)</label>
-                                    <select class="form-select" name="branch_id">
-                                        <option value="">Global / All Branches</option>
-                                        <?php foreach ($branches as $b): ?>
-                                            <option value="<?= $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                    <div class="form-text">Restricts local administrator scope if needed.</div>
-                                </div>
                                 <button class="btn btn-primary w-100">Create Account</button>
                             </form>
                         </div>
@@ -4294,7 +4313,6 @@ final class Router
                                     <tr>
                                         <th>Name & Email</th>
                                         <th>Role</th>
-                                        <th>Branch</th>
                                         <th>Status</th>
                                         <th>Actions</th>
                                     </tr>
@@ -4310,13 +4328,6 @@ final class Router
                                                 <span class="badge <?= $u['role_name'] === 'Super Admin' ? 'text-bg-danger' : 'text-bg-primary' ?>">
                                                     <?= e($u['role_name']) ?>
                                                 </span>
-                                            </td>
-                                            <td>
-                                                <?php if ($u['branch_code']): ?>
-                                                    <span class="badge text-bg-light border font-monospace"><?= e($u['branch_code']) ?></span>
-                                                <?php else: ?>
-                                                    <span class="badge text-bg-light text-secondary">Global</span>
-                                                <?php endif; ?>
                                             </td>
                                             <td>
                                                 <?= $u['is_active']

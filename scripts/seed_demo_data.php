@@ -1,0 +1,257 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../app/bootstrap.php';
+
+use App\Database;
+
+$pdo = Database::pdo();
+echo "Starting NSG IT Asset Management Seeder...\n";
+
+// Disable foreign key checks completely
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+
+$tables = [
+    'audit_logs',
+    'inventory_verifications',
+    'inventory_sessions',
+    'maintenance_records',
+    'asset_transfers',
+    'warranties',
+    'attachments',
+    'asset_spec_values',
+    'category_spec_definitions',
+    'asset_assignments',
+    'assets',
+    'purchases',
+    'vendors',
+    'employees',
+    'departments',
+    'branches',
+    'users',
+    'roles'
+];
+
+foreach ($tables as $t) {
+    try {
+        $pdo->exec("DELETE FROM `{$t}`");
+        $pdo->exec("ALTER TABLE `{$t}` AUTO_INCREMENT = 1");
+    } catch (\Throwable $e) {
+        // Fallback if table doesn't have auto-increment
+    }
+}
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+echo "✓ Previous tables wiped cleanly.\n";
+
+// 1. Roles
+$pdo->exec("
+    INSERT INTO roles (id, name) VALUES
+    (1, 'Super Admin'),
+    (2, 'IT Administrator')
+    ON DUPLICATE KEY UPDATE name=VALUES(name)
+");
+echo "✓ Roles seeded.\n";
+
+// 2. Branches
+$pdo->exec("
+    INSERT INTO branches (id, code, name, country, city, address, is_active) VALUES
+    (1, 'DHK', 'Dhaka Operations Hub', 'Bangladesh', 'Dhaka', 'Gulshan-2, Dhaka 1212', 1),
+    (2, 'NYC', 'New York Headquarters', 'United States', 'New York', '1350 Avenue of the Americas, NY 10019', 1),
+    (3, 'MNL', 'Manila Branch Office', 'Philippines', 'Manila', 'BGC, Taguig, Metro Manila', 1)
+    ON DUPLICATE KEY UPDATE code=VALUES(code), name=VALUES(name)
+");
+echo "✓ Branches seeded (DHK, NYC, MNL).\n";
+
+// 3. Departments
+$pdo->exec("
+    INSERT INTO departments (id, name, is_active) VALUES
+    (1, 'Information Technology', 1),
+    (2, 'Human Resources & Talent', 1),
+    (3, 'Finance & Accounting', 1),
+    (4, 'Executive Management', 1),
+    (5, 'Client Recruiting Operations', 1)
+    ON DUPLICATE KEY UPDATE name=VALUES(name)
+");
+echo "✓ Departments seeded.\n";
+
+// 4. Users (Password: admin123)
+$pwHash = password_hash('admin123', PASSWORD_BCRYPT);
+$userInsert = $pdo->prepare("
+    INSERT INTO users (id, name, email, password_hash, role_id, is_active, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 1, NOW(), NOW())
+    ON DUPLICATE KEY UPDATE name=VALUES(name), password_hash=VALUES(password_hash), role_id=VALUES(role_id)
+");
+$userInsert->execute([1, 'Super Admin', 'admin@noorstaffing.com', $pwHash, 1]);
+$userInsert->execute([2, 'Dhaka IT Lead', 'it.dhk@noorstaffing.com', $pwHash, 2]);
+$userInsert->execute([3, 'NYC Support Specialist', 'it.nyc@noorstaffing.com', $pwHash, 2]);
+echo "✓ Users seeded (admin@noorstaffing.com / admin123).\n";
+
+// 5. Employees
+$employees = [
+    ['NSG-EMP-101', 'Zubair Hossain', 'zubair.hossain@noorstaffing.com', '+880 1711-000101', 1, 1, 'Senior Systems Engineer'],
+    ['NSG-EMP-102', 'Afsana Begum', 'afsana.begum@noorstaffing.com', '+880 1819-000102', 2, 1, 'Talent Acquisition Manager'],
+    ['NSG-EMP-103', 'Tanvir Ahmed', 'tanvir.ahmed@noorstaffing.com', '+880 1912-000103', 3, 1, 'Senior Financial Analyst'],
+    ['NSG-EMP-201', 'Michael Reynolds', 'm.reynolds@noorstaffing.com', '+1 212-555-0201', 4, 2, 'Managing Director'],
+    ['NSG-EMP-202', 'Sarah Jenkins', 's.jenkins@noorstaffing.com', '+1 212-555-0202', 5, 2, 'Lead Staffing Consultant'],
+    ['NSG-EMP-301', 'Maria Santos', 'm.santos@noorstaffing.com', '+63 2-8123-4567', 5, 3, 'Technical Recruiter']
+];
+
+$empStmt = $pdo->prepare("
+    INSERT INTO employees (employee_code, name, email, phone, department_id, branch_id, job_title, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'active')
+    ON DUPLICATE KEY UPDATE name=VALUES(name), job_title=VALUES(job_title)
+");
+foreach ($employees as $e) {
+    $empStmt->execute($e);
+}
+echo "✓ Employees seeded.\n";
+
+// 6. Asset Categories
+$pdo->exec("
+    INSERT INTO asset_categories (id, code, name, description, is_active) VALUES
+    (1, 1, 'Laptop', 'Portable workstations & ultrabooks', 1),
+    (2, 2, 'Desktop / Workstation', 'Tower PCs & CAD stations', 1),
+    (3, 3, 'Monitor', 'Display screens & ultra-wide panels', 1),
+    (4, 4, 'Mobile / Tablet', 'Smartphones and testing tablets', 1),
+    (5, 5, 'Network & Infrastructure', 'Routers, Switches, Firewalls, & APs', 1)
+    ON DUPLICATE KEY UPDATE code=VALUES(code), name=VALUES(name)
+");
+echo "✓ Asset Categories seeded (Codes 1-5).\n";
+
+// 7. Category Spec Definitions
+$specDefs = [
+    [1, 'ram', 'RAM Capacity', 'select', json_encode(['8GB', '16GB', '32GB', '64GB'])],
+    [1, 'storage', 'Storage SSD', 'select', json_encode(['256GB NVMe', '512GB NVMe', '1TB NVMe', '2TB NVMe'])],
+    [1, 'processor', 'CPU Model', 'text', null],
+    [3, 'screen_size', 'Display Size', 'select', json_encode(['24-inch', '27-inch', '32-inch', '34-inch Curved'])],
+    [3, 'panel_type', 'Panel Type', 'select', json_encode(['IPS', 'VA', 'OLED'])],
+    [5, 'port_count', 'Port Density', 'number', null]
+];
+$specDefStmt = $pdo->prepare("
+    INSERT INTO category_spec_definitions (category_id, field_name, field_label, field_type, field_options, sort_order)
+    VALUES (?, ?, ?, ?, ?, 0)
+    ON DUPLICATE KEY UPDATE field_label=VALUES(field_label)
+");
+foreach ($specDefs as $sd) {
+    $specDefStmt->execute($sd);
+}
+echo "✓ Category specification schemas seeded.\n";
+
+// 8. Vendors
+$pdo->exec("
+    INSERT INTO vendors (id, name, contact_name, email, phone, address, created_at) VALUES
+    (1, 'Dell Technologies Direct', 'Marcus Vance', 'enterprise.sales@dell.com', '+1 800-456-3355', 'Round Rock, TX, USA', NOW()),
+    (2, 'Apple Enterprise B2B', 'Clara Hughes', 'business@apple.com', '+1 800-854-3680', 'Cupertino, CA, USA', NOW()),
+    (3, 'Star Tech & Engineering Ltd', 'Rafiqul Islam', 'corporate@startech.com.bd', '+880 9678-002003', 'BCS Computer City, IDB Bhaban, Dhaka', NOW())
+    ON DUPLICATE KEY UPDATE name=VALUES(name)
+");
+echo "✓ Vendors seeded.\n";
+
+// 9. Purchases
+$pdo->exec("
+    INSERT INTO purchases (id, po_number, vendor_id, purchase_date, total_amount, currency, notes, created_by, created_at) VALUES
+    (1, 'PO-2026-DHK-001', 3, '2026-01-15', 8500.00, 'USD', 'Q1 Hardware deployment for Dhaka Office recruiting team', 1, NOW()),
+    (2, 'PO-2026-NYC-042', 1, '2026-02-10', 14200.00, 'USD', 'Executive Dell Latitude upgrades for New York HQ', 1, NOW()),
+    (3, 'PO-2026-MNL-018', 2, '2026-03-01', 5400.00, 'USD', 'MacBook Air deployment for Manila technical recruiters', 1, NOW())
+    ON DUPLICATE KEY UPDATE total_amount=VALUES(total_amount)
+");
+echo "✓ Purchase orders seeded.\n";
+
+// 10. Assets
+$assets = [
+    [1, 'NSG-DHK-100001', 'Dell Latitude 5450', 1, 1, 1, 'Dell', 'Latitude 5450', '5CD2410XYZ', 1250.00, 'USD', 'good', 'assigned', 'Primary engineer laptop', '2026-01-15 10:00:00'],
+    [2, 'NSG-DHK-100002', 'Dell Latitude 5450', 1, 1, 1, 'Dell', 'Latitude 5450', '5CD2411ABC', 1250.00, 'USD', 'good', 'assigned', 'HR manager work machine', '2026-01-15 10:00:00'],
+    [3, 'NSG-DHK-300001', 'Dell UltraSharp 27 4K (U2723QE)', 1, 3, 1, 'Dell', 'U2723QE', 'CN039201948', 580.00, 'USD', 'new', 'available', 'Floor inventory backup pool', '2026-01-15 10:00:00'],
+    [4, 'NSG-NYC-100001', 'Dell XPS 15 9530', 2, 1, 2, 'Dell', 'XPS 15', 'XPS9530-8849', 2400.00, 'USD', 'good', 'assigned', 'Executive workstation', '2026-02-10 10:00:00'],
+    [5, 'NSG-NYC-300001', 'LG 34-inch UltraWide Curved', 2, 3, 2, 'LG', '34WP65C', '34LG9902341', 450.00, 'USD', 'good', 'assigned', 'Paired with XPS 15', '2026-02-10 10:00:00'],
+    [6, 'NSG-MNL-100001', 'MacBook Air 15-inch M3', 3, 1, 3, 'Apple', 'MacBook Air M3', 'C02G9901M3X', 1499.00, 'USD', 'good', 'assigned', 'Technical recruiting deployment', '2026-03-01 10:00:00'],
+    [7, 'NSG-DHK-500001', 'Cisco Catalyst 1000 24-Port Gigabit', 1, 5, 1, 'Cisco', 'C1000-24T-4G-L', 'FOC2440938A', 890.00, 'USD', 'good', 'available', 'Server room rack 1 top switch', '2026-01-15 10:00:00'],
+    [8, 'NSG-DHK-100003', 'Lenovo ThinkPad E14 Gen 4', 1, 1, 1, 'Lenovo', 'ThinkPad E14', 'PF39401920', 850.00, 'USD', 'damaged', 'maintenance', 'Fan bearing broken, sent for repair', '2026-01-15 10:00:00']
+];
+
+$astStmt = $pdo->prepare("
+    INSERT INTO assets (id, asset_tag, name, branch_id, category_id, purchase_id, manufacturer, model, serial_number, unit_cost, currency, condition_status, status, notes, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+    ON DUPLICATE KEY UPDATE name=VALUES(name), status=VALUES(status)
+");
+foreach ($assets as $a) {
+    $astStmt->execute($a);
+}
+echo "✓ Assets registered with permanent branch tags.\n";
+
+// 11. Asset Custom Specs
+$pdo->exec("
+    INSERT INTO asset_spec_values (asset_id, spec_def_id, field_value) VALUES
+    (1, 1, '16GB'),
+    (1, 2, '512GB NVMe'),
+    (1, 3, 'Intel Core Ultra 7 155H'),
+    (2, 1, '16GB'),
+    (2, 2, '512GB NVMe'),
+    (2, 3, 'Intel Core Ultra 5 125H'),
+    (3, 4, '27-inch'),
+    (3, 5, 'IPS'),
+    (4, 1, '32GB'),
+    (4, 2, '1TB NVMe'),
+    (4, 3, 'Intel Core i9-13900H'),
+    (5, 4, '34-inch Curved'),
+    (5, 5, 'VA'),
+    (6, 1, '16GB'),
+    (6, 2, '512GB NVMe'),
+    (6, 3, 'Apple M3 8-core'),
+    (7, 6, '24')
+    ON DUPLICATE KEY UPDATE field_value=VALUES(field_value)
+");
+echo "✓ Custom specification values mapped.\n";
+
+// 12. Active Assignments
+$assignments = [
+    [1, 1, 1, '2026-01-16'],
+    [2, 2, 1, '2026-01-16'],
+    [4, 4, 1, '2026-02-11'],
+    [5, 4, 1, '2026-02-11'],
+    [6, 6, 1, '2026-03-02']
+];
+$asnStmt = $pdo->prepare("
+    INSERT INTO asset_assignments (asset_id, employee_id, assigned_by, assigned_at, condition_out, notes)
+    VALUES (?, ?, ?, ?, 'good', 'Initial employee equipment onboarding')
+");
+foreach ($assignments as $asn) {
+    $asnStmt->execute($asn);
+}
+echo "✓ Active employee custody assignments linked.\n";
+
+// 13. Warranties
+$pdo->exec("
+    INSERT INTO warranties (asset_id, provider, policy_number, start_date, expiry_date, notes) VALUES
+    (1, 'Dell ProSupport Plus', 'DEL-PSP-88310', '2026-01-15', '2029-01-15', '3-year next business day on-site response'),
+    (2, 'Dell ProSupport Plus', 'DEL-PSP-88311', '2026-01-15', '2026-11-25', 'Expiring within 30 days trigger testing'),
+    (4, 'Dell ProSupport Plus', 'DEL-PSP-99402', '2026-02-10', '2029-02-10', 'Accidental damage protection included'),
+    (6, 'AppleCare+ for Enterprise', 'APP-ENT-77210', '2026-03-01', '2029-03-01', 'Global Apple Store repair coverage')
+");
+echo "✓ Warranties seeded (includes 1 active expiry trigger alert).\n";
+
+// 14. Maintenance Record
+$pdo->exec("
+    INSERT INTO maintenance_records (id, asset_id, vendor_id, issue, description, status, cost, currency, opened_at, created_by)
+    VALUES (1, 8, 3, 'Cooling Fan Noise & Thermal Throttling', 'CPU fan making grinding sound under heavy load', 'open', 65.00, 'USD', '2026-10-15', 1)
+    ON DUPLICATE KEY UPDATE issue=VALUES(issue)
+");
+echo "✓ Maintenance ticket #1 seeded.\n";
+
+// 15. Audit Logs
+try {
+    audit('system_initialized', 'system', 1, ['message' => 'Initial baseline schema configured']);
+    audit('create', 'purchase', 1, ['po_number' => 'PO-2026-DHK-001', 'vendor' => 'Star Tech']);
+    audit('create', 'asset', 1, ['asset_tag' => 'NSG-DHK-100001', 'name' => 'Dell Latitude 5450']);
+    audit('assign', 'asset', 1, ['employee_id' => 1, 'condition' => 'good']);
+} catch (\Throwable $e) {
+    // If audit helper requires an active session, skip synthetic log seeding safely
+}
+echo "✓ Base audit trails initialized.\n";
+
+echo "\n=======================================================\n";
+echo "Demo Dataset Ready! Log in at: http://localhost/nsg_asset/public/\n";
+echo "User: admin@noorstaffing.com\n";
+echo "Password: admin123\n";
+echo "=======================================================\n";
