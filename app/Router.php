@@ -11,17 +11,26 @@ final class Router
         verify_csrf();
         $page = $_GET['page'] ?? 'dashboard';
 
+        // 1. Process all form submissions first
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            self::handlePost($page);
+            return;
+        }
+
+        // 2. Public / Guest GET Routes
         if ($page === 'login') {
             self::login();
             return;
         }
 
+        // 3. User Session Actions
         if ($page === 'logout') {
             Auth::requireLogin();
             Auth::logout();
             redirect(url('login'));
         }
 
+        // 4. APIs & Downloads
         if ($page === 'api-category-specs') {
             Auth::requireLogin();
             self::apiCategorySpecs();
@@ -97,12 +106,13 @@ final class Router
             UploadService::serve($attId);
         }
 
-        Auth::requireLogin();
-
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            self::handlePost($page);
+        if ($page === 'settings') {
+            \App\Controllers\SettingsController::index();
             return;
         }
+
+        // 5. Catch-all guard for internal views
+        Auth::requireLogin();
 
         self::render($page);
     }
@@ -110,7 +120,34 @@ final class Router
     private static function handlePost(string $page): void
     {
         $pdo = Database::pdo();
-        $uid = (int)Auth::user()['id'];
+        $currentUser = Auth::user();
+        $uid = $currentUser ? (int)($currentUser['id'] ?? 0) : 0;
+
+        // --- AUTHENTICATION (GUEST ACTION) ---
+        if ($page === 'login') {
+            $email = trim($_POST['email'] ?? '');
+            $password = $_POST['password'] ?? '';
+
+            if ($email === '' || $password === '') {
+                flash('danger', 'Please enter both your work email and password.');
+                redirect(url('login'));
+                return;
+            }
+
+            if (\App\Auth::login($email, $password)) {
+                $user = \App\Auth::user();
+                if (function_exists('audit')) {
+                    audit('login', 'user', (int)$user['id'], ['email' => $email]);
+                }
+                flash('success', 'Welcome back, ' . htmlspecialchars($user['name']) . '!');
+                redirect(url('dashboard'));
+                return;
+            }
+
+            flash('danger', 'Invalid work email address or password.');
+            redirect(url('login'));
+            return;
+        }
 
         // --- USER & RBAC ACTIONS ---
         if ($page === 'user-create') {
@@ -752,6 +789,123 @@ final class Router
                 flash('danger', 'Failed to update ticket: ' . $e->getMessage());
             }
             redirect(url('maintenance'));
+        }
+
+        // --- SITE SETTINGS & BRANDING ---
+        if ($page === 'settings-save') {
+            Auth::requireRole(['Super Admin']);
+            $pdo = Database::pdo();
+
+            $keys = [
+                'app_name',
+                'sidebar_bg',
+                'sidebar_text',
+                'sidebar_active',
+                'smtp_host',
+                'smtp_port',
+                'smtp_encryption',
+                'smtp_username',
+                'smtp_password',
+                'smtp_from_email',
+                'smtp_from_name',
+                'login_headline',
+                'login_subtitle',
+                'login_footer',
+            ];
+
+            // Fetch current settings to compare and avoid wiping empty sensitive values
+            $currentSettings = $pdo->query("SELECT `key`, `value` FROM system_settings")->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+            $existingLogo = (string)($currentSettings['app_logo'] ?? '');
+
+            $stmt = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+
+            foreach ($keys as $k) {
+                $val = trim((string)($_POST[$k] ?? ''));
+
+                // Safeguard: Never overwrite an existing password with an empty field
+                if ($k === 'smtp_password' && $val === '') {
+                    continue;
+                }
+
+                $stmt->execute([$k, $val]);
+            }
+
+            $hasUploadAttempt = isset($_FILES['app_logo']) && ($_FILES['app_logo']['error'] !== UPLOAD_ERR_NO_FILE);
+            $logoHandled = false;
+
+            // Handle Logo Upload
+            if ($hasUploadAttempt) {
+                $file = $_FILES['app_logo'];
+
+                if ($file['error'] === UPLOAD_ERR_OK && is_uploaded_file($file['tmp_name'])) {
+                    $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+                    $allowedExts = ['png', 'jpg', 'jpeg', 'svg', 'webp'];
+
+                    if (in_array($ext, $allowedExts, true)) {
+                        $uploadDir = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'uploads';
+
+                        if (!is_dir($uploadDir)) {
+                            mkdir($uploadDir, 0775, true);
+                        }
+
+                        $filename = 'logo_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                        $destPath = $uploadDir . DIRECTORY_SEPARATOR . $filename;
+
+                        if (move_uploaded_file($file['tmp_name'], $destPath)) {
+                            // Safely remove previous logo file from disk if present
+                            if (!empty($existingLogo)) {
+                                $oldFile = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($existingLogo, '/\\');
+                                if (file_exists($oldFile) && is_file($oldFile)) {
+                                    @unlink($oldFile);
+                                }
+                            }
+
+                            $relativeStoredPath = 'uploads/' . $filename;
+                            $stmt->execute(['app_logo', $relativeStoredPath]);
+                            flash('success', 'Logo uploaded and settings saved successfully.');
+                            $logoHandled = true;
+                        } else {
+                            flash('danger', 'Failed to save uploaded file. Check write permissions on public/uploads.');
+                            $logoHandled = true;
+                        }
+                    } else {
+                        flash('danger', 'Invalid file type. Allowed formats: PNG, JPG, JPEG, SVG, WebP.');
+                        $logoHandled = true;
+                    }
+                } else {
+                    flash('danger', 'File upload error code: ' . $file['error']);
+                    $logoHandled = true;
+                }
+            }
+
+            // Handle Logo Removal (only if a new logo wasn't just uploaded)
+            if (!$logoHandled && !empty($_POST['remove_logo'])) {
+                if (!empty($existingLogo)) {
+                    $oldFile = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($existingLogo, '/\\');
+                    if (file_exists($oldFile) && is_file($oldFile)) {
+                        @unlink($oldFile);
+                    }
+                }
+                $stmt->execute(['app_logo', '']);
+                flash('success', 'Logo removed and settings updated.');
+                $logoHandled = true;
+            }
+
+            if (!$logoHandled) {
+                flash('success', 'System settings updated successfully.');
+            }
+
+            if (function_exists('audit')) {
+                audit('update_settings', 'system', 1, ['updated_by' => $uid]);
+            }
+
+            redirect(url('settings'));
+        }
+
+        // --- SMTP TEST DISPATCH ACTION ---
+        if ($page === 'settings-test-smtp') {
+            \App\Controllers\SettingsController::sendTestMail();
+            return;
         }
 
         if ($page === 'maintenance-resolve') {
@@ -3882,124 +4036,469 @@ final class Router
 
     private static function login(): void
     {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            if (Auth::login(trim($_POST['email'] ?? ''), $_POST['password'] ?? '')) {
-                redirect(url('dashboard'));
-            }
-            flash('danger', 'Invalid email or password.');
+        if (Auth::check()) {
+            redirect(url('dashboard'));
         }
 
-        self::layout('Login', function () { ?>
-            <div class="row justify-content-center mt-5">
-                <div class="col-md-4">
-                    <div class="card shadow-sm">
-                        <div class="card-body p-4">
-                            <h3 class="fw-bold mb-3">Sign In</h3>
-                            <form method="post">
-                                <?= csrf_field() ?>
-                                <div class="mb-3">
-                                    <label class="form-label">Email</label>
-                                    <input class="form-control" type="email" name="email" required autofocus>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Password</label>
-                                    <input class="form-control" type="password" name="password" required>
-                                </div>
-                                <button class="btn btn-primary w-100">Sign In</button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        <?php });
-    }
-    private static function layout(string $title, callable $content): void
-    { ?>
-        <!doctype html>
+        $appName       = setting('app_name', 'NSG IT Assets');
+        $appLogo       = setting('app_logo', '');
+        $sidebarBg     = setting('sidebar_bg', '#0f172a');
+        $headline      = setting('login_headline', 'Enterprise Asset Intelligence');
+        $subtitle      = setting('login_subtitle', 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.');
+        $footerNote    = setting('login_footer', 'Authorized Personnel Only. All activities are monitored and logged.');
+
+        $logoFsPath    = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($appLogo ?? '', '/\\');
+        $hasLogo       = (!empty($appLogo) && file_exists($logoFsPath));
+        ?>
+        <!DOCTYPE html>
         <html lang="en">
 
         <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title><?= e($title) ?> · <?= e(APP_NAME) ?></title>
+            <title>Sign In &mdash; <?= e($appName) ?></title>
             <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-            <link href="assets/app.css" rel="stylesheet">
+            <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+            <style>
+                :root {
+                    --brand-color: <?= e($sidebarBg) ?>;
+                }
+
+                body {
+                    min-height: 100vh;
+                    background-color: #f8fafc;
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+                    margin: 0;
+                }
+
+                .auth-wrapper {
+                    min-height: 100vh;
+                    display: flex;
+                }
+
+                .auth-brand-side {
+                    background: radial-gradient(circle at 20% 20%, #1e293b, var(--brand-color));
+                    color: #fff;
+                    display: flex;
+                    flex-direction: column;
+                    justify-content: space-between;
+                    padding: 4rem 3.5rem;
+                    position: relative;
+                    overflow: hidden;
+                }
+
+                .auth-brand-side::after {
+                    content: "";
+                    position: absolute;
+                    width: 380px;
+                    height: 380px;
+                    background: rgba(2, 132, 199, 0.16);
+                    filter: blur(120px);
+                    border-radius: 50%;
+                    bottom: -60px;
+                    right: -60px;
+                    pointer-events: none;
+                }
+
+                .auth-form-side {
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 2.5rem;
+                    background: #ffffff;
+                }
+
+                .auth-box {
+                    width: 100%;
+                    max-width: 420px;
+                }
+
+                .feature-pill {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 0.5rem;
+                    background: rgba(255, 255, 255, 0.08);
+                    border: 1px solid rgba(255, 255, 255, 0.15);
+                    padding: 0.4rem 0.85rem;
+                    border-radius: 50px;
+                    font-size: 0.82rem;
+                    color: #cbd5e1;
+                }
+            </style>
         </head>
 
         <body>
-            <?php if (Auth::check()): ?>
-                <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-                    <div class="container-fluid">
-                        <a class="navbar-brand fw-bold" href="<?= url('dashboard') ?>">
-                            NSG · IT Assets
+            <div class="auth-wrapper row g-0">
+                <!-- Left Hero Showcase -->
+                <div class="col-lg-6 d-none d-lg-flex auth-brand-side">
+                    <div>
+                        <div class="d-flex align-items-center gap-3 mb-5">
+                            <?php if ($hasLogo): ?>
+                                <img src="/nsg_asset/public/<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 48px; max-width: 200px; object-fit: contain;">
+                            <?php else: ?>
+                                <i class="bi bi-cpu fs-2 text-primary"></i>
+                                <span class="fs-4 fw-bold tracking-tight text-white"><?= e($appName) ?></span>
+                            <?php endif; ?>
+                        </div>
+
+                        <div class="feature-pill mb-4">
+                            <i class="bi bi-shield-check text-info"></i> Enterprise IT Asset Management
+                        </div>
+
+                        <h1 class="display-6 fw-bold text-white mb-3" style="line-height: 1.25;">
+                            <?= e($headline) ?>
+                        </h1>
+                        <p class="lead text-light opacity-75 fs-6 mb-5" style="max-width: 460px; line-height: 1.6;">
+                            <?= nl2br(e($subtitle)) ?>
+                        </p>
+                    </div>
+
+                    <div class="pt-4 border-top border-secondary border-opacity-25 text-white-50 small d-flex gap-4">
+                        <span><i class="bi bi-qr-code me-1 text-info"></i> Asset Barcoding</span>
+                        <span><i class="bi bi-arrow-left-right me-1 text-info"></i> Custody Tracking</span>
+                        <span><i class="bi bi-clock-history me-1 text-info"></i> Audit Trail</span>
+                    </div>
+                </div>
+
+                <!-- Right Login Form -->
+                <div class="col-12 col-lg-6 auth-form-side">
+                    <div class="auth-box">
+                        <div class="d-lg-none text-center mb-4">
+                            <?php if ($hasLogo): ?>
+                                <img src="/nsg_asset/public/<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 44px; max-width: 180px; object-fit: contain;">
+                            <?php else: ?>
+                                <h4 class="fw-bold text-dark"><?= e($appName) ?></h4>
+                            <?php endif; ?>
+                        </div>
+
+                        <div class="mb-4">
+                            <h3 class="fw-bold text-dark mb-1">Sign In</h3>
+                            <p class="text-muted small">Enter your corporate credentials to access the console</p>
+                        </div>
+
+                        <?php if (!empty($_SESSION['_flash'])): ?>
+                            <?php foreach ($_SESSION['_flash'] as $type => $messages): ?>
+                                <?php foreach ((array)$messages as $msg): ?>
+                                    <div class="alert alert-<?= $type === 'error' ? 'danger' : e($type) ?> alert-dismissible fade show mb-3" role="alert">
+                                        <?= e($msg) ?>
+                                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                                    </div>
+                                <?php endforeach; ?>
+                            <?php endforeach; ?>
+                            <?php unset($_SESSION['_flash']); ?>
+                        <?php endif; ?>
+
+                        <form method="post" action="<?= url('login') ?>">
+                            <?= csrf_field() ?>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold text-secondary">Work Email Address</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-envelope"></i></span>
+                                    <input type="email" name="email" class="form-control border-start-0 ps-1" placeholder="name@noorstaffing.com" required autofocus autocomplete="username">
+                                </div>
+                            </div>
+
+                            <div class="mb-4">
+                                <label class="form-label small fw-semibold text-secondary">Password</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-lock"></i></span>
+                                    <input type="password" name="password" class="form-control border-start-0 ps-1" placeholder="••••••••••••" required autocomplete="current-password">
+                                </div>
+                            </div>
+
+                            <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold shadow-sm">
+                                <i class="bi bi-box-arrow-in-right me-1"></i> Sign In to Portal
+                            </button>
+                        </form>
+
+                        <?php if (!empty($footerNote)): ?>
+                            <div class="mt-4 pt-3 border-top text-center text-muted" style="font-size: 0.76rem;">
+                                <i class="bi bi-shield-lock me-1"></i> <?= e($footerNote) ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </div>
+        </body>
+
+        </html>
+    <?php
+    }
+    public static function layout(string $title, callable $contentRenderer): void
+    {
+        $user = Auth::user();
+        $isLoggedIn = (bool)$user;
+        $activePage = $_GET['page'] ?? 'dashboard';
+
+        // Load custom appearance from database
+        $appName = setting('app_name', 'NSG IT Assets');
+        $appLogo = setting('app_logo', '');
+        $sidebarBg = setting('sidebar_bg', '#1e293b');
+        $sidebarText = setting('sidebar_text', '#e2e8f0');
+        $sidebarActive = setting('sidebar_active', '#0284c7');
+    ?>
+        <!DOCTYPE html>
+        <html lang="en">
+
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title><?= e($title) ?> — <?= e($appName) ?></title>
+            <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+            <style>
+                :root {
+                    --sb-bg: <?= e($sidebarBg) ?>;
+                    --sb-text: <?= e($sidebarText) ?>;
+                    --sb-active: <?= e($sidebarActive) ?>;
+                }
+
+                body {
+                    background-color: #f8fafc;
+                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+                }
+
+                .app-wrapper {
+                    display: flex;
+                    min-height: 100vh;
+                }
+
+                .app-sidebar {
+                    width: 260px;
+                    background-color: var(--sb-bg);
+                    color: var(--sb-text);
+                    display: flex;
+                    flex-direction: column;
+                    flex-shrink: 0;
+                    border-right: 1px solid rgba(0, 0, 0, 0.1);
+                }
+
+                .sidebar-brand {
+                    padding: 1.25rem 1.5rem;
+                    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                    display: flex;
+                    align-items: center;
+                    gap: 0.75rem;
+                    color: #fff;
+                    text-decoration: none;
+                }
+
+                .sidebar-menu {
+                    padding: 1rem 0;
+                    overflow-y: auto;
+                    flex-grow: 1;
+                }
+
+                .menu-header {
+                    font-size: 0.7rem;
+                    font-weight: 700;
+                    text-transform: uppercase;
+                    letter-spacing: 0.08em;
+                    padding: 0.75rem 1.5rem 0.25rem;
+                    color: rgba(255, 255, 255, 0.45);
+                }
+
+                .menu-item {
+                    display: flex;
+                    align-items: center;
+                    padding: 0.55rem 1.5rem;
+                    color: var(--sb-text);
+                    text-decoration: none;
+                    font-size: 0.88rem;
+                    font-weight: 500;
+                    transition: all 0.15s ease-in-out;
+                }
+
+                .menu-item i {
+                    width: 22px;
+                    font-size: 1.05rem;
+                    margin-right: 0.75rem;
+                    opacity: 0.8;
+                }
+
+                .menu-item:hover {
+                    color: #ffffff;
+                    background-color: rgba(255, 255, 255, 0.08);
+                }
+
+                .menu-item.active {
+                    color: #ffffff;
+                    background-color: var(--sb-active);
+                    font-weight: 600;
+                }
+
+                .menu-item.active i {
+                    opacity: 1;
+                }
+
+                .app-main {
+                    flex-grow: 1;
+                    display: flex;
+                    flex-direction: column;
+                    min-width: 0;
+                }
+
+                .top-navbar {
+                    height: 64px;
+                    background: #ffffff;
+                    border-bottom: 1px solid #e2e8f0;
+                    padding: 0 1.75rem;
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                }
+
+                .app-content {
+                    padding: 1.75rem;
+                    flex-grow: 1;
+                }
+            </style>
+        </head>
+
+        <body>
+            <?php if ($isLoggedIn): ?>
+                <div class="app-wrapper">
+                    <!-- Vertical Left Sidebar -->
+                    <aside class="app-sidebar">
+                        <a href="<?= url('dashboard') ?>" class="sidebar-brand">
                             <?php
-                            $alertCount = \App\NotificationService::countPendingAlerts();
-                            if ($alertCount > 0): ?>
-                                <span class="badge rounded-pill bg-danger" style="font-size: 0.68rem; vertical-align: middle;">
-                                    <?= $alertCount ?>
-                                </span>
+                            $logoFsPath = ROOT_PATH . '/public/' . ltrim($appLogo ?? '', '/');
+                            if (!empty($appLogo) && file_exists($logoFsPath)):
+                            ?>
+                                <img src="/nsg_asset/public/<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 38px; max-width: 170px; object-fit: contain;">
+                            <?php else: ?>
+                                <i class="bi bi-cpu fs-4 text-primary"></i>
+                                <span class="fw-bold tracking-tight"><?= e($appName) ?></span>
                             <?php endif; ?>
                         </a>
-                        <button class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#nav">
-                            <span class="navbar-toggler-icon"></span>
-                        </button>
-                        <div class="collapse navbar-collapse" id="nav">
-                            <ul class="navbar-nav me-auto">
-                                <?php foreach (
-                                    [
-                                        'dashboard'    => 'Dashboard',
-                                        'assets'       => 'Assets',
-                                        'asset-create' => 'Register',
-                                        'purchases'    => 'Procurement',
-                                        'warranties'   => 'Warranties',
-                                        'vendors'      => 'Vendors',
-                                        'import'       => 'Excel Import',
-                                        'assignments'  => 'Assignments',
-                                        'transfers'    => 'Transfers',
-                                        'inventory'    => 'Inventory',
-                                        'maintenance'  => 'Maintenance',
-                                        'reports'      => 'Reports',
-                                        'employees'    => 'Employees',
-                                        'branches'     => 'Branches',
-                                        'departments'  => 'Departments',
-                                        'categories'   => 'Categories',
-                                        'scan'         => 'Scan Barcode',
-                                        'audit-logs'   => 'Audit Trail',
-                                        'users'        => 'Users'
-                                    ] as $p => $n
-                                ): ?>
-                                    <li class="nav-item">
-                                        <a class="nav-link <?= (($_GET['page'] ?? 'dashboard') === $p) ? 'active fw-bold' : '' ?>" href="<?= url($p) ?>"><?= e($n) ?></a>
-                                    </li>
-                                <?php endforeach; ?>
-                            </ul>
-                            <span class="navbar-text me-3 text-light"><?= e(Auth::user()['name'] ?? '') ?></span>
-                            <a class="btn btn-sm btn-outline-light" href="<?= url('logout') ?>">Logout</a>
+
+                        <div class="sidebar-menu">
+                            <div class="menu-header">Overview</div>
+                            <a href="<?= url('dashboard') ?>" class="menu-item <?= $activePage === 'dashboard' ? 'active' : '' ?>">
+                                <i class="bi bi-speedometer2"></i> Dashboard
+                            </a>
+
+                            <div class="menu-header">Asset Operations</div>
+                            <a href="<?= url('assets') ?>" class="menu-item <?= $activePage === 'assets' ? 'active' : '' ?>">
+                                <i class="bi bi-laptop"></i> All Assets
+                            </a>
+                            <a href="<?= url('asset-create') ?>" class="menu-item <?= $activePage === 'asset-create' ? 'active' : '' ?>">
+                                <i class="bi bi-plus-circle"></i> Register Asset
+                            </a>
+                            <a href="<?= url('assignments') ?>" class="menu-item <?= $activePage === 'assignments' ? 'active' : '' ?>">
+                                <i class="bi bi-arrow-left-right"></i> Custody / Assignments
+                            </a>
+                            <a href="<?= url('transfers') ?>" class="menu-item <?= $activePage === 'transfers' ? 'active' : '' ?>">
+                                <i class="bi bi-truck"></i> Branch Transfers
+                            </a>
+                            <a href="<?= url('scan') ?>" class="menu-item <?= $activePage === 'scan' ? 'active' : '' ?>">
+                                <i class="bi bi-upc-scan"></i> Scan Barcode
+                            </a>
+
+                            <div class="menu-header">Procurement & Care</div>
+                            <a href="<?= url('purchases') ?>" class="menu-item <?= $activePage === 'purchases' ? 'active' : '' ?>">
+                                <i class="bi bi-cart3"></i> Procurement & POs
+                            </a>
+                            <a href="<?= url('warranties') ?>" class="menu-item <?= $activePage === 'warranties' ? 'active' : '' ?>">
+                                <i class="bi bi-shield-check"></i> Warranties
+                            </a>
+                            <a href="<?= url('maintenance') ?>" class="menu-item <?= $activePage === 'maintenance' ? 'active' : '' ?>">
+                                <i class="bi bi-tools"></i> Maintenance & Repairs
+                            </a>
+                            <a href="<?= url('inventory') ?>" class="menu-item <?= $activePage === 'inventory' ? 'active' : '' ?>">
+                                <i class="bi bi-clipboard-check"></i> Audit Sessions
+                            </a>
+
+                            <div class="menu-header">Directory & Fleet</div>
+                            <a href="<?= url('employees') ?>" class="menu-item <?= $activePage === 'employees' ? 'active' : '' ?>">
+                                <i class="bi bi-people"></i> Employees
+                            </a>
+                            <a href="<?= url('branches') ?>" class="menu-item <?= $activePage === 'branches' ? 'active' : '' ?>">
+                                <i class="bi bi-building"></i> Branches
+                            </a>
+                            <a href="<?= url('departments') ?>" class="menu-item <?= $activePage === 'departments' ? 'active' : '' ?>">
+                                <i class="bi bi-diagram-3"></i> Departments
+                            </a>
+                            <a href="<?= url('categories') ?>" class="menu-item <?= $activePage === 'categories' ? 'active' : '' ?>">
+                                <i class="bi bi-tags"></i> Categories & Specs
+                            </a>
+                            <a href="<?= url('vendors') ?>" class="menu-item <?= $activePage === 'vendors' ? 'active' : '' ?>">
+                                <i class="bi bi-shop"></i> Vendors
+                            </a>
+
+                            <div class="menu-header">Data & Admin</div>
+                            <a href="<?= url('reports') ?>" class="menu-item <?= $activePage === 'reports' ? 'active' : '' ?>">
+                                <i class="bi bi-file-earmark-bar-graph"></i> Reports & Labels
+                            </a>
+                            <a href="<?= url('import') ?>" class="menu-item <?= $activePage === 'import' ? 'active' : '' ?>">
+                                <i class="bi bi-file-earmark-spreadsheet"></i> Bulk Excel Import
+                            </a>
+                            <a href="<?= url('audit-logs') ?>" class="menu-item <?= $activePage === 'audit-logs' ? 'active' : '' ?>">
+                                <i class="bi bi-clock-history"></i> Audit Trail
+                            </a>
+                            <a href="<?= url('settings') ?>" class="menu-item <?= $activePage === 'settings' ? 'active' : '' ?>">
+                                <i class="bi bi-clock-history"></i> Settings
+                            </a>
+
+                            <?php if (($user['role_name'] ?? '') === 'Super Admin'): ?>
+                                <a href="<?= url('users') ?>" class="menu-item <?= $activePage === 'users' ? 'active' : '' ?>">
+                                    <i class="bi bi-person-lock"></i> User Accounts
+                                </a>
+                                <a href="<?= url('settings') ?>" class="menu-item <?= $activePage === 'settings' ? 'active' : '' ?>">
+                                    <i class="bi bi-gear"></i> Site Settings
+                                </a>
+                            <?php endif; ?>
                         </div>
+                    </aside>
+
+                    <!-- Main Content Area -->
+                    <div class="app-main">
+                        <header class="top-navbar">
+                            <div class="d-flex align-items-center gap-2">
+                                <h5 class="mb-0 fw-bold text-dark"><?= e($title) ?></h5>
+                            </div>
+                            <div class="d-flex align-items-center gap-3">
+                                <span class="badge bg-light text-dark border px-2 py-1">
+                                    <i class="bi bi-person-circle me-1"></i> <?= e($user['name']) ?> (<?= e($user['role_name'] ?? 'Admin') ?>)
+                                </span>
+                                <a href="<?= url('logout') ?>" class="btn btn-sm btn-outline-danger">
+                                    <i class="bi bi-box-arrow-right"></i> Logout
+                                </a>
+                            </div>
+                        </header>
+
+                        <main class="app-content">
+                            <?php if ($msg = flash('success')): ?>
+                                <div class="alert alert-success alert-dismissible fade show" role="alert">
+                                    <?= e($msg) ?>
+                                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                                </div>
+                            <?php endif; ?>
+                            <?php if ($msg = flash('danger')): ?>
+                                <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                                    <?= e($msg) ?>
+                                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                                </div>
+                            <?php endif; ?>
+
+                            <?php $contentRenderer(); ?>
+                        </main>
                     </div>
-                </nav>
+                </div>
+            <?php else: ?>
+                <div class="container py-5">
+                    <?php $contentRenderer(); ?>
+                </div>
             <?php endif; ?>
 
-            <main class="container-fluid p-3 p-lg-4">
-                <?php if (Auth::check()): ?>
-                    <div class="mb-3">
-                        <h2 class="h4 mb-0 fw-bold"><?= e($title) ?></h2>
-                    </div>
-                <?php endif; ?>
-
-                <?php if ($f = get_flash()): ?>
-                    <div class="alert alert-<?= e($f['type']) ?> alert-dismissible fade show" role="alert">
-                        <?= e($f['message']) ?>
-                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                    </div>
-                <?php endif; ?>
-                <?php $content(); ?>
-            </main>
             <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
         </body>
 
         </html>
-        <?php }
+        <?php
+    }
+
 
     private static function apiLookupTag(): never
     {
@@ -4378,6 +4877,181 @@ final class Router
                                     <?php endforeach; ?>
                                 </tbody>
                             </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <?php });
+    }
+
+    private static function settingsView(): void
+    {
+        Auth::requireRole(['Super Admin']);
+        $pdo = Database::pdo();
+
+        // Auto-create table if not yet migrated
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS system_settings (
+                `key` VARCHAR(100) PRIMARY KEY,
+                `value` TEXT NULL,
+                `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+        ");
+
+        $defaults = [
+            'app_name' => 'NSG IT Assets',
+            'app_logo' => '',
+            'sidebar_bg' => '#1e293b',
+            'sidebar_text' => '#e2e8f0',
+            'sidebar_active' => '#0284c7',
+            'smtp_host' => 'smtp.gmail.com',
+            'smtp_port' => '587',
+            'smtp_encryption' => 'tls',
+            'smtp_username' => '',
+            'smtp_password' => '',
+            'smtp_from_email' => 'it-alerts@noorstaffing.com',
+            'smtp_from_name' => 'NSG Asset Desk',
+        ];
+
+        $ins = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
+        foreach ($defaults as $k => $v) {
+            $ins->execute([$k, $v]);
+        }
+
+        $settings = $pdo->query("SELECT `key`, `value` FROM system_settings")->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        self::layout('System & Appearance Settings', function () use ($settings) { ?>
+            <div class="row g-4">
+                <div class="col-lg-7">
+                    <form method="post" action="<?= url('settings-save') ?>" enctype="multipart/form-data">
+                        <?= csrf_field() ?>
+
+                        <!-- Branding & Appearance -->
+                        <div class="card shadow-sm mb-4">
+                            <div class="card-header bg-white py-3">
+                                <h6 class="mb-0 fw-bold">Branding & Sidebar Theme</h6>
+                            </div>
+                            <div class="card-body">
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Application Title</label>
+                                    <input class="form-control" name="app_name" value="<?= e($settings['app_name'] ?? 'NSG IT Assets') ?>" required>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Current Logo</label>
+                                    <div class="d-flex align-items-center gap-3">
+                                        <?php if (!empty($settings['app_logo']) && file_exists(ROOT_PATH . '/public/' . $settings['app_logo'])): ?>
+                                            <div class="p-2 border rounded bg-light">
+                                                <img src="<?= e(APP_URL . '/' . $settings['app_logo']) ?>" alt="Logo" style="max-height: 48px;">
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" name="remove_logo" id="rmLogo" value="1">
+                                                <label class="form-check-label text-danger" for="rmLogo">Remove logo and use text only</label>
+                                            </div>
+                                        <?php else: ?>
+                                            <div class="text-secondary small">No custom logo uploaded. Defaulting to system text.</div>
+                                        <?php endif; ?>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Upload New Logo (PNG, SVG, JPG, WebP)</label>
+                                    <input class="form-control" type="file" name="app_logo" accept="image/*">
+                                </div>
+
+                                <div class="row g-3 pt-2">
+                                    <div class="col-md-4">
+                                        <label class="form-label fw-semibold">Sidebar Background</label>
+                                        <div class="input-group">
+                                            <input type="color" class="form-control form-control-color" name="sidebar_bg" value="<?= e($settings['sidebar_bg'] ?? '#1e293b') ?>">
+                                            <input type="text" class="form-control font-monospace" value="<?= e($settings['sidebar_bg'] ?? '#1e293b') ?>" readonly>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label fw-semibold">Text & Icon Color</label>
+                                        <div class="input-group">
+                                            <input type="color" class="form-control form-control-color" name="sidebar_text" value="<?= e($settings['sidebar_text'] ?? '#e2e8f0') ?>">
+                                            <input type="text" class="form-control font-monospace" value="<?= e($settings['sidebar_text'] ?? '#e2e8f0') ?>" readonly>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label fw-semibold">Active Link Highlight</label>
+                                        <div class="input-group">
+                                            <input type="color" class="form-control form-control-color" name="sidebar_active" value="<?= e($settings['sidebar_active'] ?? '#0284c7') ?>">
+                                            <input type="text" class="form-control font-monospace" value="<?= e($settings['sidebar_active'] ?? '#0284c7') ?>" readonly>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- SMTP Email Configuration -->
+                        <div class="card shadow-sm mb-4">
+                            <div class="card-header bg-white py-3">
+                                <h6 class="mb-0 fw-bold">Outgoing SMTP Mail Configuration</h6>
+                            </div>
+                            <div class="card-body">
+                                <div class="row g-3 mb-3">
+                                    <div class="col-md-8">
+                                        <label class="form-label fw-semibold">SMTP Host</label>
+                                        <input class="form-control font-monospace" name="smtp_host" value="<?= e($settings['smtp_host'] ?? '') ?>" placeholder="e.g. smtp.gmail.com or mail.yourdomain.com">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label fw-semibold">Port</label>
+                                        <input class="form-control font-monospace" type="number" name="smtp_port" value="<?= e($settings['smtp_port'] ?? '587') ?>" placeholder="587">
+                                    </div>
+                                </div>
+                                <div class="row g-3 mb-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label fw-semibold">SMTP Username</label>
+                                        <input class="form-control" name="smtp_username" value="<?= e($settings['smtp_username'] ?? '') ?>" placeholder="user@yourdomain.com">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label fw-semibold">SMTP Password</label>
+                                        <input class="form-control" type="password" name="smtp_password" value="<?= e($settings['smtp_password'] ?? '') ?>" placeholder="••••••••••••">
+                                    </div>
+                                </div>
+                                <div class="row g-3 mb-3">
+                                    <div class="col-md-4">
+                                        <label class="form-label fw-semibold">Encryption</label>
+                                        <select class="form-select" name="smtp_encryption">
+                                            <option value="tls" <?= ($settings['smtp_encryption'] ?? '') === 'tls' ? 'selected' : '' ?>>TLS (Port 587)</option>
+                                            <option value="ssl" <?= ($settings['smtp_encryption'] ?? '') === 'ssl' ? 'selected' : '' ?>>SSL (Port 465)</option>
+                                            <option value="none" <?= ($settings['smtp_encryption'] ?? '') === 'none' ? 'selected' : '' ?>>None (Port 25)</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label fw-semibold">From Email Address</label>
+                                        <input class="form-control" type="email" name="smtp_from_email" value="<?= e($settings['smtp_from_email'] ?? '') ?>" placeholder="alerts@noorstaffing.com">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label fw-semibold">From Display Name</label>
+                                        <input class="form-control" name="smtp_from_name" value="<?= e($settings['smtp_from_name'] ?? '') ?>" placeholder="NSG Asset Management">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button class="btn btn-primary px-4">Save All Settings</button>
+                    </form>
+                </div>
+
+                <!-- Test Email Panel -->
+                <div class="col-lg-5">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white py-3">
+                            <h6 class="mb-0 fw-bold">Test SMTP Connection</h6>
+                        </div>
+                        <div class="card-body">
+                            <p class="small text-secondary">Verify that your server can establish an active socket connection to the configured SMTP relay host.</p>
+                            <form method="post" action="<?= url('settings-test-smtp') ?>">
+                                <?= csrf_field() ?>
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold">Recipient Email for Testing</label>
+                                    <input class="form-control" type="email" name="test_recipient" placeholder="your-email@noorstaffing.com" required>
+                                </div>
+                                <button class="btn btn-outline-secondary w-100">Send Test Ping</button>
+                            </form>
                         </div>
                     </div>
                 </div>

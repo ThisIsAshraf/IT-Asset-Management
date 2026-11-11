@@ -19,9 +19,20 @@ function redirect(string $to): never
     header('Location: ' . $to);
     exit;
 }
-function flash(string $type, string $message): void
+function flash(string $key, ?string $message = null): ?string
 {
-    $_SESSION['_flash'] = ['type' => $type, 'message' => $message];
+    if ($message !== null) {
+        $_SESSION['flash'][$key] = $message;
+        return null;
+    }
+
+    if (isset($_SESSION['flash'][$key])) {
+        $msg = $_SESSION['flash'][$key];
+        unset($_SESSION['flash'][$key]);
+        return $msg;
+    }
+
+    return null;
 }
 function get_flash(): ?array
 {
@@ -53,13 +64,7 @@ function audit(string $action, string $entity, ?int $entityId = null, array $met
     } catch (Throwable $e) {
     }
 }
-function setting(string $key, string $default = ''): string
-{
-    $s = db()->prepare('SELECT setting_value FROM settings WHERE setting_key=?');
-    $s->execute([$key]);
-    $v = $s->fetchColumn();
-    return $v === false ? $default : (string)$v;
-}
+
 function status_badge(string $status): string
 {
     $map = ['available' => 'success', 'assigned' => 'primary', 'maintenance' => 'warning', 'retired' => 'secondary', 'missing' => 'danger'];
@@ -76,4 +81,41 @@ function view(string $viewPath, array $data = []): void
     }
 
     require $viewFile;
+}
+
+function setting(string $key, ?string $default = null): ?string
+{
+    static $settingsCache = null;
+    if ($settingsCache === null) {
+        try {
+            $pdo = \App\Database::pdo();
+            $rows = $pdo->query("SELECT `key`, `value` FROM system_settings")->fetchAll(\PDO::FETCH_KEY_PAIR);
+            $settingsCache = $rows ?: [];
+        } catch (\Throwable $e) {
+            $settingsCache = [];
+        }
+    }
+
+    // Check DB first; if non-empty, return it
+    if (!empty($settingsCache[$key])) {
+        return $settingsCache[$key];
+    }
+
+    // Fall back to .env variables for mail & core keys
+    $envMap = [
+        'smtp_host'       => 'MAIL_HOST',
+        'smtp_port'       => 'MAIL_PORT',
+        'smtp_username'   => 'MAIL_USERNAME',
+        'smtp_password'   => 'MAIL_PASSWORD',
+        'smtp_encryption' => 'MAIL_ENCRYPTION',
+        'smtp_from_email' => 'MAIL_FROM_ADDRESS',
+        'smtp_from_name'  => 'MAIL_FROM_NAME',
+        'app_name'        => 'APP_NAME',
+    ];
+
+    if (isset($envMap[$key]) && !empty($_ENV[$envMap[$key]])) {
+        return $_ENV[$envMap[$key]];
+    }
+
+    return $settingsCache[$key] ?? $default;
 }

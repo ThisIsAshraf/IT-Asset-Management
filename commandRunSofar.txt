@@ -4,4 +4,6 @@ composer install
 
 for cron Jobs
 
+composer require phpmailer/phpmailer
+
 0 2 * * * /usr/bin/php /var/www/nsg_asset/scripts/backup.php >> /var/www/nsg_asset/storage/logs/backup.log 2>&1
