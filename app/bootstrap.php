@@ -23,5 +23,6 @@ require_once ROOT_PATH . '/app/UploadService.php';
 require_once ROOT_PATH . '/app/ImportService.php';
 require_once ROOT_PATH . '/app/NotificationService.php';
 require_once ROOT_PATH . '/app/DepreciationService.php';
+require_once ROOT_PATH . '/app/BarcodeService.php';
 require_once ROOT_PATH . '/app/AssetService.php';
 require_once ROOT_PATH . '/app/Router.php';

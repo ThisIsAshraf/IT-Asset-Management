@@ -63,6 +63,24 @@ final class Router
             return;
         }
 
+        if ($page === 'scan') {
+            Auth::requireLogin();
+            self::scanner();
+            return;
+        }
+
+        if ($page === 'api-lookup-tag') {
+            Auth::requireLogin();
+            self::apiLookupTag();
+            return;
+        }
+
+        if ($page === 'audit-logs') {
+            Auth::requireRole(['Super Admin', 'IT Administrator']);
+            self::auditLogsView();
+            return;
+        }
+
         if ($page === 'attachment') {
             Auth::requireLogin();
             $attId = (int)($_GET['id'] ?? 0);
@@ -1063,10 +1081,14 @@ final class Router
         $tStmt->execute([$id]);
         $transfers = $tStmt->fetchAll();
 
+        $auditStmt = $pdo->prepare('SELECT al.*, u.name as user_name FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE al.entity_type = "asset" AND al.entity_id = ? ORDER BY al.id DESC LIMIT 30');
+        $auditStmt->execute([$id]);
+        $assetAuditLogs = $auditStmt->fetchAll();
+
         $branches = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll();
         $employees = $pdo->query('SELECT id, name, employee_code FROM employees WHERE status="active" ORDER BY name')->fetchAll();
 
-        self::layout($a['asset_tag'], function () use ($a, $cost, $deprec, $disposal, $specs, $warranties, $attachments, $transfers, $branches, $employees) { ?>
+        self::layout($a['asset_tag'], function () use ($a, $cost, $deprec, $disposal, $specs, $warranties, $attachments, $transfers, $branches, $employees, $assetAuditLogs) { ?>
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <div>
                     <h3 class="fw-bold mb-0"><?= e($a['name']) ?></h3>
@@ -1276,6 +1298,164 @@ final class Router
                 </div>
             </div>
 
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                    <span>Transfer & Relocation History</span>
+                    <span class="badge bg-secondary"><?= count($transfers) ?> Moves</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Date & Time</th>
+                                <th>Route (From → To)</th>
+                                <th>Custody (From → To)</th>
+                                <th>Reason / Notes</th>
+                                <th>Authorized By</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($transfers)): ?>
+                                <tr>
+                                    <td colspan="5" class="text-center text-secondary py-3">No transfer history recorded for this asset.</td>
+                                </tr>
+                            <?php endif; ?>
+                            <?php foreach ($transfers as $tr): ?>
+                                <tr>
+                                    <td><?= e($tr['transfer_date']) ?></td>
+                                    <td>
+                                        <span class="badge text-bg-light border font-monospace"><?= e($tr['from_branch_code']) ?></span>
+                                        →
+                                        <span class="badge text-bg-dark font-monospace"><?= e($tr['to_branch_code']) ?></span>
+                                    </td>
+                                    <td>
+                                        <?= e($tr['from_emp_name'] ?? 'In Stock') ?>
+                                        →
+                                        <strong><?= e($tr['to_emp_name'] ?? 'In Stock') ?></strong>
+                                    </td>
+                                    <td><?= e($tr['reason'] ?? '—') ?></td>
+                                    <td><?= e($tr['user_name']) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Asset Audit Event History -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                    <span>Audit Trail Log</span>
+                    <span class="badge bg-secondary"><?= count($assetAuditLogs) ?> Logged Events</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                        <thead>
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Action</th>
+                                <th>Actor</th>
+                                <th>IP</th>
+                                <th>Snapshot Payload</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($assetAuditLogs)): ?>
+                                <tr>
+                                    <td colspan="5" class="text-center text-secondary py-3">No audit trail records for this asset.</td>
+                                </tr>
+                            <?php endif; ?>
+                            <?php foreach ($assetAuditLogs as $log): ?>
+                                <tr>
+                                    <td class="font-monospace text-secondary small"><?= e($log['created_at']) ?></td>
+                                    <td><span class="badge text-bg-light border text-capitalize"><?= e(str_replace('_', ' ', $log['action'])) ?></span></td>
+                                    <td><?= e($log['user_name'] ?? 'System') ?></td>
+                                    <td class="font-monospace small"><?= e($log['ip_address'] ?? '—') ?></td>
+                                    <td><code><?= e($log['details'] ?? '—') ?></code></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Attach Photo or Invoice</div>
+                        <div class="card-body">
+                            <form method="post" action="<?= url('attachment-upload') ?>" enctype="multipart/form-data">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="entity_type" value="asset">
+                                <input type="hidden" name="entity_id" value="<?= $a['id'] ?>">
+
+                                <div class="mb-3">
+                                    <label class="form-label">Attachment Type</label>
+                                    <select class="form-select" name="file_role" required>
+                                        <option value="photo">Device Photograph</option>
+                                        <option value="invoice">Purchase Invoice</option>
+                                        <option value="document">Warranty / Manual / Document</option>
+                                    </select>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Select File (JPG, PNG, WebP, PDF)</label>
+                                    <input class="form-control" type="file" name="attachment" accept=".jpg,.jpeg,.png,.webp,.pdf" required>
+                                    <div class="form-text">Max file size: <?= (int)($_ENV['UPLOAD_MAX_MB'] ?? 8) ?>MB</div>
+                                </div>
+                                <button class="btn btn-primary w-100">Upload Attachment</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-8">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>Uploaded Files & Photos</span>
+                            <span class="badge bg-secondary"><?= count($attachments) ?> Files</span>
+                        </div>
+                        <div class="card-body">
+                            <?php if (empty($attachments)): ?>
+                                <div class="text-center text-secondary py-4">No attachments uploaded yet for this asset.</div>
+                            <?php else: ?>
+                                <div class="row g-3">
+                                    <?php foreach ($attachments as $att): ?>
+                                        <div class="col-md-6 col-xl-4">
+                                            <div class="card h-100 border">
+                                                <?php if (str_starts_with($att['mime_type'], 'image/')): ?>
+                                                    <a href="<?= url('attachment', ['id' => $att['id']]) ?>" target="_blank">
+                                                        <img src="<?= url('attachment', ['id' => $att['id']]) ?>" class="card-img-top" style="height: 140px; object-fit: cover;" alt="<?= e($att['original_name']) ?>">
+                                                    </a>
+                                                <?php else: ?>
+                                                    <div class="d-flex align-items-center justify-content-center bg-light text-secondary" style="height: 140px;">
+                                                        <span class="fs-1 font-monospace">PDF</span>
+                                                    </div>
+                                                <?php endif; ?>
+                                                <div class="card-body p-2 d-flex flex-column justify-content-between">
+                                                    <div>
+                                                        <span class="badge text-bg-light border text-capitalize mb-1"><?= e($att['file_role']) ?></span>
+                                                        <div class="small fw-bold text-truncate" title="<?= e($att['original_name']) ?>"><?= e($att['original_name']) ?></div>
+                                                        <div class="text-secondary" style="font-size: 0.75rem;"><?= round($att['file_size'] / 1024, 1) ?> KB · <?= e($att['created_at']) ?></div>
+                                                    </div>
+                                                    <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
+                                                        <a href="<?= url('attachment', ['id' => $att['id']]) ?>" target="_blank" class="btn btn-sm btn-outline-primary">View</a>
+                                                        <form method="post" action="<?= url('attachment-delete') ?>" onsubmit="return confirm('Delete this attachment permanently?');">
+                                                            <?= csrf_field() ?>
+                                                            <input type="hidden" name="attachment_id" value="<?= $att['id'] ?>">
+                                                            <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
+                                                            <button class="btn btn-sm btn-outline-danger">Delete</button>
+                                                        </form>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div class="modal fade" id="disposeModal" tabindex="-1">
                 <div class="modal-dialog">
                     <div class="modal-content">
@@ -1409,127 +1589,6 @@ final class Router
                                 <button class="btn btn-primary">Confirm Transfer</button>
                             </div>
                         </form>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                    <span>Transfer & Relocation History</span>
-                    <span class="badge bg-secondary"><?= count($transfers) ?> Moves</span>
-                </div>
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead>
-                            <tr>
-                                <th>Date & Time</th>
-                                <th>Route (From → To)</th>
-                                <th>Custody (From → To)</th>
-                                <th>Reason / Notes</th>
-                                <th>Authorized By</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php if (empty($transfers)): ?>
-                                <tr>
-                                    <td colspan="5" class="text-center text-secondary py-3">No transfer history recorded for this asset.</td>
-                                </tr>
-                            <?php endif; ?>
-                            <?php foreach ($transfers as $tr): ?>
-                                <tr>
-                                    <td><?= e($tr['transfer_date']) ?></td>
-                                    <td>
-                                        <span class="badge text-bg-light border font-monospace"><?= e($tr['from_branch_code']) ?></span>
-                                        →
-                                        <span class="badge text-bg-dark font-monospace"><?= e($tr['to_branch_code']) ?></span>
-                                    </td>
-                                    <td>
-                                        <?= e($tr['from_emp_name'] ?? 'In Stock') ?>
-                                        →
-                                        <strong><?= e($tr['to_emp_name'] ?? 'In Stock') ?></strong>
-                                    </td>
-                                    <td><?= e($tr['reason'] ?? '—') ?></td>
-                                    <td><?= e($tr['user_name']) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="row g-4">
-                <div class="col-lg-4">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold">Attach Photo or Invoice</div>
-                        <div class="card-body">
-                            <form method="post" action="<?= url('attachment-upload') ?>" enctype="multipart/form-data">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="entity_type" value="asset">
-                                <input type="hidden" name="entity_id" value="<?= $a['id'] ?>">
-
-                                <div class="mb-3">
-                                    <label class="form-label">Attachment Type</label>
-                                    <select class="form-select" name="file_role" required>
-                                        <option value="photo">Device Photograph</option>
-                                        <option value="invoice">Purchase Invoice</option>
-                                        <option value="document">Warranty / Manual / Document</option>
-                                    </select>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Select File (JPG, PNG, WebP, PDF)</label>
-                                    <input class="form-control" type="file" name="attachment" accept=".jpg,.jpeg,.png,.webp,.pdf" required>
-                                    <div class="form-text">Max file size: <?= (int)($_ENV['UPLOAD_MAX_MB'] ?? 8) ?>MB</div>
-                                </div>
-                                <button class="btn btn-primary w-100">Upload Attachment</button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-8">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                            <span>Uploaded Files & Photos</span>
-                            <span class="badge bg-secondary"><?= count($attachments) ?> Files</span>
-                        </div>
-                        <div class="card-body">
-                            <?php if (empty($attachments)): ?>
-                                <div class="text-center text-secondary py-4">No attachments uploaded yet for this asset.</div>
-                            <?php else: ?>
-                                <div class="row g-3">
-                                    <?php foreach ($attachments as $att): ?>
-                                        <div class="col-md-6 col-xl-4">
-                                            <div class="card h-100 border">
-                                                <?php if (str_starts_with($att['mime_type'], 'image/')): ?>
-                                                    <a href="<?= url('attachment', ['id' => $att['id']]) ?>" target="_blank">
-                                                        <img src="<?= url('attachment', ['id' => $att['id']]) ?>" class="card-img-top" style="height: 140px; object-fit: cover;" alt="<?= e($att['original_name']) ?>">
-                                                    </a>
-                                                <?php else: ?>
-                                                    <div class="d-flex align-items-center justify-content-center bg-light text-secondary" style="height: 140px;">
-                                                        <span class="fs-1 font-monospace">PDF</span>
-                                                    </div>
-                                                <?php endif; ?>
-                                                <div class="card-body p-2 d-flex flex-column justify-content-between">
-                                                    <div>
-                                                        <span class="badge text-bg-light border text-capitalize mb-1"><?= e($att['file_role']) ?></span>
-                                                        <div class="small fw-bold text-truncate" title="<?= e($att['original_name']) ?>"><?= e($att['original_name']) ?></div>
-                                                        <div class="text-secondary" style="font-size: 0.75rem;"><?= round($att['file_size'] / 1024, 1) ?> KB · <?= e($att['created_at']) ?></div>
-                                                    </div>
-                                                    <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
-                                                        <a href="<?= url('attachment', ['id' => $att['id']]) ?>" target="_blank" class="btn btn-sm btn-outline-primary">View</a>
-                                                        <form method="post" action="<?= url('attachment-delete') ?>" onsubmit="return confirm('Delete this attachment permanently?');">
-                                                            <?= csrf_field() ?>
-                                                            <input type="hidden" name="attachment_id" value="<?= $att['id'] ?>">
-                                                            <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
-                                                            <button class="btn btn-sm btn-outline-danger">Delete</button>
-                                                        </form>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            <?php endif; ?>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -3370,9 +3429,15 @@ final class Router
                     <h3 class="my-2 font-monospace"><?= e($a['asset_tag']) ?></h3>
                     <div><?= e($a['name']) ?></div>
                     <div class="small text-secondary">S/N: <?= e($a['serial_number'] ?? 'N/A') ?></div>
+
                     <?php if ($qr): ?>
                         <img src="<?= e($qr) ?>" width="115" height="115" alt="Asset QR Code">
                     <?php endif; ?>
+
+                    <div class="my-2">
+                        <?= BarcodeService::svg($a['asset_tag'], 1, 38) ?>
+                    </div>
+
                     <div class="small mt-1">Property of Noor Staffing Group</div>
                 </div>
             </div>
@@ -3567,7 +3632,12 @@ final class Router
                                         'employees'    => 'Employees',
                                         'branches'     => 'Branches',
                                         'departments'  => 'Departments',
-                                        'categories'   => 'Categories'
+                                        'categories'   => 'Categories',
+                                        'scan'         => 'Scan Barcode',
+                                        'reports'      => 'Reports',
+                                        'audit-logs'   => 'Audit Trail',
+                                        'employees'    => 'Employees',
+
                                     ] as $p => $n
                                 ): ?>
                                     <li class="nav-item">
@@ -3601,5 +3671,241 @@ final class Router
         </body>
 
         </html>
-<?php }
+        <?php }
+
+    private static function apiLookupTag(): never
+    {
+        header('Content-Type: application/json');
+        $tag = trim($_GET['tag'] ?? '');
+        $stmt = Database::pdo()->prepare("SELECT id, asset_tag, name, status FROM assets WHERE asset_tag = ? OR serial_number = ? LIMIT 1");
+        $stmt->execute([$tag, $tag]);
+        $asset = $stmt->fetch();
+
+        echo json_encode([
+            'found' => (bool)$asset,
+            'asset' => $asset,
+            'url'   => $asset ? url('asset', ['id' => $asset['id']]) : null
+        ]);
+        exit;
+    }
+
+    private static function scanner(): void
+    {
+        self::layout('Asset Barcode & QR Scanner', function () { ?>
+            <div class="row justify-content-center">
+                <div class="col-md-6 col-lg-5">
+                    <div class="card shadow-sm mb-4">
+                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>Live Camera Scanner</span>
+                            <span class="badge bg-primary">QR & Code 128</span>
+                        </div>
+                        <div class="card-body text-center">
+                            <div id="reader" style="width: 100%; min-height: 280px; border-radius: 8px; overflow: hidden; background: #000;"></div>
+                            <div id="scanFeedback" class="alert alert-info mt-3 d-none">
+                                Scanning active. Hold label in front of camera...
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Manual Tag / Serial Lookup</div>
+                        <div class="card-body">
+                            <form onsubmit="handleManualLookup(event)" class="d-flex gap-2">
+                                <input class="form-control font-monospace text-uppercase" id="manualTagInput" placeholder="e.g. NSG-DHK-100001" required>
+                                <button class="btn btn-primary">Find</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <script src="https://unpkg.com/html5-qrcode"></script>
+            <script>
+                function onScanSuccess(decodedText) {
+                    let cleaned = decodedText.trim();
+                    try {
+                        let parsed = new URL(cleaned);
+                        let id = parsed.searchParams.get('id');
+                        if (id && parsed.searchParams.get('page') === 'asset') {
+                            window.location.href = '?page=asset&id=' + id;
+                            return;
+                        }
+                    } catch (e) {}
+
+                    fetch('?page=api-lookup-tag&tag=' + encodeURIComponent(cleaned))
+                        .then(r => r.json())
+                        .then(res => {
+                            if (res.found && res.url) {
+                                window.location.href = res.url;
+                            } else {
+                                alert('Tag or serial not recognized: ' + cleaned);
+                            }
+                        });
+                }
+
+                function handleManualLookup(e) {
+                    e.preventDefault();
+                    let val = document.getElementById('manualTagInput').value.trim();
+                    if (val) onScanSuccess(val);
+                }
+
+                let html5QrcodeScanner = new Html5QrcodeScanner(
+                    "reader", {
+                        fps: 10,
+                        qrbox: {
+                            width: 250,
+                            height: 180
+                        },
+                        aspectRatio: 1.0
+                    },
+                    false
+                );
+                html5QrcodeScanner.render(onScanSuccess);
+            </script>
+        <?php });
+    }
+
+    private static function auditLogsView(): void
+    {
+        $pdo = Database::pdo();
+
+        $where = ['1=1'];
+        $params = [];
+
+        $action = trim($_GET['action_filter'] ?? '');
+        if ($action !== '') {
+            $where[] = 'al.action = ?';
+            $params[] = $action;
+        }
+
+        $entity = trim($_GET['entity_filter'] ?? '');
+        if ($entity !== '') {
+            $where[] = 'al.entity_type = ?';
+            $params[] = $entity;
+        }
+
+        $search = trim($_GET['q'] ?? '');
+        if ($search !== '') {
+            $where[] = '(u.name LIKE ? OR al.ip_address LIKE ? OR al.details LIKE ?)';
+            $params = array_merge($params, ["%$search%", "%$search%", "%$search%"]);
+        }
+
+        $sql = "SELECT al.*, u.name as user_name, u.email as user_email
+                FROM audit_logs al
+                LEFT JOIN users u ON u.id = al.user_id
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY al.id DESC
+                LIMIT 150";
+
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $logs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Preload distinct actions and entity types for dropdown filters
+        $actions = $pdo->query('SELECT DISTINCT action FROM audit_logs ORDER BY action ASC')->fetchAll(PDO::FETCH_COLUMN);
+        $entities = $pdo->query('SELECT DISTINCT entity_type FROM audit_logs ORDER BY entity_type ASC')->fetchAll(PDO::FETCH_COLUMN);
+
+        self::layout('System Audit Trail', function () use ($logs, $actions, $entities) { ?>
+            <div class="card shadow-sm mb-4">
+                <div class="card-body">
+                    <form method="get" class="row g-2 align-items-end">
+                        <input type="hidden" name="page" value="audit-logs">
+
+                        <div class="col-md-4">
+                            <label class="form-label small">Search Keyword</label>
+                            <input class="form-control form-control-sm" name="q" value="<?= e($_GET['q'] ?? '') ?>" placeholder="User name, IP, or details...">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Action Type</label>
+                            <select class="form-select form-select-sm" name="action_filter">
+                                <option value="">All Actions</option>
+                                <?php foreach ($actions as $act): ?>
+                                    <option value="<?= e($act) ?>" <?= (($_GET['action_filter'] ?? '') === $act) ? 'selected' : '' ?>>
+                                        <?= e(ucwords(str_replace('_', ' ', $act))) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small">Target Entity</label>
+                            <select class="form-select form-select-sm" name="entity_filter">
+                                <option value="">All Entities</option>
+                                <?php foreach ($entities as $ent): ?>
+                                    <option value="<?= e($ent) ?>" <?= (($_GET['entity_filter'] ?? '') === $ent) ? 'selected' : '' ?>>
+                                        <?= e(ucfirst($ent)) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-2 d-flex gap-2">
+                            <button class="btn btn-sm btn-primary w-100">Filter</button>
+                            <a class="btn btn-sm btn-outline-secondary" href="<?= url('audit-logs') ?>">Reset</a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card shadow-sm">
+                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                    <span>Audit Events (Showing Latest <?= count($logs) ?> Entries)</span>
+                    <span class="badge bg-secondary font-monospace">Immutable Log</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0" style="font-size: 0.88rem;">
+                        <thead>
+                            <tr>
+                                <th style="width: 14%;">Timestamp (UTC)</th>
+                                <th style="width: 16%;">Actor</th>
+                                <th style="width: 12%;">Action</th>
+                                <th style="width: 14%;">Entity</th>
+                                <th style="width: 32%;">Payload / Details</th>
+                                <th style="width: 12%;">IP Address</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($logs)): ?>
+                                <tr>
+                                    <td colspan="6" class="text-center text-secondary py-4">No audit events matched your search.</td>
+                                </tr>
+                            <?php endif; ?>
+                            <?php foreach ($logs as $l): ?>
+                                <tr>
+                                    <td class="font-monospace text-secondary small"><?= e($l['created_at']) ?></td>
+                                    <td>
+                                        <strong><?= e($l['user_name'] ?? 'System') ?></strong>
+                                        <div class="small text-secondary"><?= e($l['user_email'] ?? '') ?></div>
+                                    </td>
+                                    <td>
+                                        <?php
+                                        $badge = match ($l['action']) {
+                                            'create' => 'success',
+                                            'transfer' => 'primary',
+                                            'assign' => 'info',
+                                            'return' => 'warning',
+                                            'dispose_asset' => 'danger',
+                                            default => 'secondary'
+                                        };
+                                        ?>
+                                        <span class="badge text-bg-<?= $badge ?> text-capitalize"><?= e(str_replace('_', ' ', $l['action'])) ?></span>
+                                    </td>
+                                    <td>
+                                        <span class="fw-semibold text-uppercase font-monospace"><?= e($l['entity_type']) ?></span>
+                                        <span class="badge text-bg-light border font-monospace">#<?= (int)$l['entity_id'] ?></span>
+                                    </td>
+                                    <td>
+                                        <?php if (!empty($l['details'])): ?>
+                                            <code class="text-break" style="font-size: 0.75rem;"><?= e($l['details']) ?></code>
+                                        <?php else: ?>
+                                            <span class="text-secondary">—</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="font-monospace small text-secondary"><?= e($l['ip_address'] ?? '127.0.0.1') ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+<?php });
+    }
 }
