@@ -1,0 +1,476 @@
+<?php
+
+/**
+ * @var array $a
+ * @var array $deprec
+ * @var array|null $disposal
+ * @var array $specs
+ * @var array $warranties
+ * @var array $attachments
+ * @var array $transfers
+ * @var array $branches
+ * @var array $employees
+ */
+?>
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h3 class="fw-bold mb-0"><?= e($a['name']) ?></h3>
+        <div class="text-secondary"><?= e($a['asset_tag']) ?> · <?= e($a['category']) ?></div>
+    </div>
+    <div class="d-flex gap-2">
+        <?php if ($a['status'] !== 'retired' && $a['status'] !== 'missing'): ?>
+            <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#disposeModal">Decommission / Dispose</button>
+        <?php endif; ?>
+        <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#warrantyModal">+ Add Warranty</button>
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#transferModal">Transfer Asset</button>
+        <a class="btn btn-outline-primary" href="<?= url('label', ['id' => $a['id']]) ?>">Print Asset Label</a>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-4">
+                <div class="text-secondary small">Asset Tag (Permanent)</div>
+                <strong class="font-monospace fs-5"><?= e($a['asset_tag']) ?></strong>
+            </div>
+            <div class="col-md-4">
+                <div class="text-secondary small">Status</div>
+                <div><?= status_badge($a['status']) ?></div>
+            </div>
+            <div class="col-md-4">
+                <div class="text-secondary small">Current Custody</div>
+                <div>
+                    <?php if (!empty($a['employee'])): ?>
+                        <a href="<?= url('employee', ['id' => $a['employee_id']]) ?>" class="fw-bold"><?= e($a['employee']) ?></a>
+                    <?php else: ?>
+                        <span class="text-secondary">Unallocated (In Stock)</span>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="text-secondary small">Manufacturer / Model</div>
+                <div><?= e($a['manufacturer'] ?? '—') ?> <?= e($a['model'] ?? '') ?></div>
+            </div>
+            <div class="col-md-4">
+                <div class="text-secondary small">Serial Number</div>
+                <div class="font-monospace"><?= e($a['serial_number'] ?? 'N/A') ?></div>
+            </div>
+            <div class="col-md-4">
+                <div class="text-secondary small">Current Office / Branch</div>
+                <span class="badge text-bg-dark font-monospace"><?= e($a['branch_code']) ?></span> <?= e($a['branch']) ?>
+            </div>
+            <div class="col-md-4">
+                <div class="text-secondary small">Unit Cost</div>
+                <div><?= $a['unit_cost'] ? e($a['currency'] . ' ' . number_format((float)$a['unit_cost'], 2)) : '—' ?></div>
+            </div>
+            <div class="col-md-4">
+                <div class="text-secondary small">Procurement / PO</div>
+                <div>
+                    <?php if (!empty($a['po_number'])): ?>
+                        <span class="font-monospace fw-semibold"><?= e($a['po_number']) ?></span> (<?= e($a['vendor_name'] ?? 'Vendor') ?>)
+                    <?php else: ?>
+                        <span class="text-secondary">Direct Purchase</span>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="text-secondary small">Condition</div>
+                <div class="text-capitalize"><?= e($a['condition_status']) ?></div>
+            </div>
+            <?php if (!empty($a['notes'])): ?>
+                <div class="col-12">
+                    <div class="text-secondary small">Notes</div>
+                    <div><?= nl2br(e($a['notes'])) ?></div>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<?php if ($deprec['initial_cost'] > 0.0): ?>
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+            <span>Straight-Line Depreciation & Valuation</span>
+            <span class="badge bg-secondary"><?= $deprec['useful_months'] ?> Months Lifespan</span>
+        </div>
+        <div class="card-body">
+            <div class="row g-3 mb-3">
+                <div class="col-md-3">
+                    <div class="text-secondary small">Initial Asset Cost</div>
+                    <div class="fs-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['initial_cost'], 2) ?></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-secondary small">Current Book Value</div>
+                    <div class="fs-5 fw-bold text-success"><?= e($a['currency']) ?> <?= number_format($deprec['current_value'], 2) ?></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-secondary small">Accumulated Depreciation</div>
+                    <div class="fs-5 fw-bold text-danger"><?= e($a['currency']) ?> <?= number_format($deprec['accumulated'], 2) ?></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-secondary small">Monthly Depreciation Rate</div>
+                    <div class="fs-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['monthly_rate'], 2) ?>/mo</div>
+                </div>
+            </div>
+            <div class="text-secondary small mb-1">
+                Depreciation Progress: <?= $deprec['depreciated_pct'] ?>% (Asset Age: <?= $deprec['age_months'] ?> of <?= $deprec['useful_months'] ?> months)
+            </div>
+            <div class="progress" style="height: 10px;">
+                <div class="progress-bar bg-warning" role="progressbar" style="width: <?= $deprec['depreciated_pct'] ?>%;"></div>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
+
+<?php if ($disposal): ?>
+    <div class="card shadow-sm mb-4 border-danger">
+        <div class="card-header bg-danger-subtle fw-bold text-danger">
+            Decommissioned / Disposed Asset Record
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <div class="text-secondary small">Disposal Date</div>
+                    <div class="fw-semibold"><?= e($disposal['disposal_date']) ?></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-secondary small">Method</div>
+                    <span class="badge text-bg-danger text-uppercase"><?= e(str_replace('_', ' ', $disposal['disposal_method'])) ?></span>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-secondary small">Salvage / Recovered Value</div>
+                    <div class="fw-bold"><?= e($disposal['currency']) ?> <?= number_format((float)$disposal['salvage_value'], 2) ?></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="text-secondary small">Authorized By</div>
+                    <div><?= e($disposal['user_name']) ?></div>
+                </div>
+                <div class="col-12">
+                    <div class="text-secondary small">Reason / Authorization Notes</div>
+                    <div class="p-2 border rounded bg-light"><?= nl2br(e($disposal['reason'])) ?></div>
+                </div>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
+
+<?php if (!empty($specs)): ?>
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-bold">Hardware Specifications (<?= e($a['category']) ?>)</div>
+        <div class="card-body">
+            <div class="row g-3">
+                <?php foreach ($specs as $sp): ?>
+                    <div class="col-md-3">
+                        <div class="text-secondary small"><?= e($sp['field_label']) ?></div>
+                        <div class="fw-semibold"><?= e($sp['field_value'] ?? '—') ?></div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+        <span>Warranty Coverage</span>
+        <button class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#warrantyModal">+ Add Warranty</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Provider</th>
+                    <th>Policy #</th>
+                    <th>Start Date</th>
+                    <th>Expiry Date</th>
+                    <th>Coverage Notes</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (empty($warranties)): ?>
+                    <tr>
+                        <td colspan="6" class="text-center text-secondary py-3">No warranty policies registered for this device.</td>
+                    </tr>
+                <?php endif; ?>
+                <?php foreach ($warranties as $w): ?>
+                    <tr>
+                        <td class="fw-semibold"><?= e($w['provider'] ?? 'OEM') ?></td>
+                        <td class="font-monospace small"><?= e($w['policy_number'] ?? '—') ?></td>
+                        <td><?= e($w['start_date'] ?? '—') ?></td>
+                        <td><?= e($w['expiry_date']) ?></td>
+                        <td class="small"><?= e($w['notes'] ?? '—') ?></td>
+                        <td>
+                            <?php
+                            $exp = strtotime($w['expiry_date']);
+                            $now = time();
+                            if ($exp < $now) {
+                                echo '<span class="badge text-bg-danger">Expired</span>';
+                            } elseif ($exp - $now <= 30 * 86400) {
+                                echo '<span class="badge text-bg-warning">Expiring Soon</span>';
+                            } else {
+                                echo '<span class="badge text-bg-success">Active</span>';
+                            }
+                            ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="disposeModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title fw-bold">Decommission / Dispose Asset</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('asset-dispose') ?>" onsubmit="return confirm('Retiring this asset will permanently release active assignments and seal its tag. Continue?');">
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
+                    <div class="mb-3">
+                        <label class="form-label">Disposal Method</label>
+                        <select class="form-select" name="disposal_method" required>
+                            <option value="scrapped">Scrapped / Damaged Beyond Repair</option>
+                            <option value="recycled">E-Waste Recycled</option>
+                            <option value="sold">Sold / Salvaged</option>
+                            <option value="donated">Donated</option>
+                            <option value="lost_stolen">Lost or Stolen</option>
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-8">
+                            <label class="form-label">Salvage / Sale Recovery</label>
+                            <input class="form-control" type="number" step="0.01" name="salvage_value" value="0.00">
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label">Currency</label>
+                            <input class="form-control text-uppercase" name="currency" value="<?= e($a['currency'] ?: 'USD') ?>" maxlength="3">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Reason & Authorization Notes</label>
+                        <textarea class="form-control" name="reason" rows="3" placeholder="Provide formal business justification and approval details..." required></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-danger">Confirm Decommissioning</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="warrantyModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Add Warranty: <?= e($a['asset_tag']) ?></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('warranty-create') ?>">
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
+                    <input type="hidden" name="redirect_to_asset" value="1">
+                    <div class="mb-3">
+                        <label class="form-label">Provider / OEM</label>
+                        <input class="form-control" name="provider" placeholder="e.g. Dell ProSupport, AppleCare">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Policy / Contract #</label>
+                        <input class="form-control font-monospace" name="policy_number">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Start Date</label>
+                        <input class="form-control" type="date" name="start_date">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Expiry Date</label>
+                        <input class="form-control" type="date" name="expiry_date" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Coverage Terms & Notes</label>
+                        <textarea class="form-control" name="notes" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-success">Save Policy</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="transferModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Transfer Asset: <?= e($a['asset_tag']) ?></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('transfer-asset') ?>">
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
+                    <div class="mb-3">
+                        <label class="form-label">Destination Branch</label>
+                        <select class="form-select" name="to_branch_id" required>
+                            <?php foreach ($branches as $b): ?>
+                                <option value="<?= $b['id'] ?>" <?= $b['id'] == $a['branch_id'] ? 'selected' : '' ?>>
+                                    <?= e($b['name']) ?> (<?= e($b['code']) ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="form-text">The permanent Asset Tag will remain unchanged.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Assign to Employee (Optional)</label>
+                        <select class="form-select" name="to_employee_id">
+                            <option value="">Leave Unassigned (In Stock)</option>
+                            <?php foreach ($employees as $emp): ?>
+                                <option value="<?= $emp['id'] ?>" <?= ($a['employee_id'] == $emp['id']) ? 'selected' : '' ?>>
+                                    <?= e($emp['name']) ?> (<?= e($emp['employee_code']) ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Transfer Reason / Authorization</label>
+                        <textarea class="form-control" name="reason" rows="2" placeholder="e.g. Relocated to Dhaka office; assigned to new recruitment lead." required></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-primary">Confirm Transfer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+        <span>Transfer & Relocation History</span>
+        <span class="badge bg-secondary"><?= count($transfers) ?> Moves</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Date & Time</th>
+                    <th>Route (From → To)</th>
+                    <th>Custody (From → To)</th>
+                    <th>Reason / Notes</th>
+                    <th>Authorized By</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (empty($transfers)): ?>
+                    <tr>
+                        <td colspan="5" class="text-center text-secondary py-3">No transfer history recorded for this asset.</td>
+                    </tr>
+                <?php endif; ?>
+                <?php foreach ($transfers as $tr): ?>
+                    <tr>
+                        <td><?= e($tr['transfer_date']) ?></td>
+                        <td>
+                            <span class="badge text-bg-light border font-monospace"><?= e($tr['from_branch_code']) ?></span>
+                            →
+                            <span class="badge text-bg-dark font-monospace"><?= e($tr['to_branch_code']) ?></span>
+                        </td>
+                        <td>
+                            <?= e($tr['from_emp_name'] ?? 'In Stock') ?>
+                            →
+                            <strong><?= e($tr['to_emp_name'] ?? 'In Stock') ?></strong>
+                        </td>
+                        <td><?= e($tr['reason'] ?? '—') ?></td>
+                        <td><?= e($tr['user_name']) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-4">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white fw-bold">Attach Photo or Invoice</div>
+            <div class="card-body">
+                <form method="post" action="<?= url('attachment-upload') ?>" enctype="multipart/form-data">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="entity_type" value="asset">
+                    <input type="hidden" name="entity_id" value="<?= $a['id'] ?>">
+                    <div class="mb-3">
+                        <label class="form-label">Attachment Type</label>
+                        <select class="form-select" name="file_role" required>
+                            <option value="photo">Device Photograph</option>
+                            <option value="invoice">Purchase Invoice</option>
+                            <option value="document">Warranty / Manual / Document</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Select File (JPG, PNG, WebP, PDF)</label>
+                        <input class="form-control" type="file" name="attachment" accept=".jpg,.jpeg,.png,.webp,.pdf" required>
+                        <div class="form-text">Max file size: <?= (int)($_ENV['UPLOAD_MAX_MB'] ?? 8) ?>MB</div>
+                    </div>
+                    <button class="btn btn-primary w-100">Upload Attachment</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                <span>Uploaded Files & Photos</span>
+                <span class="badge bg-secondary"><?= count($attachments) ?> Files</span>
+            </div>
+            <div class="card-body">
+                <?php if (empty($attachments)): ?>
+                    <div class="text-center text-secondary py-4">No attachments uploaded yet for this asset.</div>
+                <?php else: ?>
+                    <div class="row g-3">
+                        <?php foreach ($attachments as $att): ?>
+                            <div class="col-md-6 col-xl-4">
+                                <div class="card h-100 border">
+                                    <?php if (str_starts_with($att['mime_type'], 'image/')): ?>
+                                        <a href="<?= url('attachment', ['id' => $att['id']]) ?>" target="_blank">
+                                            <img src="<?= url('attachment', ['id' => $att['id']]) ?>" class="card-img-top" style="height: 140px; object-fit: cover;" alt="<?= e($att['original_name']) ?>">
+                                        </a>
+                                    <?php else: ?>
+                                        <div class="d-flex align-items-center justify-content-center bg-light text-secondary" style="height: 140px;">
+                                            <span class="fs-1 font-monospace">PDF</span>
+                                        </div>
+                                    <?php endif; ?>
+                                    <div class="card-body p-2 d-flex flex-column justify-content-between">
+                                        <div>
+                                            <span class="badge text-bg-light border text-capitalize mb-1"><?= e($att['file_role']) ?></span>
+                                            <div class="small fw-bold text-truncate" title="<?= e($att['original_name']) ?>"><?= e($att['original_name']) ?></div>
+                                            <div class="text-secondary" style="font-size: 0.75rem;"><?= round($att['file_size'] / 1024, 1) ?> KB · <?= e($att['created_at']) ?></div>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
+                                            <a href="<?= url('attachment', ['id' => $att['id']]) ?>" target="_blank" class="btn btn-sm btn-outline-primary">View</a>
+                                            <form method="post" action="<?= url('attachment-delete') ?>" onsubmit="return confirm('Delete this attachment permanently?');">
+                                                <?= csrf_field() ?>
+                                                <input type="hidden" name="attachment_id" value="<?= $att['id'] ?>">
+                                                <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
+                                                <button class="btn btn-sm btn-outline-danger">Delete</button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+</div>

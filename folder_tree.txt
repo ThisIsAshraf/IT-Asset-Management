@@ -1,0 +1,1823 @@
+nsg_asset
+│
+├── .git
+│   ├── hooks
+│   │   ├── applypatch-msg.sample
+│   │   ├── commit-msg.sample
+│   │   ├── fsmonitor-watchman.sample
+│   │   ├── post-update.sample
+│   │   ├── pre-applypatch.sample
+│   │   ├── pre-commit.sample
+│   │   ├── pre-merge-commit.sample
+│   │   ├── pre-push.sample
+│   │   ├── pre-rebase.sample
+│   │   ├── pre-receive.sample
+│   │   ├── prepare-commit-msg.sample
+│   │   ├── push-to-checkout.sample
+│   │   ├── sendemail-validate.sample
+│   │   └── update.sample
+│   ├── info
+│   │   └── exclude
+│   ├── logs
+│   │   ├── refs
+│   │   │   ├── heads
+│   │   │   │   └── main
+│   │   │   └── remotes
+│   │   │       └── origin
+│   │   │           └── main
+│   │   └── HEAD
+│   ├── objects
+│   │   ├── 0d
+│   │   │   └── fce7b223d014360123bc208a6e4715a73c9402
+│   │   ├── 2d
+│   │   │   └── 12ba32c86e9535d696296a09effc04608cacf6
+│   │   ├── 3a
+│   │   │   └── e63a28d4bdeb176175d7dd87225f9ebac4e689
+│   │   ├── 5f
+│   │   │   └── 325023b996de1241286a21f9d2429f4538a806
+│   │   ├── 8b
+│   │   │   └── 5573abc0e04d743819f97181d7c706faee2502
+│   │   ├── 12
+│   │   │   └── 2f945ff00583203f9f92fbb8f4f4f415df0566
+│   │   ├── 18
+│   │   │   └── f88b6ef46ed59e9c965c52fbea4304eba56c77
+│   │   ├── 31
+│   │   │   └── 80d222688b71e679b57f1f623f7f65aebaa046
+│   │   ├── 37
+│   │   │   └── c54a04aab7df8f2d9c295e762cbfe14544029a
+│   │   ├── 38
+│   │   │   └── 02dd1b223acd0d35bfd50178e8acdaf836897e
+│   │   ├── 40
+│   │   │   └── 18ac70aff3d3a5666f28bcfc75282b4bc07f5b
+│   │   ├── 41
+│   │   │   └── 0325df6d4240c8748aa0980c9ab7087ddaf661
+│   │   ├── 43
+│   │   │   └── 12beb82b061ff0a4cdcec4ad6b6b7a11fee994
+│   │   ├── 48
+│   │   │   └── 9d2ff149bfab0d14bd02a07673900f36eb4e14
+│   │   ├── 72
+│   │   │   └── 4b212c77ee8d4ae4c568b97c365fb00f0a02c1
+│   │   ├── 78
+│   │   │   └── 64a4870c89e939d9020a82e8abc3cafa179495
+│   │   ├── 97
+│   │   │   └── 550a5d8a9977dc634a3092119ab77f900d9a7a
+│   │   ├── a1
+│   │   │   ├── 2c03067c66646903a3c1c16c0ff9e6aab89b39
+│   │   │   └── dd99cf65e3d1272da4dd4c402ec298beea31a1
+│   │   ├── a2
+│   │   │   └── de35e0866f38c802de39769cb724d0e5ce4036
+│   │   ├── a6
+│   │   │   └── 2143ad52ba0c5c1c92ea6bd76d241011e893b4
+│   │   ├── a7
+│   │   │   └── 6a8e29acfc2b0ee5b44e8b4d5cc61bb62c8e6e
+│   │   ├── b2
+│   │   │   └── 6523111296692591bb96c5c9f754b057b25cc6
+│   │   ├── b3
+│   │   │   └── c47918df2be77debfc6461eb02886e7a278236
+│   │   ├── b6
+│   │   │   └── d5c9250a1113bd7a3bd4f6a65bdd3236fb1cea
+│   │   ├── b8
+│   │   │   └── ce5931a5bb1aa2c80c179e79adb605a88cd001
+│   │   ├── c2
+│   │   │   ├── 7a28c8c6c4f9a9d7fdcf51de43570071ee9e0c
+│   │   │   └── 74534a05428270f69b00af0564dbe7be8cda20
+│   │   ├── c7
+│   │   │   └── 0aeb05d667cf4feaa232460b69896b3e554aaa
+│   │   ├── c8
+│   │   │   └── 96bfdef0c9bf47f220a6c802d06ced62f7585c
+│   │   ├── d1
+│   │   │   └── 6a4fae2ddc26f552c1b924b579072dd78cdaba
+│   │   ├── d5
+│   │   │   ├── 64d0bc3dd917926892c55e3706cc116d5b165e
+│   │   │   └── 17167dadef9e3688ea1637abeda1838d32a6a9
+│   │   ├── d8
+│   │   │   └── eacbcc67682c966648b6dcde95279254f21a3c
+│   │   ├── dd
+│   │   │   └── 45ac45352fed6ee0b654c010cec03f89067173
+│   │   ├── e5
+│   │   │   └── 0958a8a3f4e4000c805f9d6ebb6aa5904a9cd6
+│   │   ├── e6
+│   │   │   └── 9de29bb2d1d6434b8b29ae775ad8c2e48c5391
+│   │   ├── ff
+│   │   │   └── 1dc78d788e8dd4e6de3a67921b65e9b593763e
+│   │   ├── info
+│   │   └── pack
+│   ├── refs
+│   │   ├── heads
+│   │   │   └── main
+│   │   ├── remotes
+│   │   │   └── origin
+│   │   │       └── main
+│   │   └── tags
+│   ├── COMMIT_EDITMSG
+│   ├── config
+│   ├── description
+│   ├── HEAD
+│   └── index
+├── app
+│   ├── Controllers
+│   ├── Views
+│   │   ├── assets
+│   │   │   ├── create.php
+│   │   │   ├── detail.php
+│   │   │   └── index.php
+│   │   ├── employees
+│   │   │   ├── clearance.php
+│   │   │   ├── detail.php
+│   │   │   └── index.php
+│   │   ├── inventory
+│   │   │   └── index.php
+│   │   ├── reports
+│   │   │   └── index.php
+│   │   └── layout.php
+│   ├── AssetService.php
+│   ├── Auth.php
+│   ├── bootstrap.php
+│   ├── Database.php
+│   ├── DepreciationService.php
+│   ├── Exports.php
+│   ├── helpers.php
+│   ├── ImportService.php
+│   ├── NotificationService.php
+│   ├── Router.php
+│   └── UploadService.php
+├── database
+│   └── schema.sql
+├── docs
+│   ├── ADMIN_GUIDE.md
+│   ├── DEPLOYMENT_GUIDE.md
+│   ├── FEATURE_MATRIX.md
+│   └── USER_GUIDE.md
+├── public
+│   ├── assets
+│   │   └── app.css
+│   ├── .htaccess
+│   └── index.php
+├── scripts
+│   └── create_admin.php
+├── storage
+│   ├── logs
+│   │   └── .gitkeep
+│   └── uploads
+│       └── .gitkeep
+├── vendor
+│   ├── bacon
+│   │   └── bacon-qr-code
+│   │       ├── src
+│   │       │   ├── Common
+│   │       │   │   ├── BitArray.php
+│   │       │   │   ├── BitMatrix.php
+│   │       │   │   ├── BitUtils.php
+│   │       │   │   ├── CharacterSetEci.php
+│   │       │   │   ├── EcBlock.php
+│   │       │   │   ├── EcBlocks.php
+│   │       │   │   ├── ErrorCorrectionLevel.php
+│   │       │   │   ├── FormatInformation.php
+│   │       │   │   ├── Mode.php
+│   │       │   │   ├── ReedSolomonCodec.php
+│   │       │   │   └── Version.php
+│   │       │   ├── Encoder
+│   │       │   │   ├── BlockPair.php
+│   │       │   │   ├── ByteMatrix.php
+│   │       │   │   ├── Encoder.php
+│   │       │   │   ├── MaskUtil.php
+│   │       │   │   ├── MatrixUtil.php
+│   │       │   │   └── QrCode.php
+│   │       │   ├── Exception
+│   │       │   │   ├── ExceptionInterface.php
+│   │       │   │   ├── InvalidArgumentException.php
+│   │       │   │   ├── OutOfBoundsException.php
+│   │       │   │   ├── RuntimeException.php
+│   │       │   │   ├── UnexpectedValueException.php
+│   │       │   │   └── WriterException.php
+│   │       │   ├── Renderer
+│   │       │   │   ├── Color
+│   │       │   │   │   ├── Alpha.php
+│   │       │   │   │   ├── Cmyk.php
+│   │       │   │   │   ├── ColorInterface.php
+│   │       │   │   │   ├── Gray.php
+│   │       │   │   │   └── Rgb.php
+│   │       │   │   ├── Eye
+│   │       │   │   │   ├── CompositeEye.php
+│   │       │   │   │   ├── EyeInterface.php
+│   │       │   │   │   ├── ModuleEye.php
+│   │       │   │   │   ├── PointyEye.php
+│   │       │   │   │   ├── SimpleCircleEye.php
+│   │       │   │   │   └── SquareEye.php
+│   │       │   │   ├── Image
+│   │       │   │   │   ├── EpsImageBackEnd.php
+│   │       │   │   │   ├── ImageBackEndInterface.php
+│   │       │   │   │   ├── ImagickImageBackEnd.php
+│   │       │   │   │   ├── SvgImageBackEnd.php
+│   │       │   │   │   └── TransformationMatrix.php
+│   │       │   │   ├── Module
+│   │       │   │   │   ├── EdgeIterator
+│   │       │   │   │   │   ├── Edge.php
+│   │       │   │   │   │   └── EdgeIterator.php
+│   │       │   │   │   ├── DotsModule.php
+│   │       │   │   │   ├── ModuleInterface.php
+│   │       │   │   │   ├── RoundnessModule.php
+│   │       │   │   │   └── SquareModule.php
+│   │       │   │   ├── Path
+│   │       │   │   │   ├── Close.php
+│   │       │   │   │   ├── Curve.php
+│   │       │   │   │   ├── EllipticArc.php
+│   │       │   │   │   ├── Line.php
+│   │       │   │   │   ├── Move.php
+│   │       │   │   │   ├── OperationInterface.php
+│   │       │   │   │   └── Path.php
+│   │       │   │   ├── RendererStyle
+│   │       │   │   │   ├── EyeFill.php
+│   │       │   │   │   ├── Fill.php
+│   │       │   │   │   ├── Gradient.php
+│   │       │   │   │   ├── GradientType.php
+│   │       │   │   │   └── RendererStyle.php
+│   │       │   │   ├── GDLibRenderer.php
+│   │       │   │   ├── ImageRenderer.php
+│   │       │   │   ├── PlainTextRenderer.php
+│   │       │   │   └── RendererInterface.php
+│   │       │   └── Writer.php
+│   │       ├── composer.json
+│   │       ├── LICENSE
+│   │       └── README.md
+│   ├── composer
+│   │   ├── pcre
+│   │   │   ├── src
+│   │   │   │   ├── PHPStan
+│   │   │   │   │   ├── InvalidRegexPatternRule.php
+│   │   │   │   │   ├── PregMatchFlags.php
+│   │   │   │   │   ├── PregMatchParameterOutTypeExtension.php
+│   │   │   │   │   ├── PregMatchTypeSpecifyingExtension.php
+│   │   │   │   │   ├── PregReplaceCallbackClosureTypeExtension.php
+│   │   │   │   │   └── UnsafeStrictGroupsCallRule.php
+│   │   │   │   ├── MatchAllResult.php
+│   │   │   │   ├── MatchAllStrictGroupsResult.php
+│   │   │   │   ├── MatchAllWithOffsetsResult.php
+│   │   │   │   ├── MatchResult.php
+│   │   │   │   ├── MatchStrictGroupsResult.php
+│   │   │   │   ├── MatchWithOffsetsResult.php
+│   │   │   │   ├── PcreException.php
+│   │   │   │   ├── Preg.php
+│   │   │   │   ├── Regex.php
+│   │   │   │   ├── ReplaceResult.php
+│   │   │   │   └── UnexpectedNullMatchException.php
+│   │   │   ├── composer.json
+│   │   │   ├── extension.neon
+│   │   │   ├── LICENSE
+│   │   │   └── README.md
+│   │   ├── autoload_classmap.php
+│   │   ├── autoload_files.php
+│   │   ├── autoload_namespaces.php
+│   │   ├── autoload_psr4.php
+│   │   ├── autoload_real.php
+│   │   ├── autoload_static.php
+│   │   ├── ClassLoader.php
+│   │   ├── installed.json
+│   │   ├── installed.php
+│   │   ├── InstalledVersions.php
+│   │   ├── LICENSE
+│   │   └── platform_check.php
+│   ├── dasprid
+│   │   └── enum
+│   │       ├── src
+│   │       │   ├── Exception
+│   │       │   │   ├── CloneNotSupportedException.php
+│   │       │   │   ├── ExceptionInterface.php
+│   │       │   │   ├── ExpectationException.php
+│   │       │   │   ├── IllegalArgumentException.php
+│   │       │   │   ├── MismatchException.php
+│   │       │   │   ├── SerializeNotSupportedException.php
+│   │       │   │   └── UnserializeNotSupportedException.php
+│   │       │   ├── AbstractEnum.php
+│   │       │   ├── EnumMap.php
+│   │       │   └── NullValue.php
+│   │       ├── composer.json
+│   │       ├── LICENSE
+│   │       └── README.md
+│   ├── dompdf
+│   │   ├── dompdf
+│   │   │   ├── lib
+│   │   │   │   ├── fonts
+│   │   │   │   │   ├── Courier-Bold.afm
+│   │   │   │   │   ├── Courier-BoldOblique.afm
+│   │   │   │   │   ├── Courier-Oblique.afm
+│   │   │   │   │   ├── Courier.afm
+│   │   │   │   │   ├── DejaVuSans-Bold.ttf
+│   │   │   │   │   ├── DejaVuSans-Bold.ufm
+│   │   │   │   │   ├── DejaVuSans-BoldOblique.ttf
+│   │   │   │   │   ├── DejaVuSans-BoldOblique.ufm
+│   │   │   │   │   ├── DejaVuSans-Oblique.ttf
+│   │   │   │   │   ├── DejaVuSans-Oblique.ufm
+│   │   │   │   │   ├── DejaVuSans.ttf
+│   │   │   │   │   ├── DejaVuSans.ufm
+│   │   │   │   │   ├── DejaVuSansMono-Bold.ttf
+│   │   │   │   │   ├── DejaVuSansMono-Bold.ufm
+│   │   │   │   │   ├── DejaVuSansMono-BoldOblique.ttf
+│   │   │   │   │   ├── DejaVuSansMono-BoldOblique.ufm
+│   │   │   │   │   ├── DejaVuSansMono-Oblique.ttf
+│   │   │   │   │   ├── DejaVuSansMono-Oblique.ufm
+│   │   │   │   │   ├── DejaVuSansMono.ttf
+│   │   │   │   │   ├── DejaVuSansMono.ufm
+│   │   │   │   │   ├── DejaVuSerif-Bold.ttf
+│   │   │   │   │   ├── DejaVuSerif-Bold.ufm
+│   │   │   │   │   ├── DejaVuSerif-BoldItalic.ttf
+│   │   │   │   │   ├── DejaVuSerif-BoldItalic.ufm
+│   │   │   │   │   ├── DejaVuSerif-Italic.ttf
+│   │   │   │   │   ├── DejaVuSerif-Italic.ufm
+│   │   │   │   │   ├── DejaVuSerif.ttf
+│   │   │   │   │   ├── DejaVuSerif.ufm
+│   │   │   │   │   ├── Helvetica-Bold.afm
+│   │   │   │   │   ├── Helvetica-BoldOblique.afm
+│   │   │   │   │   ├── Helvetica-Oblique.afm
+│   │   │   │   │   ├── Helvetica.afm
+│   │   │   │   │   ├── installed-fonts.dist.json
+│   │   │   │   │   ├── mustRead.html
+│   │   │   │   │   ├── Symbol.afm
+│   │   │   │   │   ├── Times-Bold.afm
+│   │   │   │   │   ├── Times-BoldItalic.afm
+│   │   │   │   │   ├── Times-Italic.afm
+│   │   │   │   │   ├── Times-Roman.afm
+│   │   │   │   │   └── ZapfDingbats.afm
+│   │   │   │   ├── res
+│   │   │   │   │   ├── broken_image.png
+│   │   │   │   │   ├── broken_image.svg
+│   │   │   │   │   ├── html.css
+│   │   │   │   │   ├── sRGB2014.icc
+│   │   │   │   │   └── sRGB2014.icc.LICENSE
+│   │   │   │   └── Cpdf.php
+│   │   │   ├── src
+│   │   │   │   ├── Adapter
+│   │   │   │   │   ├── CPDF.php
+│   │   │   │   │   ├── GD.php
+│   │   │   │   │   └── PDFLib.php
+│   │   │   │   ├── Css
+│   │   │   │   │   ├── Content
+│   │   │   │   │   │   ├── Attr.php
+│   │   │   │   │   │   ├── CloseQuote.php
+│   │   │   │   │   │   ├── ContentPart.php
+│   │   │   │   │   │   ├── Counter.php
+│   │   │   │   │   │   ├── Counters.php
+│   │   │   │   │   │   ├── NoCloseQuote.php
+│   │   │   │   │   │   ├── NoOpenQuote.php
+│   │   │   │   │   │   ├── OpenQuote.php
+│   │   │   │   │   │   ├── StringPart.php
+│   │   │   │   │   │   └── Url.php
+│   │   │   │   │   ├── AttributeTranslator.php
+│   │   │   │   │   ├── Color.php
+│   │   │   │   │   ├── Style.php
+│   │   │   │   │   └── Stylesheet.php
+│   │   │   │   ├── Exception
+│   │   │   │   │   └── ImageException.php
+│   │   │   │   ├── Frame
+│   │   │   │   │   ├── Factory.php
+│   │   │   │   │   ├── FrameListIterator.php
+│   │   │   │   │   ├── FrameTree.php
+│   │   │   │   │   └── FrameTreeIterator.php
+│   │   │   │   ├── FrameDecorator
+│   │   │   │   │   ├── AbstractFrameDecorator.php
+│   │   │   │   │   ├── Block.php
+│   │   │   │   │   ├── Image.php
+│   │   │   │   │   ├── Inline.php
+│   │   │   │   │   ├── ListBullet.php
+│   │   │   │   │   ├── ListBulletImage.php
+│   │   │   │   │   ├── NullFrameDecorator.php
+│   │   │   │   │   ├── Page.php
+│   │   │   │   │   ├── Table.php
+│   │   │   │   │   ├── TableCell.php
+│   │   │   │   │   ├── TableRow.php
+│   │   │   │   │   ├── TableRowGroup.php
+│   │   │   │   │   └── Text.php
+│   │   │   │   ├── FrameReflower
+│   │   │   │   │   ├── AbstractFrameReflower.php
+│   │   │   │   │   ├── Block.php
+│   │   │   │   │   ├── Image.php
+│   │   │   │   │   ├── Inline.php
+│   │   │   │   │   ├── ListBullet.php
+│   │   │   │   │   ├── NullFrameReflower.php
+│   │   │   │   │   ├── Page.php
+│   │   │   │   │   ├── Table.php
+│   │   │   │   │   ├── TableCell.php
+│   │   │   │   │   ├── TableRow.php
+│   │   │   │   │   ├── TableRowGroup.php
+│   │   │   │   │   └── Text.php
+│   │   │   │   ├── Image
+│   │   │   │   │   └── Cache.php
+│   │   │   │   ├── Positioner
+│   │   │   │   │   ├── Absolute.php
+│   │   │   │   │   ├── AbstractPositioner.php
+│   │   │   │   │   ├── Block.php
+│   │   │   │   │   ├── Fixed.php
+│   │   │   │   │   ├── Inline.php
+│   │   │   │   │   ├── ListBullet.php
+│   │   │   │   │   ├── NullPositioner.php
+│   │   │   │   │   ├── TableCell.php
+│   │   │   │   │   └── TableRow.php
+│   │   │   │   ├── Renderer
+│   │   │   │   │   ├── AbstractRenderer.php
+│   │   │   │   │   ├── Block.php
+│   │   │   │   │   ├── Image.php
+│   │   │   │   │   ├── Inline.php
+│   │   │   │   │   ├── ListBullet.php
+│   │   │   │   │   ├── TableCell.php
+│   │   │   │   │   ├── TableRow.php
+│   │   │   │   │   ├── TableRowGroup.php
+│   │   │   │   │   └── Text.php
+│   │   │   │   ├── Canvas.php
+│   │   │   │   ├── CanvasFactory.php
+│   │   │   │   ├── Cellmap.php
+│   │   │   │   ├── Dompdf.php
+│   │   │   │   ├── Exception.php
+│   │   │   │   ├── FontMetrics.php
+│   │   │   │   ├── Frame.php
+│   │   │   │   ├── Helpers.php
+│   │   │   │   ├── JavascriptEmbedder.php
+│   │   │   │   ├── LineBox.php
+│   │   │   │   ├── Options.php
+│   │   │   │   ├── PhpEvaluator.php
+│   │   │   │   └── Renderer.php
+│   │   │   ├── AUTHORS.md
+│   │   │   ├── composer.json
+│   │   │   ├── LICENSE.LGPL
+│   │   │   ├── phpunit.xml
+│   │   │   ├── README.md
+│   │   │   └── VERSION
+│   │   ├── php-font-lib
+│   │   │   ├── maps
+│   │   │   │   ├── adobe-standard-encoding.map
+│   │   │   │   ├── cp874.map
+│   │   │   │   ├── cp1250.map
+│   │   │   │   ├── cp1251.map
+│   │   │   │   ├── cp1252.map
+│   │   │   │   ├── cp1253.map
+│   │   │   │   ├── cp1254.map
+│   │   │   │   ├── cp1255.map
+│   │   │   │   ├── cp1257.map
+│   │   │   │   ├── cp1258.map
+│   │   │   │   ├── iso-8859-1.map
+│   │   │   │   ├── iso-8859-2.map
+│   │   │   │   ├── iso-8859-4.map
+│   │   │   │   ├── iso-8859-5.map
+│   │   │   │   ├── iso-8859-7.map
+│   │   │   │   ├── iso-8859-9.map
+│   │   │   │   ├── iso-8859-11.map
+│   │   │   │   ├── iso-8859-15.map
+│   │   │   │   ├── iso-8859-16.map
+│   │   │   │   ├── koi8-r.map
+│   │   │   │   └── koi8-u.map
+│   │   │   ├── src
+│   │   │   │   └── FontLib
+│   │   │   │       ├── EOT
+│   │   │   │       │   ├── File.php
+│   │   │   │       │   └── Header.php
+│   │   │   │       ├── Exception
+│   │   │   │       │   └── FontNotFoundException.php
+│   │   │   │       ├── Glyph
+│   │   │   │       │   ├── Outline.php
+│   │   │   │       │   ├── OutlineComponent.php
+│   │   │   │       │   ├── OutlineComposite.php
+│   │   │   │       │   └── OutlineSimple.php
+│   │   │   │       ├── OpenType
+│   │   │   │       │   ├── File.php
+│   │   │   │       │   └── TableDirectoryEntry.php
+│   │   │   │       ├── Table
+│   │   │   │       │   ├── Type
+│   │   │   │       │   │   ├── cmap.php
+│   │   │   │       │   │   ├── cvt.php
+│   │   │   │       │   │   ├── fpgm.php
+│   │   │   │       │   │   ├── glyf.php
+│   │   │   │       │   │   ├── head.php
+│   │   │   │       │   │   ├── hhea.php
+│   │   │   │       │   │   ├── hmtx.php
+│   │   │   │       │   │   ├── kern.php
+│   │   │   │       │   │   ├── loca.php
+│   │   │   │       │   │   ├── maxp.php
+│   │   │   │       │   │   ├── name.php
+│   │   │   │       │   │   ├── nameRecord.php
+│   │   │   │       │   │   ├── os2.php
+│   │   │   │       │   │   ├── post.php
+│   │   │   │       │   │   └── prep.php
+│   │   │   │       │   ├── DirectoryEntry.php
+│   │   │   │       │   └── Table.php
+│   │   │   │       ├── TrueType
+│   │   │   │       │   ├── Collection.php
+│   │   │   │       │   ├── File.php
+│   │   │   │       │   ├── Header.php
+│   │   │   │       │   └── TableDirectoryEntry.php
+│   │   │   │       ├── WOFF
+│   │   │   │       │   ├── File.php
+│   │   │   │       │   ├── Header.php
+│   │   │   │       │   └── TableDirectoryEntry.php
+│   │   │   │       ├── AdobeFontMetrics.php
+│   │   │   │       ├── BinaryStream.php
+│   │   │   │       ├── EncodingMap.php
+│   │   │   │       ├── Font.php
+│   │   │   │       └── Header.php
+│   │   │   ├── composer.json
+│   │   │   ├── LICENSE
+│   │   │   └── README.md
+│   │   └── php-svg-lib
+│   │       ├── src
+│   │       │   └── Svg
+│   │       │       ├── Gradient
+│   │       │       │   └── Stop.php
+│   │       │       ├── Surface
+│   │       │       │   ├── CPdf.php
+│   │       │       │   ├── SurfaceCpdf.php
+│   │       │       │   ├── SurfaceInterface.php
+│   │       │       │   └── SurfacePDFLib.php
+│   │       │       ├── Tag
+│   │       │       │   ├── AbstractTag.php
+│   │       │       │   ├── Anchor.php
+│   │       │       │   ├── Circle.php
+│   │       │       │   ├── ClipPath.php
+│   │       │       │   ├── Ellipse.php
+│   │       │       │   ├── Group.php
+│   │       │       │   ├── Image.php
+│   │       │       │   ├── Line.php
+│   │       │       │   ├── LinearGradient.php
+│   │       │       │   ├── Path.php
+│   │       │       │   ├── Polygon.php
+│   │       │       │   ├── Polyline.php
+│   │       │       │   ├── RadialGradient.php
+│   │       │       │   ├── Rect.php
+│   │       │       │   ├── Shape.php
+│   │       │       │   ├── Stop.php
+│   │       │       │   ├── StyleTag.php
+│   │       │       │   ├── Symbol.php
+│   │       │       │   ├── Text.php
+│   │       │       │   └── UseTag.php
+│   │       │       ├── CssLength.php
+│   │       │       ├── DefaultStyle.php
+│   │       │       ├── Document.php
+│   │       │       └── Style.php
+│   │       ├── AUTHORS.md
+│   │       ├── composer.json
+│   │       ├── LICENSE
+│   │       └── README.md
+│   ├── endroid
+│   │   └── qr-code
+│   │       ├── assets
+│   │       │   ├── noto_sans.otf
+│   │       │   └── open_sans.ttf
+│   │       ├── src
+│   │       │   ├── Bacon
+│   │       │   │   ├── ErrorCorrectionLevelConverter.php
+│   │       │   │   └── MatrixFactory.php
+│   │       │   ├── Builder
+│   │       │   │   ├── Builder.php
+│   │       │   │   ├── BuilderInterface.php
+│   │       │   │   ├── BuilderRegistry.php
+│   │       │   │   └── BuilderRegistryInterface.php
+│   │       │   ├── Color
+│   │       │   │   ├── Color.php
+│   │       │   │   └── ColorInterface.php
+│   │       │   ├── Encoding
+│   │       │   │   ├── Encoding.php
+│   │       │   │   └── EncodingInterface.php
+│   │       │   ├── Exception
+│   │       │   │   └── ValidationException.php
+│   │       │   ├── ImageData
+│   │       │   │   ├── LabelImageData.php
+│   │       │   │   └── LogoImageData.php
+│   │       │   ├── Label
+│   │       │   │   ├── Font
+│   │       │   │   │   ├── Font.php
+│   │       │   │   │   ├── FontInterface.php
+│   │       │   │   │   ├── NotoSans.php
+│   │       │   │   │   └── OpenSans.php
+│   │       │   │   ├── Margin
+│   │       │   │   │   ├── Margin.php
+│   │       │   │   │   └── MarginInterface.php
+│   │       │   │   ├── Label.php
+│   │       │   │   ├── LabelAlignment.php
+│   │       │   │   └── LabelInterface.php
+│   │       │   ├── Logo
+│   │       │   │   ├── Logo.php
+│   │       │   │   └── LogoInterface.php
+│   │       │   ├── Matrix
+│   │       │   │   ├── Matrix.php
+│   │       │   │   ├── MatrixFactoryInterface.php
+│   │       │   │   └── MatrixInterface.php
+│   │       │   ├── Writer
+│   │       │   │   ├── Result
+│   │       │   │   │   ├── AbstractResult.php
+│   │       │   │   │   ├── BinaryResult.php
+│   │       │   │   │   ├── ConsoleResult.php
+│   │       │   │   │   ├── DebugResult.php
+│   │       │   │   │   ├── EpsResult.php
+│   │       │   │   │   ├── GdResult.php
+│   │       │   │   │   ├── GifResult.php
+│   │       │   │   │   ├── PdfResult.php
+│   │       │   │   │   ├── PngResult.php
+│   │       │   │   │   ├── ResultInterface.php
+│   │       │   │   │   ├── SvgResult.php
+│   │       │   │   │   └── WebPResult.php
+│   │       │   │   ├── AbstractGdWriter.php
+│   │       │   │   ├── BinaryWriter.php
+│   │       │   │   ├── ConsoleWriter.php
+│   │       │   │   ├── DebugWriter.php
+│   │       │   │   ├── EpsWriter.php
+│   │       │   │   ├── GifWriter.php
+│   │       │   │   ├── PdfWriter.php
+│   │       │   │   ├── PngWriter.php
+│   │       │   │   ├── SvgWriter.php
+│   │       │   │   ├── ValidatingWriterInterface.php
+│   │       │   │   ├── WebPWriter.php
+│   │       │   │   └── WriterInterface.php
+│   │       │   ├── ErrorCorrectionLevel.php
+│   │       │   ├── QrCode.php
+│   │       │   ├── QrCodeInterface.php
+│   │       │   └── RoundBlockSizeMode.php
+│   │       ├── composer.json
+│   │       ├── LICENSE
+│   │       └── README.md
+│   ├── graham-campbell
+│   │   └── result-type
+│   │       ├── src
+│   │       │   ├── Error.php
+│   │       │   ├── Result.php
+│   │       │   └── Success.php
+│   │       ├── composer.json
+│   │       └── LICENSE
+│   ├── maennchen
+│   │   └── zipstream-php
+│   │       ├── .github
+│   │       │   ├── ISSUE_TEMPLATE
+│   │       │   │   ├── BUG.yml
+│   │       │   │   └── FEATURE.yml
+│   │       │   ├── PULL_REQUEST_TEMPLATE
+│   │       │   │   ├── FAILING_TEST.md
+│   │       │   │   ├── FIX.md
+│   │       │   │   ├── IMPROVEMENT.md
+│   │       │   │   └── NEW_FEATURE.md
+│   │       │   ├── workflows
+│   │       │   │   ├── branch_main.yml
+│   │       │   │   ├── part_dependabot.yml
+│   │       │   │   ├── part_docs.yml
+│   │       │   │   ├── part_release.yml
+│   │       │   │   ├── part_test.yml
+│   │       │   │   ├── pr.yml
+│   │       │   │   ├── scorecard.yml
+│   │       │   │   ├── tag-beta.yml
+│   │       │   │   └── tag-stable.yml
+│   │       │   ├── CODE_OF_CONDUCT.md
+│   │       │   ├── CONTRIBUTING.md
+│   │       │   ├── dependabot.yml
+│   │       │   ├── FUNDING.yml
+│   │       │   ├── PULL_REQUEST_TEMPLATE.md
+│   │       │   ├── scorecard.yml
+│   │       │   └── SECURITY.md
+│   │       ├── .phive
+│   │       │   └── phars.xml
+│   │       ├── .phpdoc
+│   │       │   └── template
+│   │       │       └── base.html.twig
+│   │       ├── guides
+│   │       │   ├── ContentLength.rst
+│   │       │   ├── FlySystem.rst
+│   │       │   ├── index.rst
+│   │       │   ├── Nginx.rst
+│   │       │   ├── Options.rst
+│   │       │   ├── PSR7Streams.rst
+│   │       │   ├── StreamOutput.rst
+│   │       │   ├── Symfony.rst
+│   │       │   └── Varnish.rst
+│   │       ├── src
+│   │       │   ├── Exception
+│   │       │   │   ├── DosTimeOverflowException.php
+│   │       │   │   ├── FileNotFoundException.php
+│   │       │   │   ├── FileNotReadableException.php
+│   │       │   │   ├── FileSizeIncorrectException.php
+│   │       │   │   ├── OverflowException.php
+│   │       │   │   ├── ResourceActionException.php
+│   │       │   │   ├── SimulationFileUnknownException.php
+│   │       │   │   ├── StreamNotReadableException.php
+│   │       │   │   └── StreamNotSeekableException.php
+│   │       │   ├── Zip64
+│   │       │   │   ├── DataDescriptor.php
+│   │       │   │   ├── EndOfCentralDirectory.php
+│   │       │   │   ├── EndOfCentralDirectoryLocator.php
+│   │       │   │   └── ExtendedInformationExtraField.php
+│   │       │   ├── Zs
+│   │       │   │   └── ExtendedInformationExtraField.php
+│   │       │   ├── CentralDirectoryFileHeader.php
+│   │       │   ├── CompressionMethod.php
+│   │       │   ├── DataDescriptor.php
+│   │       │   ├── EndOfCentralDirectory.php
+│   │       │   ├── Exception.php
+│   │       │   ├── File.php
+│   │       │   ├── GeneralPurposeBitFlag.php
+│   │       │   ├── LocalFileHeader.php
+│   │       │   ├── OperationMode.php
+│   │       │   ├── PackField.php
+│   │       │   ├── Time.php
+│   │       │   ├── Version.php
+│   │       │   └── ZipStream.php
+│   │       ├── test
+│   │       │   ├── Zip64
+│   │       │   │   ├── DataDescriptorTest.php
+│   │       │   │   ├── EndOfCentralDirectoryLocatorTest.php
+│   │       │   │   ├── EndOfCentralDirectoryTest.php
+│   │       │   │   └── ExtendedInformationExtraFieldTest.php
+│   │       │   ├── Zs
+│   │       │   │   └── ExtendedInformationExtraFieldTest.php
+│   │       │   ├── Assertions.php
+│   │       │   ├── bootstrap.php
+│   │       │   ├── CentralDirectoryFileHeaderTest.php
+│   │       │   ├── DataDescriptorTest.php
+│   │       │   ├── EndlessCycleStream.php
+│   │       │   ├── EndOfCentralDirectoryTest.php
+│   │       │   ├── FaultInjectionResource.php
+│   │       │   ├── LocalFileHeaderTest.php
+│   │       │   ├── PackFieldTest.php
+│   │       │   ├── ResourceStream.php
+│   │       │   ├── Tempfile.php
+│   │       │   ├── TimeTest.php
+│   │       │   ├── Util.php
+│   │       │   └── ZipStreamTest.php
+│   │       ├── .editorconfig
+│   │       ├── .gitattributes
+│   │       ├── .gitignore
+│   │       ├── .php-cs-fixer.dist.php
+│   │       ├── .tool-versions
+│   │       ├── composer.json
+│   │       ├── LICENSE
+│   │       ├── phpdoc.dist.xml
+│   │       ├── phpunit.xml.dist
+│   │       ├── psalm.xml
+│   │       └── README.md
+│   ├── markbaker
+│   │   ├── complex
+│   │   │   ├── .github
+│   │   │   │   └── workflows
+│   │   │   │       └── main.yml
+│   │   │   ├── classes
+│   │   │   │   └── src
+│   │   │   │       ├── Complex.php
+│   │   │   │       ├── Exception.php
+│   │   │   │       ├── Functions.php
+│   │   │   │       └── Operations.php
+│   │   │   ├── examples
+│   │   │   │   ├── complexTest.php
+│   │   │   │   ├── testFunctions.php
+│   │   │   │   └── testOperations.php
+│   │   │   ├── composer.json
+│   │   │   ├── license.md
+│   │   │   └── README.md
+│   │   └── matrix
+│   │       ├── .github
+│   │       │   └── workflows
+│   │       │       └── main.yaml
+│   │       ├── classes
+│   │       │   └── src
+│   │       │       ├── Decomposition
+│   │       │       │   ├── Decomposition.php
+│   │       │       │   ├── LU.php
+│   │       │       │   └── QR.php
+│   │       │       ├── Operators
+│   │       │       │   ├── Addition.php
+│   │       │       │   ├── DirectSum.php
+│   │       │       │   ├── Division.php
+│   │       │       │   ├── Multiplication.php
+│   │       │       │   ├── Operator.php
+│   │       │       │   └── Subtraction.php
+│   │       │       ├── Builder.php
+│   │       │       ├── Div0Exception.php
+│   │       │       ├── Exception.php
+│   │       │       ├── Functions.php
+│   │       │       ├── Matrix.php
+│   │       │       └── Operations.php
+│   │       ├── examples
+│   │       │   └── test.php
+│   │       ├── buildPhar.php
+│   │       ├── composer.json
+│   │       ├── infection.json.dist
+│   │       ├── license.md
+│   │       ├── phpstan.neon
+│   │       └── README.md
+│   ├── masterminds
+│   │   └── html5
+│   │       ├── bin
+│   │       │   └── entities.php
+│   │       ├── src
+│   │       │   ├── HTML5
+│   │       │   │   ├── Parser
+│   │       │   │   │   ├── CharacterReference.php
+│   │       │   │   │   ├── DOMTreeBuilder.php
+│   │       │   │   │   ├── EventHandler.php
+│   │       │   │   │   ├── FileInputStream.php
+│   │       │   │   │   ├── InputStream.php
+│   │       │   │   │   ├── ParseError.php
+│   │       │   │   │   ├── README.md
+│   │       │   │   │   ├── Scanner.php
+│   │       │   │   │   ├── StringInputStream.php
+│   │       │   │   │   ├── Tokenizer.php
+│   │       │   │   │   ├── TreeBuildingRules.php
+│   │       │   │   │   └── UTF8Utils.php
+│   │       │   │   ├── Serializer
+│   │       │   │   │   ├── OutputRules.php
+│   │       │   │   │   ├── README.md
+│   │       │   │   │   ├── RulesInterface.php
+│   │       │   │   │   └── Traverser.php
+│   │       │   │   ├── Elements.php
+│   │       │   │   ├── Entities.php
+│   │       │   │   ├── Exception.php
+│   │       │   │   └── InstructionProcessor.php
+│   │       │   └── HTML5.php
+│   │       ├── composer.json
+│   │       ├── CREDITS
+│   │       ├── LICENSE.txt
+│   │       ├── README.md
+│   │       ├── RELEASE.md
+│   │       ├── SECURITY.md
+│   │       └── UPGRADING.md
+│   ├── phpoffice
+│   │   ├── phpspreadsheet
+│   │   │   ├── src
+│   │   │   │   └── PhpSpreadsheet
+│   │   │   │       ├── Calculation
+│   │   │   │       │   ├── Database
+│   │   │   │       │   │   ├── DatabaseAbstract.php
+│   │   │   │       │   │   ├── DAverage.php
+│   │   │   │       │   │   ├── DCount.php
+│   │   │   │       │   │   ├── DCountA.php
+│   │   │   │       │   │   ├── DGet.php
+│   │   │   │       │   │   ├── DMax.php
+│   │   │   │       │   │   ├── DMin.php
+│   │   │   │       │   │   ├── DProduct.php
+│   │   │   │       │   │   ├── DStDev.php
+│   │   │   │       │   │   ├── DStDevP.php
+│   │   │   │       │   │   ├── DSum.php
+│   │   │   │       │   │   ├── DVar.php
+│   │   │   │       │   │   └── DVarP.php
+│   │   │   │       │   ├── DateTimeExcel
+│   │   │   │       │   │   ├── Constants.php
+│   │   │   │       │   │   ├── Current.php
+│   │   │   │       │   │   ├── Date.php
+│   │   │   │       │   │   ├── DateParts.php
+│   │   │   │       │   │   ├── DateValue.php
+│   │   │   │       │   │   ├── Days.php
+│   │   │   │       │   │   ├── Days360.php
+│   │   │   │       │   │   ├── Difference.php
+│   │   │   │       │   │   ├── Helpers.php
+│   │   │   │       │   │   ├── Month.php
+│   │   │   │       │   │   ├── NetworkDays.php
+│   │   │   │       │   │   ├── Time.php
+│   │   │   │       │   │   ├── TimeParts.php
+│   │   │   │       │   │   ├── TimeValue.php
+│   │   │   │       │   │   ├── Week.php
+│   │   │   │       │   │   ├── WorkDay.php
+│   │   │   │       │   │   └── YearFrac.php
+│   │   │   │       │   ├── Engine
+│   │   │   │       │   │   ├── Operands
+│   │   │   │       │   │   │   ├── Operand.php
+│   │   │   │       │   │   │   └── StructuredReference.php
+│   │   │   │       │   │   ├── ArrayArgumentHelper.php
+│   │   │   │       │   │   ├── ArrayArgumentProcessor.php
+│   │   │   │       │   │   ├── BranchPruner.php
+│   │   │   │       │   │   ├── CyclicReferenceStack.php
+│   │   │   │       │   │   ├── FormattedNumber.php
+│   │   │   │       │   │   └── Logger.php
+│   │   │   │       │   ├── Engineering
+│   │   │   │       │   │   ├── BesselI.php
+│   │   │   │       │   │   ├── BesselJ.php
+│   │   │   │       │   │   ├── BesselK.php
+│   │   │   │       │   │   ├── BesselY.php
+│   │   │   │       │   │   ├── BitWise.php
+│   │   │   │       │   │   ├── Compare.php
+│   │   │   │       │   │   ├── Complex.php
+│   │   │   │       │   │   ├── ComplexFunctions.php
+│   │   │   │       │   │   ├── ComplexOperations.php
+│   │   │   │       │   │   ├── Constants.php
+│   │   │   │       │   │   ├── ConvertBase.php
+│   │   │   │       │   │   ├── ConvertBinary.php
+│   │   │   │       │   │   ├── ConvertDecimal.php
+│   │   │   │       │   │   ├── ConvertHex.php
+│   │   │   │       │   │   ├── ConvertOctal.php
+│   │   │   │       │   │   ├── ConvertUOM.php
+│   │   │   │       │   │   ├── EngineeringValidations.php
+│   │   │   │       │   │   ├── Erf.php
+│   │   │   │       │   │   └── ErfC.php
+│   │   │   │       │   ├── Financial
+│   │   │   │       │   │   ├── CashFlow
+│   │   │   │       │   │   │   ├── Constant
+│   │   │   │       │   │   │   │   ├── Periodic
+│   │   │   │       │   │   │   │   │   ├── Cumulative.php
+│   │   │   │       │   │   │   │   │   ├── Interest.php
+│   │   │   │       │   │   │   │   │   ├── InterestAndPrincipal.php
+│   │   │   │       │   │   │   │   │   └── Payments.php
+│   │   │   │       │   │   │   │   └── Periodic.php
+│   │   │   │       │   │   │   ├── Variable
+│   │   │   │       │   │   │   │   ├── NonPeriodic.php
+│   │   │   │       │   │   │   │   └── Periodic.php
+│   │   │   │       │   │   │   ├── CashFlowValidations.php
+│   │   │   │       │   │   │   └── Single.php
+│   │   │   │       │   │   ├── Securities
+│   │   │   │       │   │   │   ├── AccruedInterest.php
+│   │   │   │       │   │   │   ├── Price.php
+│   │   │   │       │   │   │   ├── Rates.php
+│   │   │   │       │   │   │   ├── SecurityValidations.php
+│   │   │   │       │   │   │   └── Yields.php
+│   │   │   │       │   │   ├── Amortization.php
+│   │   │   │       │   │   ├── Constants.php
+│   │   │   │       │   │   ├── Coupons.php
+│   │   │   │       │   │   ├── Depreciation.php
+│   │   │   │       │   │   ├── Dollar.php
+│   │   │   │       │   │   ├── FinancialValidations.php
+│   │   │   │       │   │   ├── Helpers.php
+│   │   │   │       │   │   ├── InterestRate.php
+│   │   │   │       │   │   └── TreasuryBill.php
+│   │   │   │       │   ├── Information
+│   │   │   │       │   │   ├── ErrorValue.php
+│   │   │   │       │   │   ├── ExcelError.php
+│   │   │   │       │   │   ├── Info.php
+│   │   │   │       │   │   └── Value.php
+│   │   │   │       │   ├── Internal
+│   │   │   │       │   │   ├── ExcelArrayPseudoFunctions.php
+│   │   │   │       │   │   ├── MakeMatrix.php
+│   │   │   │       │   │   └── WildcardMatch.php
+│   │   │   │       │   ├── locale
+│   │   │   │       │   │   ├── bg
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── cs
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── da
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── de
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── en
+│   │   │   │       │   │   │   └── uk
+│   │   │   │       │   │   │       └── config
+│   │   │   │       │   │   ├── es
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── fi
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── fr
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── hu
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── it
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── nb
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── nl
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── pl
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── pt
+│   │   │   │       │   │   │   ├── br
+│   │   │   │       │   │   │   │   ├── config
+│   │   │   │       │   │   │   │   └── functions
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── ru
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── sv
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   ├── tr
+│   │   │   │       │   │   │   ├── config
+│   │   │   │       │   │   │   └── functions
+│   │   │   │       │   │   └── Translations.xlsx
+│   │   │   │       │   ├── Logical
+│   │   │   │       │   │   ├── Boolean.php
+│   │   │   │       │   │   ├── Conditional.php
+│   │   │   │       │   │   └── Operations.php
+│   │   │   │       │   ├── LookupRef
+│   │   │   │       │   │   ├── Address.php
+│   │   │   │       │   │   ├── ChooseRowsEtc.php
+│   │   │   │       │   │   ├── ExcelMatch.php
+│   │   │   │       │   │   ├── Filter.php
+│   │   │   │       │   │   ├── Formula.php
+│   │   │   │       │   │   ├── Helpers.php
+│   │   │   │       │   │   ├── HLookup.php
+│   │   │   │       │   │   ├── Hstack.php
+│   │   │   │       │   │   ├── Hyperlink.php
+│   │   │   │       │   │   ├── Indirect.php
+│   │   │   │       │   │   ├── Lookup.php
+│   │   │   │       │   │   ├── LookupBase.php
+│   │   │   │       │   │   ├── LookupRefValidations.php
+│   │   │   │       │   │   ├── Matrix.php
+│   │   │   │       │   │   ├── Offset.php
+│   │   │   │       │   │   ├── RowColumnInformation.php
+│   │   │   │       │   │   ├── Selection.php
+│   │   │   │       │   │   ├── Sort.php
+│   │   │   │       │   │   ├── TorowTocol.php
+│   │   │   │       │   │   ├── Unique.php
+│   │   │   │       │   │   ├── VLookup.php
+│   │   │   │       │   │   ├── Vstack.php
+│   │   │   │       │   │   └── XLookup.php
+│   │   │   │       │   ├── MathTrig
+│   │   │   │       │   │   ├── Trig
+│   │   │   │       │   │   │   ├── Cosecant.php
+│   │   │   │       │   │   │   ├── Cosine.php
+│   │   │   │       │   │   │   ├── Cotangent.php
+│   │   │   │       │   │   │   ├── Secant.php
+│   │   │   │       │   │   │   ├── Sine.php
+│   │   │   │       │   │   │   └── Tangent.php
+│   │   │   │       │   │   ├── Absolute.php
+│   │   │   │       │   │   ├── Angle.php
+│   │   │   │       │   │   ├── Arabic.php
+│   │   │   │       │   │   ├── Base.php
+│   │   │   │       │   │   ├── Ceiling.php
+│   │   │   │       │   │   ├── Combinations.php
+│   │   │   │       │   │   ├── Exp.php
+│   │   │   │       │   │   ├── Factorial.php
+│   │   │   │       │   │   ├── Floor.php
+│   │   │   │       │   │   ├── Gcd.php
+│   │   │   │       │   │   ├── Helpers.php
+│   │   │   │       │   │   ├── IntClass.php
+│   │   │   │       │   │   ├── Lcm.php
+│   │   │   │       │   │   ├── Logarithms.php
+│   │   │   │       │   │   ├── MatrixFunctions.php
+│   │   │   │       │   │   ├── Operations.php
+│   │   │   │       │   │   ├── Random.php
+│   │   │   │       │   │   ├── Roman.php
+│   │   │   │       │   │   ├── Round.php
+│   │   │   │       │   │   ├── SeriesSum.php
+│   │   │   │       │   │   ├── Sign.php
+│   │   │   │       │   │   ├── Sqrt.php
+│   │   │   │       │   │   ├── Subtotal.php
+│   │   │   │       │   │   ├── Sum.php
+│   │   │   │       │   │   ├── SumSquares.php
+│   │   │   │       │   │   └── Trunc.php
+│   │   │   │       │   ├── Statistical
+│   │   │   │       │   │   ├── Averages
+│   │   │   │       │   │   │   └── Mean.php
+│   │   │   │       │   │   ├── Distributions
+│   │   │   │       │   │   │   ├── Beta.php
+│   │   │   │       │   │   │   ├── Binomial.php
+│   │   │   │       │   │   │   ├── ChiSquared.php
+│   │   │   │       │   │   │   ├── DistributionValidations.php
+│   │   │   │       │   │   │   ├── Exponential.php
+│   │   │   │       │   │   │   ├── F.php
+│   │   │   │       │   │   │   ├── Fisher.php
+│   │   │   │       │   │   │   ├── Gamma.php
+│   │   │   │       │   │   │   ├── GammaBase.php
+│   │   │   │       │   │   │   ├── HyperGeometric.php
+│   │   │   │       │   │   │   ├── LogNormal.php
+│   │   │   │       │   │   │   ├── NewtonRaphson.php
+│   │   │   │       │   │   │   ├── Normal.php
+│   │   │   │       │   │   │   ├── Poisson.php
+│   │   │   │       │   │   │   ├── StandardNormal.php
+│   │   │   │       │   │   │   ├── StudentT.php
+│   │   │   │       │   │   │   └── Weibull.php
+│   │   │   │       │   │   ├── AggregateBase.php
+│   │   │   │       │   │   ├── Averages.php
+│   │   │   │       │   │   ├── Conditional.php
+│   │   │   │       │   │   ├── Confidence.php
+│   │   │   │       │   │   ├── Counts.php
+│   │   │   │       │   │   ├── Deviations.php
+│   │   │   │       │   │   ├── Maximum.php
+│   │   │   │       │   │   ├── MaxMinBase.php
+│   │   │   │       │   │   ├── Minimum.php
+│   │   │   │       │   │   ├── Percentiles.php
+│   │   │   │       │   │   ├── Permutations.php
+│   │   │   │       │   │   ├── Size.php
+│   │   │   │       │   │   ├── StandardDeviations.php
+│   │   │   │       │   │   ├── Standardize.php
+│   │   │   │       │   │   ├── StatisticalValidations.php
+│   │   │   │       │   │   ├── Trends.php
+│   │   │   │       │   │   ├── VarianceBase.php
+│   │   │   │       │   │   └── Variances.php
+│   │   │   │       │   ├── TextData
+│   │   │   │       │   │   ├── CaseConvert.php
+│   │   │   │       │   │   ├── CharacterConvert.php
+│   │   │   │       │   │   ├── Concatenate.php
+│   │   │   │       │   │   ├── Extract.php
+│   │   │   │       │   │   ├── Format.php
+│   │   │   │       │   │   ├── Helpers.php
+│   │   │   │       │   │   ├── Replace.php
+│   │   │   │       │   │   ├── Search.php
+│   │   │   │       │   │   ├── Text.php
+│   │   │   │       │   │   ├── Thai.php
+│   │   │   │       │   │   └── Trim.php
+│   │   │   │       │   ├── Token
+│   │   │   │       │   │   └── Stack.php
+│   │   │   │       │   ├── Web
+│   │   │   │       │   │   └── Service.php
+│   │   │   │       │   ├── ArrayEnabled.php
+│   │   │   │       │   ├── BinaryComparison.php
+│   │   │   │       │   ├── Calculation.php
+│   │   │   │       │   ├── CalculationBase.php
+│   │   │   │       │   ├── CalculationLocale.php
+│   │   │   │       │   ├── CalculationParserOnly.php
+│   │   │   │       │   ├── Category.php
+│   │   │   │       │   ├── Exception.php
+│   │   │   │       │   ├── ExceptionHandler.php
+│   │   │   │       │   ├── FormulaParser.php
+│   │   │   │       │   ├── FormulaToken.php
+│   │   │   │       │   ├── FunctionArray.php
+│   │   │   │       │   └── Functions.php
+│   │   │   │       ├── Cell
+│   │   │   │       │   ├── AddressHelper.php
+│   │   │   │       │   ├── AddressRange.php
+│   │   │   │       │   ├── AdvancedValueBinder.php
+│   │   │   │       │   ├── Cell.php
+│   │   │   │       │   ├── CellAddress.php
+│   │   │   │       │   ├── CellRange.php
+│   │   │   │       │   ├── ColumnRange.php
+│   │   │   │       │   ├── Coordinate.php
+│   │   │   │       │   ├── DataType.php
+│   │   │   │       │   ├── DataValidation.php
+│   │   │   │       │   ├── DataValidator.php
+│   │   │   │       │   ├── DefaultValueBinder.php
+│   │   │   │       │   ├── Hyperlink.php
+│   │   │   │       │   ├── IgnoredErrors.php
+│   │   │   │       │   ├── IValueBinder.php
+│   │   │   │       │   ├── RowRange.php
+│   │   │   │       │   └── StringValueBinder.php
+│   │   │   │       ├── Chart
+│   │   │   │       │   ├── Renderer
+│   │   │   │       │   │   ├── IRenderer.php
+│   │   │   │       │   │   ├── JpGraph.php
+│   │   │   │       │   │   ├── JpGraphRendererBase.php
+│   │   │   │       │   │   ├── MtJpGraphRenderer.php
+│   │   │   │       │   │   └── PHP Charting Libraries.txt
+│   │   │   │       │   ├── Axis.php
+│   │   │   │       │   ├── AxisText.php
+│   │   │   │       │   ├── BoxWhisker.php
+│   │   │   │       │   ├── BoxWhiskerSeries.php
+│   │   │   │       │   ├── Chart.php
+│   │   │   │       │   ├── ChartColor.php
+│   │   │   │       │   ├── ChartEx.php
+│   │   │   │       │   ├── DataSeries.php
+│   │   │   │       │   ├── DataSeriesValues.php
+│   │   │   │       │   ├── DataTable.php
+│   │   │   │       │   ├── Exception.php
+│   │   │   │       │   ├── GridLines.php
+│   │   │   │       │   ├── Layout.php
+│   │   │   │       │   ├── Legend.php
+│   │   │   │       │   ├── PlotArea.php
+│   │   │   │       │   ├── Properties.php
+│   │   │   │       │   ├── Title.php
+│   │   │   │       │   └── TrendLine.php
+│   │   │   │       ├── Collection
+│   │   │   │       │   ├── Memory
+│   │   │   │       │   │   ├── SimpleCache1.php
+│   │   │   │       │   │   └── SimpleCache3.php
+│   │   │   │       │   ├── Cells.php
+│   │   │   │       │   └── CellsFactory.php
+│   │   │   │       ├── Document
+│   │   │   │       │   ├── Properties.php
+│   │   │   │       │   └── Security.php
+│   │   │   │       ├── Helper
+│   │   │   │       │   ├── Dimension.php
+│   │   │   │       │   ├── Downloader.php
+│   │   │   │       │   ├── Handler.php
+│   │   │   │       │   ├── Html.php
+│   │   │   │       │   ├── Sample.php
+│   │   │   │       │   ├── Size.php
+│   │   │   │       │   ├── TextGrid.php
+│   │   │   │       │   └── TextGridRightAlign.php
+│   │   │   │       ├── Reader
+│   │   │   │       │   ├── Csv
+│   │   │   │       │   │   └── Delimiter.php
+│   │   │   │       │   ├── Gnumeric
+│   │   │   │       │   │   ├── PageSetup.php
+│   │   │   │       │   │   ├── Properties.php
+│   │   │   │       │   │   └── Styles.php
+│   │   │   │       │   ├── Ods
+│   │   │   │       │   │   ├── AutoFilter.php
+│   │   │   │       │   │   ├── BaseLoader.php
+│   │   │   │       │   │   ├── DefinedNames.php
+│   │   │   │       │   │   ├── FormulaTranslator.php
+│   │   │   │       │   │   ├── PageSettings.php
+│   │   │   │       │   │   └── Properties.php
+│   │   │   │       │   ├── Security
+│   │   │   │       │   │   └── XmlScanner.php
+│   │   │   │       │   ├── Xls
+│   │   │   │       │   │   ├── Color
+│   │   │   │       │   │   │   ├── BIFF5.php
+│   │   │   │       │   │   │   ├── BIFF8.php
+│   │   │   │       │   │   │   └── BuiltIn.php
+│   │   │   │       │   │   ├── Style
+│   │   │   │       │   │   │   ├── Border.php
+│   │   │   │       │   │   │   ├── CellAlignment.php
+│   │   │   │       │   │   │   ├── CellFont.php
+│   │   │   │       │   │   │   └── FillPattern.php
+│   │   │   │       │   │   ├── Biff5.php
+│   │   │   │       │   │   ├── Biff8.php
+│   │   │   │       │   │   ├── Color.php
+│   │   │   │       │   │   ├── ConditionalFormatting.php
+│   │   │   │       │   │   ├── DataValidationHelper.php
+│   │   │   │       │   │   ├── ErrorCode.php
+│   │   │   │       │   │   ├── Escher.php
+│   │   │   │       │   │   ├── ListFunctions.php
+│   │   │   │       │   │   ├── LoadSpreadsheet.php
+│   │   │   │       │   │   ├── Mappings.php
+│   │   │   │       │   │   ├── MD5.php
+│   │   │   │       │   │   └── RC4.php
+│   │   │   │       │   ├── Xlsx
+│   │   │   │       │   │   ├── AutoFilter.php
+│   │   │   │       │   │   ├── BaseParserClass.php
+│   │   │   │       │   │   ├── Chart.php
+│   │   │   │       │   │   ├── ColumnAndRowAttributes.php
+│   │   │   │       │   │   ├── ConditionalStyles.php
+│   │   │   │       │   │   ├── DataValidations.php
+│   │   │   │       │   │   ├── Hyperlinks.php
+│   │   │   │       │   │   ├── Namespaces.php
+│   │   │   │       │   │   ├── PageSetup.php
+│   │   │   │       │   │   ├── PivotTableReader.php
+│   │   │   │       │   │   ├── Properties.php
+│   │   │   │       │   │   ├── SharedFormula.php
+│   │   │   │       │   │   ├── SheetViewOptions.php
+│   │   │   │       │   │   ├── SheetViews.php
+│   │   │   │       │   │   ├── Sparklines.php
+│   │   │   │       │   │   ├── Styles.php
+│   │   │   │       │   │   ├── TableReader.php
+│   │   │   │       │   │   ├── Theme.php
+│   │   │   │       │   │   └── WorkbookView.php
+│   │   │   │       │   ├── Xml
+│   │   │   │       │   │   ├── Style
+│   │   │   │       │   │   │   ├── Alignment.php
+│   │   │   │       │   │   │   ├── Border.php
+│   │   │   │       │   │   │   ├── Fill.php
+│   │   │   │       │   │   │   ├── Font.php
+│   │   │   │       │   │   │   ├── NumberFormat.php
+│   │   │   │       │   │   │   └── StyleBase.php
+│   │   │   │       │   │   ├── DataValidations.php
+│   │   │   │       │   │   ├── PageSettings.php
+│   │   │   │       │   │   ├── Properties.php
+│   │   │   │       │   │   └── Style.php
+│   │   │   │       │   ├── BaseReader.php
+│   │   │   │       │   ├── Csv.php
+│   │   │   │       │   ├── CsvNoEscape.php
+│   │   │   │       │   ├── DefaultReadFilter.php
+│   │   │   │       │   ├── EmptyWorksheetInfo.php
+│   │   │   │       │   ├── Exception.php
+│   │   │   │       │   ├── Gnumeric.php
+│   │   │   │       │   ├── Html.php
+│   │   │   │       │   ├── IReader.php
+│   │   │   │       │   ├── IReader2.php
+│   │   │   │       │   ├── IReadFilter.php
+│   │   │   │       │   ├── Ods.php
+│   │   │   │       │   ├── Slk.php
+│   │   │   │       │   ├── Xls.php
+│   │   │   │       │   ├── XlsBase.php
+│   │   │   │       │   ├── Xlsx.php
+│   │   │   │       │   └── Xml.php
+│   │   │   │       ├── RichText
+│   │   │   │       │   ├── ITextElement.php
+│   │   │   │       │   ├── RichText.php
+│   │   │   │       │   ├── Run.php
+│   │   │   │       │   └── TextElement.php
+│   │   │   │       ├── Shared
+│   │   │   │       │   ├── Escher
+│   │   │   │       │   │   ├── DgContainer
+│   │   │   │       │   │   │   ├── SpgrContainer
+│   │   │   │       │   │   │   │   └── SpContainer.php
+│   │   │   │       │   │   │   └── SpgrContainer.php
+│   │   │   │       │   │   ├── DggContainer
+│   │   │   │       │   │   │   ├── BstoreContainer
+│   │   │   │       │   │   │   │   ├── BSE
+│   │   │   │       │   │   │   │   │   └── Blip.php
+│   │   │   │       │   │   │   │   └── BSE.php
+│   │   │   │       │   │   │   └── BstoreContainer.php
+│   │   │   │       │   │   ├── DgContainer.php
+│   │   │   │       │   │   └── DggContainer.php
+│   │   │   │       │   ├── OLE
+│   │   │   │       │   │   ├── PPS
+│   │   │   │       │   │   │   ├── File.php
+│   │   │   │       │   │   │   └── Root.php
+│   │   │   │       │   │   ├── ChainedBlockStream.php
+│   │   │   │       │   │   ├── PPS.php
+│   │   │   │       │   │   └── PPSTreeNode.php
+│   │   │   │       │   ├── Trend
+│   │   │   │       │   │   ├── BestFit.php
+│   │   │   │       │   │   ├── ExponentialBestFit.php
+│   │   │   │       │   │   ├── LinearBestFit.php
+│   │   │   │       │   │   ├── LogarithmicBestFit.php
+│   │   │   │       │   │   ├── PolynomialBestFit.php
+│   │   │   │       │   │   ├── PowerBestFit.php
+│   │   │   │       │   │   └── Trend.php
+│   │   │   │       │   ├── Xlsx
+│   │   │   │       │   │   └── AgileEncryption.php
+│   │   │   │       │   ├── CodePage.php
+│   │   │   │       │   ├── Date.php
+│   │   │   │       │   ├── Drawing.php
+│   │   │   │       │   ├── Escher.php
+│   │   │   │       │   ├── File.php
+│   │   │   │       │   ├── Font.php
+│   │   │   │       │   ├── IntOrFloat.php
+│   │   │   │       │   ├── Metafile.php
+│   │   │   │       │   ├── OLE.php
+│   │   │   │       │   ├── OLERead.php
+│   │   │   │       │   ├── PasswordHasher.php
+│   │   │   │       │   ├── StringHelper.php
+│   │   │   │       │   ├── TimeZone.php
+│   │   │   │       │   ├── Xls.php
+│   │   │   │       │   └── XMLWriter.php
+│   │   │   │       ├── Style
+│   │   │   │       │   ├── ConditionalFormatting
+│   │   │   │       │   │   ├── Wizard
+│   │   │   │       │   │   │   ├── Blanks.php
+│   │   │   │       │   │   │   ├── CellValue.php
+│   │   │   │       │   │   │   ├── DateValue.php
+│   │   │   │       │   │   │   ├── Duplicates.php
+│   │   │   │       │   │   │   ├── Errors.php
+│   │   │   │       │   │   │   ├── Expression.php
+│   │   │   │       │   │   │   ├── TextValue.php
+│   │   │   │       │   │   │   ├── WizardAbstract.php
+│   │   │   │       │   │   │   └── WizardInterface.php
+│   │   │   │       │   │   ├── CellMatcher.php
+│   │   │   │       │   │   ├── CellStyleAssessor.php
+│   │   │   │       │   │   ├── ConditionalColorScale.php
+│   │   │   │       │   │   ├── ConditionalDataBar.php
+│   │   │   │       │   │   ├── ConditionalDataBarExtension.php
+│   │   │   │       │   │   ├── ConditionalFormattingRuleExtension.php
+│   │   │   │       │   │   ├── ConditionalFormatValueObject.php
+│   │   │   │       │   │   ├── ConditionalIconSet.php
+│   │   │   │       │   │   ├── IconSetValues.php
+│   │   │   │       │   │   ├── MergedCellStyle.php
+│   │   │   │       │   │   ├── StyleMerger.php
+│   │   │   │       │   │   └── Wizard.php
+│   │   │   │       │   ├── NumberFormat
+│   │   │   │       │   │   ├── Wizard
+│   │   │   │       │   │   │   ├── Accounting.php
+│   │   │   │       │   │   │   ├── Currency.php
+│   │   │   │       │   │   │   ├── CurrencyBase.php
+│   │   │   │       │   │   │   ├── CurrencyNegative.php
+│   │   │   │       │   │   │   ├── Date.php
+│   │   │   │       │   │   │   ├── DateTime.php
+│   │   │   │       │   │   │   ├── DateTimeWizard.php
+│   │   │   │       │   │   │   ├── Duration.php
+│   │   │   │       │   │   │   ├── Locale.php
+│   │   │   │       │   │   │   ├── Number.php
+│   │   │   │       │   │   │   ├── NumberBase.php
+│   │   │   │       │   │   │   ├── Percentage.php
+│   │   │   │       │   │   │   ├── Scientific.php
+│   │   │   │       │   │   │   ├── Time.php
+│   │   │   │       │   │   │   └── Wizard.php
+│   │   │   │       │   │   ├── BaseFormatter.php
+│   │   │   │       │   │   ├── DateFormatter.php
+│   │   │   │       │   │   ├── Formatter.php
+│   │   │   │       │   │   ├── FractionFormatter.php
+│   │   │   │       │   │   ├── NumberFormatter.php
+│   │   │   │       │   │   └── PercentageFormatter.php
+│   │   │   │       │   ├── Alignment.php
+│   │   │   │       │   ├── Border.php
+│   │   │   │       │   ├── Borders.php
+│   │   │   │       │   ├── Color.php
+│   │   │   │       │   ├── Conditional.php
+│   │   │   │       │   ├── Fill.php
+│   │   │   │       │   ├── Font.php
+│   │   │   │       │   ├── NumberFormat.php
+│   │   │   │       │   ├── Protection.php
+│   │   │   │       │   ├── RgbTint.php
+│   │   │   │       │   ├── Style.php
+│   │   │   │       │   └── Supervisor.php
+│   │   │   │       ├── Worksheet
+│   │   │   │       │   ├── AutoFilter
+│   │   │   │       │   │   ├── Column
+│   │   │   │       │   │   │   └── Rule.php
+│   │   │   │       │   │   └── Column.php
+│   │   │   │       │   ├── Drawing
+│   │   │   │       │   │   └── Shadow.php
+│   │   │   │       │   ├── PivotTable
+│   │   │   │       │   │   ├── PivotCacheDefinition.php
+│   │   │   │       │   │   ├── PivotField.php
+│   │   │   │       │   │   ├── PivotFieldGroup.php
+│   │   │   │       │   │   ├── PivotTable.php
+│   │   │   │       │   │   └── PivotTableBuilder.php
+│   │   │   │       │   ├── Sparkline
+│   │   │   │       │   │   ├── Sparkline.php
+│   │   │   │       │   │   ├── SparklineGroup.php
+│   │   │   │       │   │   └── SparklineType.php
+│   │   │   │       │   ├── Table
+│   │   │   │       │   │   ├── Column.php
+│   │   │   │       │   │   ├── TableDxfsStyle.php
+│   │   │   │       │   │   └── TableStyle.php
+│   │   │   │       │   ├── AutoFilter.php
+│   │   │   │       │   ├── AutoFit.php
+│   │   │   │       │   ├── BaseDrawing.php
+│   │   │   │       │   ├── CellIterator.php
+│   │   │   │       │   ├── Column.php
+│   │   │   │       │   ├── ColumnCellIterator.php
+│   │   │   │       │   ├── ColumnDimension.php
+│   │   │   │       │   ├── ColumnIterator.php
+│   │   │   │       │   ├── Dimension.php
+│   │   │   │       │   ├── Drawing.php
+│   │   │   │       │   ├── HeaderFooter.php
+│   │   │   │       │   ├── HeaderFooterDrawing.php
+│   │   │   │       │   ├── Iterator.php
+│   │   │   │       │   ├── MemoryDrawing.php
+│   │   │   │       │   ├── PageBreak.php
+│   │   │   │       │   ├── PageMargins.php
+│   │   │   │       │   ├── PageSetup.php
+│   │   │   │       │   ├── Pane.php
+│   │   │   │       │   ├── ProtectedRange.php
+│   │   │   │       │   ├── Protection.php
+│   │   │   │       │   ├── Row.php
+│   │   │   │       │   ├── RowCellIterator.php
+│   │   │   │       │   ├── RowDimension.php
+│   │   │   │       │   ├── RowIterator.php
+│   │   │   │       │   ├── SheetView.php
+│   │   │   │       │   ├── Table.php
+│   │   │   │       │   ├── Validations.php
+│   │   │   │       │   └── Worksheet.php
+│   │   │   │       ├── Writer
+│   │   │   │       │   ├── Ods
+│   │   │   │       │   │   ├── Cell
+│   │   │   │       │   │   │   ├── Comment.php
+│   │   │   │       │   │   │   └── Style.php
+│   │   │   │       │   │   ├── AutoFilters.php
+│   │   │   │       │   │   ├── Content.php
+│   │   │   │       │   │   ├── Drawing.php
+│   │   │   │       │   │   ├── Formula.php
+│   │   │   │       │   │   ├── Meta.php
+│   │   │   │       │   │   ├── MetaInf.php
+│   │   │   │       │   │   ├── Mimetype.php
+│   │   │   │       │   │   ├── NamedExpressions.php
+│   │   │   │       │   │   ├── Settings.php
+│   │   │   │       │   │   ├── Styles.php
+│   │   │   │       │   │   ├── Thumbnails.php
+│   │   │   │       │   │   └── WriterPart.php
+│   │   │   │       │   ├── Pdf
+│   │   │   │       │   │   ├── Dompdf.php
+│   │   │   │       │   │   ├── Mpdf.php
+│   │   │   │       │   │   ├── Tcpdf.php
+│   │   │   │       │   │   └── TcpdfNoDie.php
+│   │   │   │       │   ├── Xls
+│   │   │   │       │   │   ├── Style
+│   │   │   │       │   │   │   ├── CellAlignment.php
+│   │   │   │       │   │   │   ├── CellBorder.php
+│   │   │   │       │   │   │   └── CellFill.php
+│   │   │   │       │   │   ├── BIFFwriter.php
+│   │   │   │       │   │   ├── CellDataValidation.php
+│   │   │   │       │   │   ├── ConditionalHelper.php
+│   │   │   │       │   │   ├── ErrorCode.php
+│   │   │   │       │   │   ├── Escher.php
+│   │   │   │       │   │   ├── Font.php
+│   │   │   │       │   │   ├── Parser.php
+│   │   │   │       │   │   ├── Workbook.php
+│   │   │   │       │   │   ├── Worksheet.php
+│   │   │   │       │   │   └── Xf.php
+│   │   │   │       │   ├── Xlsx
+│   │   │   │       │   │   ├── AutoFilter.php
+│   │   │   │       │   │   ├── Chart.php
+│   │   │   │       │   │   ├── ChartEx.php
+│   │   │   │       │   │   ├── ChartExDefinedNames.php
+│   │   │   │       │   │   ├── Comments.php
+│   │   │   │       │   │   ├── ContentTypes.php
+│   │   │   │       │   │   ├── DefinedNames.php
+│   │   │   │       │   │   ├── DocProps.php
+│   │   │   │       │   │   ├── Drawing.php
+│   │   │   │       │   │   ├── FeaturePropertyBag.php
+│   │   │   │       │   │   ├── FunctionPrefix.php
+│   │   │   │       │   │   ├── Metadata.php
+│   │   │   │       │   │   ├── PivotTable.php
+│   │   │   │       │   │   ├── Rels.php
+│   │   │   │       │   │   ├── RelsRibbon.php
+│   │   │   │       │   │   ├── RelsVBA.php
+│   │   │   │       │   │   ├── RichDataDrawing.php
+│   │   │   │       │   │   ├── StringTable.php
+│   │   │   │       │   │   ├── Style.php
+│   │   │   │       │   │   ├── Table.php
+│   │   │   │       │   │   ├── Theme.php
+│   │   │   │       │   │   ├── Workbook.php
+│   │   │   │       │   │   ├── Worksheet.php
+│   │   │   │       │   │   └── WriterPart.php
+│   │   │   │       │   ├── BaseWriter.php
+│   │   │   │       │   ├── Csv.php
+│   │   │   │       │   ├── Exception.php
+│   │   │   │       │   ├── Html.php
+│   │   │   │       │   ├── IWriter.php
+│   │   │   │       │   ├── Ods.php
+│   │   │   │       │   ├── Pdf.php
+│   │   │   │       │   ├── Xls.php
+│   │   │   │       │   ├── Xlsx.php
+│   │   │   │       │   ├── ZipStream0.php
+│   │   │   │       │   ├── ZipStream2.php
+│   │   │   │       │   └── ZipStream3.php
+│   │   │   │       ├── CellReferenceHelper.php
+│   │   │   │       ├── Comment.php
+│   │   │   │       ├── DefinedName.php
+│   │   │   │       ├── Exception.php
+│   │   │   │       ├── HashTable.php
+│   │   │   │       ├── IComparable.php
+│   │   │   │       ├── IOFactory.php
+│   │   │   │       ├── NamedFormula.php
+│   │   │   │       ├── NamedRange.php
+│   │   │   │       ├── ReferenceHelper.php
+│   │   │   │       ├── Settings.php
+│   │   │   │       ├── Spreadsheet.php
+│   │   │   │       └── Theme.php
+│   │   │   ├── CHANGELOG.md
+│   │   │   ├── composer.json
+│   │   │   ├── CONTRIBUTING.md
+│   │   │   ├── LICENSE
+│   │   │   ├── README.md
+│   │   │   ├── sbom.xml
+│   │   │   └── SECURITY.md
+│   │   └── wmf
+│   │       ├── .github
+│   │       │   └── workflows
+│   │       │       ├── deploy.yml
+│   │       │       └── php.yml
+│   │       ├── docs
+│   │       │   ├── changes
+│   │       │   │   ├── 0.1.0.md
+│   │       │   │   ├── 0.1.1.md
+│   │       │   │   ├── 0.1.2.md
+│   │       │   │   ├── 0.1.3.md
+│   │       │   │   ├── 0.2.0.md
+│   │       │   │   └── 0.2.1.md
+│   │       │   ├── usage
+│   │       │   │   ├── detector.md
+│   │       │   │   ├── emf.md
+│   │       │   │   └── wmf.md
+│   │       │   ├── credits.md
+│   │       │   ├── index.md
+│   │       │   └── install.md
+│   │       ├── src
+│   │       │   └── WMF
+│   │       │       ├── Exception
+│   │       │       │   └── WMFException.php
+│   │       │       ├── Reader
+│   │       │       │   ├── EMF
+│   │       │       │   │   ├── GD.php
+│   │       │       │   │   ├── Imagick.php
+│   │       │       │   │   ├── Magic.php
+│   │       │       │   │   ├── ReaderAbstract.php
+│   │       │       │   │   └── ReaderInterface.php
+│   │       │       │   ├── EMFPlus
+│   │       │       │   │   ├── Buffer.php
+│   │       │       │   │   ├── ObjectReader.php
+│   │       │       │   │   └── Player.php
+│   │       │       │   ├── WMF
+│   │       │       │   │   ├── GD.php
+│   │       │       │   │   ├── Imagick.php
+│   │       │       │   │   ├── Magic.php
+│   │       │       │   │   ├── ReaderAbstract.php
+│   │       │       │   │   └── ReaderInterface.php
+│   │       │       │   ├── Detector.php
+│   │       │       │   ├── GDTrait.php
+│   │       │       │   ├── ImagickTrait.php
+│   │       │       │   ├── MagicTrait.php
+│   │       │       │   ├── ReaderAbstract.php
+│   │       │       │   └── ReaderInterface.php
+│   │       │       └── Renderer
+│   │       │           ├── Bitmap.php
+│   │       │           ├── Encoding.php
+│   │       │           ├── FontResolver.php
+│   │       │           ├── GD.php
+│   │       │           └── Rasterizer.php
+│   │       ├── tests
+│   │       │   ├── resources
+│   │       │   │   ├── burger.png
+│   │       │   │   ├── burger.wmf
+│   │       │   │   ├── chicken.png
+│   │       │   │   ├── chicken.wmf
+│   │       │   │   ├── computer_mail.emf
+│   │       │   │   ├── computer_mail.png
+│   │       │   │   ├── files.txt
+│   │       │   │   ├── fish.png
+│   │       │   │   ├── fish.wmf
+│   │       │   │   ├── inkscape_shapes.emf
+│   │       │   │   ├── inkscape_shapes.png
+│   │       │   │   ├── test_libuemf.png
+│   │       │   │   ├── test_libuemf.wmf
+│   │       │   │   ├── vegetable.png
+│   │       │   │   └── vegetable.wmf
+│   │       │   └── WMF
+│   │       │       ├── Reader
+│   │       │       │   ├── EMF
+│   │       │       │   │   ├── GDTest.php
+│   │       │       │   │   ├── ImagickTest.php
+│   │       │       │   │   ├── LibEMF2SVGTest.php
+│   │       │       │   │   ├── MagicGDTest.php
+│   │       │       │   │   └── MagicTest.php
+│   │       │       │   ├── EMFPlus
+│   │       │       │   │   ├── BufferTest.php
+│   │       │       │   │   ├── ObjectReaderTest.php
+│   │       │       │   │   └── PlayerTest.php
+│   │       │       │   ├── WMF
+│   │       │       │   │   ├── GDTest.php
+│   │       │       │   │   ├── ImagickTest.php
+│   │       │       │   │   ├── MagicGDTest.php
+│   │       │       │   │   ├── MagicImagickTest.php
+│   │       │       │   │   └── MagicTest.php
+│   │       │       │   ├── AbstractTestReader.php
+│   │       │       │   └── DetectorTest.php
+│   │       │       └── Renderer
+│   │       │           ├── BitmapTest.php
+│   │       │           ├── EncodingTest.php
+│   │       │           ├── FontResolverTest.php
+│   │       │           ├── GDTest.php
+│   │       │           └── RasterizerTest.php
+│   │       ├── .gitattributes
+│   │       ├── .gitignore
+│   │       ├── .php-cs-fixer.dist.php
+│   │       ├── composer.json
+│   │       ├── LICENSE
+│   │       ├── phpstan.neon.dist
+│   │       ├── phpunit.xml.dist
+│   │       ├── properdocs.yml
+│   │       └── README.md
+│   ├── phpoption
+│   │   └── phpoption
+│   │       ├── src
+│   │       │   └── PhpOption
+│   │       │       ├── LazyOption.php
+│   │       │       ├── None.php
+│   │       │       ├── Option.php
+│   │       │       └── Some.php
+│   │       ├── composer.json
+│   │       └── LICENSE
+│   ├── psr
+│   │   └── simple-cache
+│   │       ├── src
+│   │       │   ├── CacheException.php
+│   │       │   ├── CacheInterface.php
+│   │       │   └── InvalidArgumentException.php
+│   │       ├── .editorconfig
+│   │       ├── composer.json
+│   │       ├── LICENSE.md
+│   │       └── README.md
+│   ├── sabberworm
+│   │   └── php-css-parser
+│   │       ├── src
+│   │       │   ├── Comment
+│   │       │   │   ├── Comment.php
+│   │       │   │   ├── Commentable.php
+│   │       │   │   └── CommentContainer.php
+│   │       │   ├── CSSList
+│   │       │   │   ├── AtRuleBlockList.php
+│   │       │   │   ├── CSSBlockList.php
+│   │       │   │   ├── CSSList.php
+│   │       │   │   ├── CSSListItem.php
+│   │       │   │   ├── Document.php
+│   │       │   │   └── KeyFrame.php
+│   │       │   ├── Parsing
+│   │       │   │   ├── Anchor.php
+│   │       │   │   ├── OutputException.php
+│   │       │   │   ├── ParserState.php
+│   │       │   │   ├── SourceException.php
+│   │       │   │   ├── UnexpectedEOFException.php
+│   │       │   │   └── UnexpectedTokenException.php
+│   │       │   ├── Position
+│   │       │   │   ├── Position.php
+│   │       │   │   └── Positionable.php
+│   │       │   ├── Property
+│   │       │   │   ├── Selector
+│   │       │   │   │   ├── Combinator.php
+│   │       │   │   │   ├── Component.php
+│   │       │   │   │   ├── CompoundSelector.php
+│   │       │   │   │   └── SpecificityCalculator.php
+│   │       │   │   ├── AtRule.php
+│   │       │   │   ├── AtRuleStatement.php
+│   │       │   │   ├── Charset.php
+│   │       │   │   ├── CSSNamespace.php
+│   │       │   │   ├── Declaration.php
+│   │       │   │   ├── Import.php
+│   │       │   │   ├── KeyframeSelector.php
+│   │       │   │   └── Selector.php
+│   │       │   ├── Rule
+│   │       │   │   └── Rule.php
+│   │       │   ├── RuleSet
+│   │       │   │   ├── AtRuleSet.php
+│   │       │   │   ├── DeclarationBlock.php
+│   │       │   │   ├── DeclarationList.php
+│   │       │   │   ├── LegacyDeclarationListMethods.php
+│   │       │   │   ├── RuleContainer.php
+│   │       │   │   └── RuleSet.php
+│   │       │   ├── Value
+│   │       │   │   ├── CalcFunction.php
+│   │       │   │   ├── CalcRuleValueList.php
+│   │       │   │   ├── Color.php
+│   │       │   │   ├── CSSFunction.php
+│   │       │   │   ├── CSSString.php
+│   │       │   │   ├── LineName.php
+│   │       │   │   ├── PrimitiveValue.php
+│   │       │   │   ├── RuleValueList.php
+│   │       │   │   ├── Size.php
+│   │       │   │   ├── URL.php
+│   │       │   │   ├── Value.php
+│   │       │   │   └── ValueList.php
+│   │       │   ├── CSSElement.php
+│   │       │   ├── OutputFormat.php
+│   │       │   ├── OutputFormatter.php
+│   │       │   ├── Parser.php
+│   │       │   ├── Renderable.php
+│   │       │   ├── Settings.php
+│   │       │   └── ShortClassNameProvider.php
+│   │       ├── CHANGELOG.md
+│   │       ├── composer.json
+│   │       ├── LICENSE
+│   │       └── README.md
+│   ├── symfony
+│   │   ├── polyfill-ctype
+│   │   │   ├── bootstrap.php
+│   │   │   ├── bootstrap80.php
+│   │   │   ├── composer.json
+│   │   │   ├── Ctype.php
+│   │   │   ├── LICENSE
+│   │   │   └── README.md
+│   │   ├── polyfill-mbstring
+│   │   │   ├── Resources
+│   │   │   │   └── unidata
+│   │   │   │       ├── caseFolding.php
+│   │   │   │       ├── eastAsianWidthRegexp.php
+│   │   │   │       ├── lowerCase.php
+│   │   │   │       ├── titleCase.php
+│   │   │   │       ├── titleCaseRegexp.php
+│   │   │   │       └── upperCase.php
+│   │   │   ├── bootstrap.php
+│   │   │   ├── bootstrap72.php
+│   │   │   ├── bootstrap80.php
+│   │   │   ├── composer.json
+│   │   │   ├── LICENSE
+│   │   │   ├── Mbstring.php
+│   │   │   └── README.md
+│   │   └── polyfill-php80
+│   │       ├── Resources
+│   │       │   └── stubs
+│   │       │       ├── Attribute.php
+│   │       │       ├── PhpToken.php
+│   │       │       ├── Stringable.php
+│   │       │       ├── UnhandledMatchError.php
+│   │       │       └── ValueError.php
+│   │       ├── bootstrap.php
+│   │       ├── composer.json
+│   │       ├── LICENSE
+│   │       ├── Php80.php
+│   │       ├── PhpToken.php
+│   │       └── README.md
+│   ├── vlucas
+│   │   └── phpdotenv
+│   │       ├── src
+│   │       │   ├── Exception
+│   │       │   │   ├── ExceptionInterface.php
+│   │       │   │   ├── InvalidEncodingException.php
+│   │       │   │   ├── InvalidFileException.php
+│   │       │   │   ├── InvalidPathException.php
+│   │       │   │   └── ValidationException.php
+│   │       │   ├── Loader
+│   │       │   │   ├── Loader.php
+│   │       │   │   ├── LoaderInterface.php
+│   │       │   │   └── Resolver.php
+│   │       │   ├── Parser
+│   │       │   │   ├── Entry.php
+│   │       │   │   ├── EntryParser.php
+│   │       │   │   ├── Lexer.php
+│   │       │   │   ├── Lines.php
+│   │       │   │   ├── Parser.php
+│   │       │   │   ├── ParserInterface.php
+│   │       │   │   └── Value.php
+│   │       │   ├── Repository
+│   │       │   │   ├── Adapter
+│   │       │   │   │   ├── AdapterInterface.php
+│   │       │   │   │   ├── ApacheAdapter.php
+│   │       │   │   │   ├── ArrayAdapter.php
+│   │       │   │   │   ├── EnvConstAdapter.php
+│   │       │   │   │   ├── GuardedWriter.php
+│   │       │   │   │   ├── ImmutableWriter.php
+│   │       │   │   │   ├── MultiReader.php
+│   │       │   │   │   ├── MultiWriter.php
+│   │       │   │   │   ├── PutenvAdapter.php
+│   │       │   │   │   ├── ReaderInterface.php
+│   │       │   │   │   ├── ReplacingWriter.php
+│   │       │   │   │   ├── ServerConstAdapter.php
+│   │       │   │   │   └── WriterInterface.php
+│   │       │   │   ├── AdapterRepository.php
+│   │       │   │   ├── RepositoryBuilder.php
+│   │       │   │   └── RepositoryInterface.php
+│   │       │   ├── Store
+│   │       │   │   ├── File
+│   │       │   │   │   ├── Paths.php
+│   │       │   │   │   └── Reader.php
+│   │       │   │   ├── FileStore.php
+│   │       │   │   ├── StoreBuilder.php
+│   │       │   │   ├── StoreInterface.php
+│   │       │   │   └── StringStore.php
+│   │       │   ├── Util
+│   │       │   │   ├── Regex.php
+│   │       │   │   └── Str.php
+│   │       │   ├── Dotenv.php
+│   │       │   └── Validator.php
+│   │       ├── composer.json
+│   │       └── LICENSE
+│   └── autoload.php
+├── .env
+├── .env.example
+├── .gitignore
+├── commandRunSofar.txt
+├── composer.json
+├── composer.lock
+├── folder_tree.txt
+├── generate_tree.php
+└── README.md
