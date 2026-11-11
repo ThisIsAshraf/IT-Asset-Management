@@ -7,7 +7,10 @@ use PDO;
 final class NotificationService
 {
     /**
-     * Scans and aggregates real-time actionable system alerts.
+     * Scans the system for actionable items:
+     * - Expiring/Expired Warranties
+     * - Unverified Assets (>90 days without audit check)
+     * - Inactive Employees holding active assets
      */
     public static function getActiveAlerts(): array
     {
@@ -16,51 +19,75 @@ final class NotificationService
 
         // 1. Warranties expiring within 30 days or expired
         $wStmt = $pdo->query("
-            SELECT w.id, w.expiry_date, w.provider, a.id AS asset_id, a.asset_tag, a.name AS asset_name, b.code AS branch_code,
-                   DATEDIFF(w.expiry_date, CURDATE()) AS days_left
+            SELECT w.id, w.asset_id, w.expiry_date, w.provider, a.asset_tag, a.name as asset_name,
+                   DATEDIFF(w.expiry_date, CURDATE()) as days_left
             FROM warranties w
             JOIN assets a ON a.id = w.asset_id
-            JOIN branches b ON b.id = a.branch_id
-            WHERE w.expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
-              AND a.status NOT IN ('retired')
+            WHERE a.status NOT IN ('retired')
+              AND DATEDIFF(w.expiry_date, CURDATE()) <= 30
             ORDER BY w.expiry_date ASC
+            LIMIT 10
         ");
-        $expiringWarranties = $wStmt->fetchAll();
-
-        foreach ($expiringWarranties as $w) {
-            $days = (int)$w['days_left'];
+        while ($row = $wStmt->fetch(PDO::FETCH_ASSOC)) {
+            $days = (int)$row['days_left'];
             $isExpired = $days < 0;
             $alerts[] = [
                 'type'     => $isExpired ? 'danger' : 'warning',
                 'category' => 'Warranty',
-                'title'    => $isExpired ? "Warranty Expired: {$w['asset_tag']}" : "Warranty Expiring in {$days} Days: {$w['asset_tag']}",
-                'message'  => "{$w['asset_name']} ({$w['branch_code']}) coverage ends on {$w['expiry_date']}.",
-                'link'     => url('asset', ['id' => $w['asset_id']])
+                'title'    => $isExpired ? "Warranty Expired: {$row['asset_tag']}" : "Warranty Expiring Soon: {$row['asset_tag']}",
+                'message'  => $isExpired
+                    ? "{$row['asset_name']} warranty expired " . abs($days) . " day(s) ago (" . e($row['provider'] ?? 'OEM') . ")."
+                    : "{$row['asset_name']} warranty expires in {$days} day(s) (" . e($row['provider'] ?? 'OEM') . ").",
+                'link'     => url('asset', ['id' => $row['asset_id']])
             ];
         }
 
-        // 2. Open maintenance tickets pending for > 14 days
-        $mStmt = $pdo->query("
-            SELECT m.id, m.issue, m.opened_at, a.id AS asset_id, a.asset_tag, a.name AS asset_name,
-                   DATEDIFF(CURDATE(), m.opened_at) AS days_open
-            FROM maintenance_records m
-            JOIN assets a ON a.id = m.asset_id
-            WHERE m.status IN ('open', 'in_progress')
-              AND DATEDIFF(CURDATE(), m.opened_at) > 14
-            ORDER BY m.opened_at ASC
+        // 2. Offboarded/Inactive employees holding active devices
+        $eStmt = $pdo->query("
+            SELECT e.id as employee_id, e.name as employee_name, e.status, COUNT(aa.id) as asset_count
+            FROM employees e
+            JOIN asset_assignments aa ON aa.employee_id = e.id AND aa.returned_at IS NULL
+            WHERE e.status IN ('inactive', 'terminated')
+            GROUP BY e.id, e.name, e.status
+            LIMIT 5
         ");
-        $pendingRepairs = $mStmt->fetchAll();
+        while ($row = $eStmt->fetch(PDO::FETCH_ASSOC)) {
+            $alerts[] = [
+                'type'     => 'danger',
+                'category' => 'Offboarding',
+                'title'    => "Unreturned Hardware: {$row['employee_name']}",
+                'message'  => "Employee is marked as '{$row['status']}' but still has {$row['asset_count']} device(s) assigned.",
+                'link'     => url('clearance', ['id' => $row['employee_id']])
+            ];
+        }
 
-        foreach ($pendingRepairs as $m) {
+        // 3. Ghost/Unverified Assets (>90 days without audit verification)
+        $gStmt = $pdo->query("
+            SELECT a.id, a.asset_tag, a.name, b.code as branch_code,
+                   MAX(iv.verified_at) as last_verified
+            FROM assets a
+            JOIN branches b ON b.id = a.branch_id
+            LEFT JOIN inventory_verifications iv ON iv.asset_id = a.id
+            WHERE a.status = 'available'
+            GROUP BY a.id, a.asset_tag, a.name, b.code
+            HAVING last_verified IS NULL OR last_verified < DATE_SUB(NOW(), INTERVAL 90 DAY)
+            LIMIT 5
+        ");
+        while ($row = $gStmt->fetch(PDO::FETCH_ASSOC)) {
             $alerts[] = [
                 'type'     => 'info',
-                'category' => 'Maintenance',
-                'title'    => "Long-Running Repair: {$m['asset_tag']}",
-                'message'  => "{$m['asset_name']} has been under repair for {$m['days_open']} days. Issue: {$m['issue']}.",
-                'link'     => url('maintenance')
+                'category' => 'Audit',
+                'title'    => "Audit Overdue: {$row['asset_tag']}",
+                'message'  => "{$row['name']} in branch {$row['branch_code']} has not been verified on the floor in 90+ days.",
+                'link'     => url('inventory')
             ];
         }
 
         return $alerts;
+    }
+
+    public static function countPendingAlerts(): int
+    {
+        return count(self::getActiveAlerts());
     }
 }

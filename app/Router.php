@@ -75,6 +75,16 @@ final class Router
             return;
         }
 
+        if ($page === 'api-alerts') {
+            Auth::requireLogin();
+            header('Content-Type: application/json');
+            echo json_encode([
+                'count'  => NotificationService::countPendingAlerts(),
+                'alerts' => NotificationService::getActiveAlerts()
+            ]);
+            exit;
+        }
+
         if ($page === 'audit-logs') {
             Auth::requireRole(['Super Admin', 'IT Administrator']);
             self::auditLogsView();
@@ -101,6 +111,81 @@ final class Router
     {
         $pdo = Database::pdo();
         $uid = (int)Auth::user()['id'];
+
+        // --- USER & RBAC ACTIONS ---
+        if ($page === 'user-create') {
+            Auth::requireRole(['Super Admin']);
+            $name = trim($_POST['name'] ?? '');
+            $email = trim($_POST['email'] ?? '');
+            $password = $_POST['password'] ?? '';
+            $roleId = (int)($_POST['role_id'] ?? 0);
+            $branchId = (int)($_POST['branch_id'] ?? 0) ?: null;
+
+            if ($name === '' || $email === '' || $password === '' || $roleId <= 0) {
+                flash('danger', 'Name, email, password, and role are required.');
+                redirect(url('users'));
+            }
+
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                flash('danger', 'Please enter a valid email address.');
+                redirect(url('users'));
+            }
+
+            try {
+                $check = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+                $check->execute([$email]);
+                if ($check->fetch()) {
+                    throw new \RuntimeException("A user with email [{$email}] already exists.");
+                }
+
+                $hash = password_hash($password, PASSWORD_BCRYPT);
+                $stmt = $pdo->prepare('INSERT INTO users(name, email, password_hash, role_id, branch_id, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, NOW(), NOW())');
+                $stmt->execute([$name, $email, $hash, $roleId, $branchId]);
+                $newId = (int)$pdo->lastInsertId();
+
+                audit('create', 'user', $newId, ['email' => $email, 'role_id' => $roleId]);
+                flash('success', "User account [{$name}] created successfully.");
+            } catch (\Throwable $e) {
+                flash('danger', 'Failed to create user: ' . $e->getMessage());
+            }
+            redirect(url('users'));
+        }
+
+        if ($page === 'user-toggle') {
+            Auth::requireRole(['Super Admin']);
+            $targetId = (int)($_POST['user_id'] ?? 0);
+
+            if ($targetId === $uid) {
+                flash('danger', 'You cannot disable your own active account.');
+                redirect(url('users'));
+            }
+
+            $stmt = $pdo->prepare('UPDATE users SET is_active = IF(is_active = 1, 0, 1), updated_at = NOW() WHERE id = ?');
+            $stmt->execute([$targetId]);
+
+            audit('toggle_status', 'user', $targetId);
+            flash('success', 'User account status updated.');
+            redirect(url('users'));
+        }
+
+        if ($page === 'user-reset-password') {
+            Auth::requireRole(['Super Admin']);
+            $targetId = (int)($_POST['user_id'] ?? 0);
+            $newPassword = $_POST['new_password'] ?? '';
+
+            if ($targetId <= 0 || strlen($newPassword) < 6) {
+                flash('danger', 'New password must be at least 6 characters.');
+                redirect(url('users'));
+            }
+
+            $hash = password_hash($newPassword, PASSWORD_BCRYPT);
+            $stmt = $pdo->prepare('UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ?');
+            $stmt->execute([$hash, $targetId]);
+
+            audit('password_reset', 'user', $targetId);
+            flash('success', 'User password has been updated.');
+            redirect(url('users'));
+        }
 
         // --- ASSET DISPOSAL / DECOMMISSION ACTION ---
         if ($page === 'asset-dispose') {
@@ -735,7 +820,7 @@ final class Router
                 break;
             case 'users':
                 Auth::requireRole(['Super Admin']);
-                self::simpleTable('Users', 'SELECT u.id, u.name, u.email, r.name as role, u.is_active, u.created_at FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.name');
+                self::usersView();
                 break;
             default:
                 http_response_code(404);
@@ -3609,7 +3694,16 @@ final class Router
             <?php if (Auth::check()): ?>
                 <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
                     <div class="container-fluid">
-                        <a class="navbar-brand fw-bold" href="<?= url('dashboard') ?>">NSG · IT Assets</a>
+                        <a class="navbar-brand fw-bold" href="<?= url('dashboard') ?>">
+                            NSG · IT Assets
+                            <?php
+                            $alertCount = \App\NotificationService::countPendingAlerts();
+                            if ($alertCount > 0): ?>
+                                <span class="badge rounded-pill bg-danger" style="font-size: 0.68rem; vertical-align: middle;">
+                                    <?= $alertCount ?>
+                                </span>
+                            <?php endif; ?>
+                        </a>
                         <button class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#nav">
                             <span class="navbar-toggler-icon"></span>
                         </button>
@@ -3634,10 +3728,8 @@ final class Router
                                         'departments'  => 'Departments',
                                         'categories'   => 'Categories',
                                         'scan'         => 'Scan Barcode',
-                                        'reports'      => 'Reports',
                                         'audit-logs'   => 'Audit Trail',
-                                        'employees'    => 'Employees',
-
+                                        'users'        => 'Users'
                                     ] as $p => $n
                                 ): ?>
                                     <li class="nav-item">
@@ -3904,6 +3996,159 @@ final class Router
                             <?php endforeach; ?>
                         </tbody>
                     </table>
+                </div>
+            </div>
+        <?php });
+    }
+
+    private static function usersView(): void
+    {
+        Auth::requireRole(['Super Admin']);
+        $pdo = Database::pdo();
+
+        $users = $pdo->query('
+            SELECT u.*, r.name as role_name, b.code as branch_code, b.name as branch_name
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            LEFT JOIN branches b ON b.id = u.branch_id
+            ORDER BY u.id ASC
+        ')->fetchAll();
+
+        $roles = $pdo->query('SELECT id, name FROM roles ORDER BY id ASC')->fetchAll();
+        $branches = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name ASC')->fetchAll();
+
+        self::layout('User & Access Management', function () use ($users, $roles, $branches) { ?>
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Create User Account</div>
+                        <div class="card-body">
+                            <form method="post" action="<?= url('user-create') ?>">
+                                <?= csrf_field() ?>
+                                <div class="mb-3">
+                                    <label class="form-label">Full Name</label>
+                                    <input class="form-control" name="name" placeholder="e.g. Alex Johnson" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Email Address (Login)</label>
+                                    <input class="form-control" type="email" name="email" placeholder="alex@noorstaffing.com" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Password</label>
+                                    <input class="form-control" type="password" name="password" minlength="6" placeholder="Min 6 characters" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Role Permission</label>
+                                    <select class="form-select" name="role_id" required>
+                                        <option value="">Select Role...</option>
+                                        <?php foreach ($roles as $r): ?>
+                                            <option value="<?= $r['id'] ?>"><?= e($r['name']) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Assigned Branch (Optional)</label>
+                                    <select class="form-select" name="branch_id">
+                                        <option value="">Global / All Branches</option>
+                                        <?php foreach ($branches as $b): ?>
+                                            <option value="<?= $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <div class="form-text">Restricts local administrator scope if needed.</div>
+                                </div>
+                                <button class="btn btn-primary w-100">Create Account</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-8">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>System Operators & Administrators</span>
+                            <span class="badge bg-secondary"><?= count($users) ?> Accounts</span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Name & Email</th>
+                                        <th>Role</th>
+                                        <th>Branch</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($users as $u): ?>
+                                        <tr>
+                                            <td>
+                                                <div class="fw-bold"><?= e($u['name']) ?></div>
+                                                <div class="small text-secondary"><?= e($u['email']) ?></div>
+                                            </td>
+                                            <td>
+                                                <span class="badge <?= $u['role_name'] === 'Super Admin' ? 'text-bg-danger' : 'text-bg-primary' ?>">
+                                                    <?= e($u['role_name']) ?>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <?php if ($u['branch_code']): ?>
+                                                    <span class="badge text-bg-light border font-monospace"><?= e($u['branch_code']) ?></span>
+                                                <?php else: ?>
+                                                    <span class="badge text-bg-light text-secondary">Global</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td>
+                                                <?= $u['is_active']
+                                                    ? '<span class="badge text-bg-success">Active</span>'
+                                                    : '<span class="badge text-bg-secondary">Disabled</span>'
+                                                ?>
+                                            </td>
+                                            <td>
+                                                <div class="d-flex gap-1">
+                                                    <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#pwModal<?= $u['id'] ?>">Password</button>
+                                                    <?php if ((int)$u['id'] !== (int)Auth::user()['id']): ?>
+                                                        <form method="post" action="<?= url('user-toggle') ?>" onsubmit="return confirm('Toggle status for this account?');">
+                                                            <?= csrf_field() ?>
+                                                            <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
+                                                            <button class="btn btn-sm <?= $u['is_active'] ? 'btn-outline-danger' : 'btn-outline-success' ?>">
+                                                                <?= $u['is_active'] ? 'Disable' : 'Enable' ?>
+                                                            </button>
+                                                        </form>
+                                                    <?php endif; ?>
+                                                </div>
+
+                                                <div class="modal fade" id="pwModal<?= $u['id'] ?>" tabindex="-1">
+                                                    <div class="modal-dialog modal-sm">
+                                                        <div class="modal-content">
+                                                            <div class="modal-header">
+                                                                <h6 class="modal-title fw-bold">Reset Password</h6>
+                                                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                                            </div>
+                                                            <form method="post" action="<?= url('user-reset-password') ?>">
+                                                                <div class="modal-body">
+                                                                    <?= csrf_field() ?>
+                                                                    <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
+                                                                    <div class="mb-3">
+                                                                        <label class="form-label small">New Password for <?= e($u['name']) ?></label>
+                                                                        <input class="form-control form-control-sm" type="password" name="new_password" minlength="6" placeholder="Min 6 characters" required>
+                                                                    </div>
+                                                                </div>
+                                                                <div class="modal-footer">
+                                                                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                                                    <button class="btn btn-sm btn-primary">Update</button>
+                                                                </div>
+                                                            </form>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             </div>
 <?php });
