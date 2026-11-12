@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Router;
 use RuntimeException;
 use Throwable;
 
@@ -295,5 +296,641 @@ final class OrganizationController extends BaseController
         audit('password_reset', 'user', $targetId);
         flash('success', 'User password has been updated.');
         redirect(url('users'));
+    }
+
+    /**
+     * Render the Employee Directory & Offboarding screen (?page=employees).
+     */
+    public static function employeesView(): void
+    {
+        self::requireAuth();
+
+        $pdo         = self::db();
+        $branches    = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
+        $departments = $pdo->query('SELECT id, name FROM departments WHERE is_active = 1 ORDER BY name')->fetchAll();
+
+        $search = trim((string)($_GET['q'] ?? ''));
+        $where  = '1=1';
+        $params = [];
+
+        if ($search !== '') {
+            $where  = '(e.name LIKE ? OR e.employee_code LIKE ? OR e.email LIKE ? OR e.job_title LIKE ?)';
+            $params = ["%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%"];
+        }
+
+        $stmt = $pdo->prepare("
+            SELECT e.*, d.name AS department_name, b.name AS branch_name, b.code AS branch_code,
+                   (SELECT COUNT(*) FROM asset_assignments WHERE employee_id = e.id AND returned_at IS NULL) AS active_assets
+            FROM employees e
+            LEFT JOIN departments d ON d.id = e.department_id
+            LEFT JOIN branches b ON b.id = e.branch_id
+            WHERE {$where}
+            ORDER BY e.id DESC
+        ");
+        $stmt->execute($params);
+        $employees = $stmt->fetchAll();
+
+        Router::layout('Employee Directory & Offboarding', function () use ($employees, $branches, $departments, $search) { ?>
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Register New Employee</div>
+                        <div class="card-body">
+                            <form method="post" action="<?= url('employee-create') ?>">
+                                <?= csrf_field() ?>
+                                <div class="mb-3">
+                                    <label class="form-label">Employee ID / Code</label>
+                                    <input class="form-control" name="employee_code" placeholder="e.g. NSG-EMP-104" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Full Name</label>
+                                    <input class="form-control" name="name" placeholder="e.g. John Doe" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Email Address</label>
+                                    <input class="form-control" type="email" name="email" placeholder="john.doe@noorstaffing.com">
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Phone Number</label>
+                                    <input class="form-control" name="phone" placeholder="e.g. +1 555-0199">
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Job Title / Designation</label>
+                                    <input class="form-control" name="job_title" placeholder="e.g. Senior Recruiter">
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Primary Office / Branch</label>
+                                    <select class="form-select" name="branch_id">
+                                        <option value="">Select Branch...</option>
+                                        <?php foreach ($branches as $b): ?>
+                                            <option value="<?= $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Department</label>
+                                    <select class="form-select" name="department_id">
+                                        <option value="">Select Department...</option>
+                                        <?php foreach ($departments as $d): ?>
+                                            <option value="<?= $d['id'] ?>"><?= e($d['name']) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <button class="btn btn-primary w-100">Add Employee</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-8">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                            <span class="fw-bold">Employee Roster (<?= count($employees) ?>)</span>
+                            <form class="d-flex gap-2">
+                                <input type="hidden" name="page" value="employees">
+                                <input class="form-control form-control-sm" name="q" value="<?= e($search) ?>" placeholder="Search employee...">
+                                <button class="btn btn-sm btn-outline-secondary">Search</button>
+                            </form>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Code</th>
+                                        <th>Name</th>
+                                        <th>Department / Role</th>
+                                        <th>Branch</th>
+                                        <th>Assigned Devices</th>
+                                        <th>Status</th>
+                                        <th>Clearance</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($employees as $e): ?>
+                                        <tr>
+                                            <td><span class="badge text-bg-light border font-monospace"><?= e($e['employee_code']) ?></span></td>
+                                            <td>
+                                                <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="fw-bold text-decoration-none"><?= e($e['name']) ?></a>
+                                                <div class="small text-secondary"><?= e($e['email'] ?? 'No email') ?></div>
+                                            </td>
+                                            <td>
+                                                <div><?= e($e['job_title'] ?? 'Staff') ?></div>
+                                                <div class="small text-secondary"><?= e($e['department_name'] ?? 'Unassigned') ?></div>
+                                            </td>
+                                            <td><?= e($e['branch_code'] ?? '—') ?></td>
+                                            <td>
+                                                <?php if ($e['active_assets'] > 0): ?>
+                                                    <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="badge text-bg-primary text-decoration-none">
+                                                        <?= $e['active_assets'] ?> Assigned
+                                                    </a>
+                                                <?php else: ?>
+                                                    <span class="badge text-bg-light border text-secondary">0 Assets</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td>
+                                                <?php $stMap = ['active' => 'success', 'inactive' => 'secondary', 'terminated' => 'danger']; ?>
+                                                <span class="badge text-bg-<?= $stMap[$e['status']] ?? 'secondary' ?>"><?= ucfirst($e['status']) ?></span>
+                                            </td>
+                                            <td>
+                                                <a class="btn btn-sm btn-outline-danger" href="<?= url('clearance', ['id' => $e['id']]) ?>">
+                                                    Offboarding
+                                                </a>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <?php });
+    }
+
+    /**
+     * Render an individual employee's custody profile (?page=employee&id=X).
+     */
+    public static function employeeDetail(): void
+    {
+        self::requireAuth();
+
+        $id  = (int)($_GET['id'] ?? 0);
+        $pdo = self::db();
+
+        $stmt = $pdo->prepare('
+            SELECT e.*, d.name AS department_name, b.name AS branch_name, b.code AS branch_code
+            FROM employees e
+            LEFT JOIN departments d ON d.id = e.department_id
+            LEFT JOIN branches b ON b.id = e.branch_id
+            WHERE e.id = ?
+        ');
+        $stmt->execute([$id]);
+        $emp = $stmt->fetch();
+
+        if (!$emp) {
+            http_response_code(404);
+            Router::layout('Employee Not Found', fn() => print('<div class="alert alert-danger">Employee profile not found.</div>'));
+            return;
+        }
+
+        $curStmt = $pdo->prepare('
+            SELECT aa.*, a.asset_tag, a.name AS asset_name, a.status AS asset_status, c.name AS category_name
+            FROM asset_assignments aa
+            JOIN assets a ON a.id = aa.asset_id
+            JOIN asset_categories c ON c.id = a.category_id
+            WHERE aa.employee_id = ? AND aa.returned_at IS NULL
+            ORDER BY aa.assigned_at DESC
+        ');
+        $curStmt->execute([$id]);
+        $activeAssets = $curStmt->fetchAll();
+
+        $histStmt = $pdo->prepare('
+            SELECT aa.*, a.asset_tag, a.name AS asset_name, c.name AS category_name
+            FROM asset_assignments aa
+            JOIN assets a ON a.id = aa.asset_id
+            JOIN asset_categories c ON c.id = a.category_id
+            WHERE aa.employee_id = ? AND aa.returned_at IS NOT NULL
+            ORDER BY aa.returned_at DESC
+        ');
+        $histStmt->execute([$id]);
+        $historyAssets = $histStmt->fetchAll();
+
+        Router::layout('Profile: ' . $emp['name'], function () use ($emp, $activeAssets, $historyAssets) { ?>
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm mb-4">
+                        <div class="card-body">
+                            <h4 class="card-title fw-bold"><?= e($emp['name']) ?></h4>
+                            <div class="text-secondary mb-3"><?= e($emp['job_title'] ?? 'Staff') ?></div>
+                            <ul class="list-group list-group-flush">
+                                <li class="list-group-item d-flex justify-content-between px-0">
+                                    <span class="text-secondary">Employee Code</span>
+                                    <span class="font-monospace fw-bold"><?= e($emp['employee_code']) ?></span>
+                                </li>
+                                <li class="list-group-item d-flex justify-content-between px-0">
+                                    <span class="text-secondary">Branch</span>
+                                    <span><?= e($emp['branch_name'] ?? '—') ?> (<?= e($emp['branch_code'] ?? '—') ?>)</span>
+                                </li>
+                                <li class="list-group-item d-flex justify-content-between px-0">
+                                    <span class="text-secondary">Department</span>
+                                    <span><?= e($emp['department_name'] ?? '—') ?></span>
+                                </li>
+                                <li class="list-group-item d-flex justify-content-between px-0">
+                                    <span class="text-secondary">Email</span>
+                                    <span><?= e($emp['email'] ?? '—') ?></span>
+                                </li>
+                                <li class="list-group-item d-flex justify-content-between px-0">
+                                    <span class="text-secondary">Phone</span>
+                                    <span><?= e($emp['phone'] ?? '—') ?></span>
+                                </li>
+                                <li class="list-group-item d-flex justify-content-between px-0">
+                                    <span class="text-secondary">Employment Status</span>
+                                    <span class="badge text-bg-<?= $emp['status'] === 'active' ? 'success' : 'secondary' ?>"><?= ucfirst($emp['status']) ?></span>
+                                </li>
+                            </ul>
+                            <div class="mt-3">
+                                <a class="btn btn-outline-danger w-100" href="<?= url('clearance', ['id' => $emp['id']]) ?>">
+                                    Employee Clearance / Offboarding
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-8">
+                    <div class="card shadow-sm mb-4">
+                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>Currently Assigned Devices (<?= count($activeAssets) ?>)</span>
+                            <a class="btn btn-sm btn-primary" href="<?= url('assignments') ?>">Assign More</a>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Asset ID</th>
+                                        <th>Device Name</th>
+                                        <th>Category</th>
+                                        <th>Assigned Date</th>
+                                        <th>Condition Out</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($activeAssets)): ?>
+                                        <tr>
+                                            <td colspan="6" class="text-center text-secondary py-3">No devices currently in custody.</td>
+                                        </tr>
+                                    <?php endif; ?>
+                                    <?php foreach ($activeAssets as $a): ?>
+                                        <tr>
+                                            <td><a href="<?= url('asset', ['id' => $a['asset_id']]) ?>" class="fw-bold font-monospace"><?= e($a['asset_tag']) ?></a></td>
+                                            <td><?= e($a['asset_name']) ?></td>
+                                            <td><?= e($a['category_name']) ?></td>
+                                            <td><?= e($a['assigned_at']) ?></td>
+                                            <td><span class="badge text-bg-light border"><?= e($a['condition_out']) ?></span></td>
+                                            <td>
+                                                <form method="post" action="<?= url('return-asset') ?>" class="d-flex gap-1">
+                                                    <?= csrf_field() ?>
+                                                    <input type="hidden" name="assignment_id" value="<?= $a['id'] ?>">
+                                                    <input type="hidden" name="asset_id" value="<?= $a['asset_id'] ?>">
+                                                    <select name="condition_in" class="form-select form-select-sm">
+                                                        <option value="good">Good</option>
+                                                        <option value="fair">Fair</option>
+                                                        <option value="damaged">Damaged</option>
+                                                    </select>
+                                                    <button class="btn btn-sm btn-outline-danger">Return</button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Device Custody History</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Asset ID</th>
+                                        <th>Device</th>
+                                        <th>Category</th>
+                                        <th>Assigned</th>
+                                        <th>Returned</th>
+                                        <th>Return Condition</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($historyAssets)): ?>
+                                        <tr>
+                                            <td colspan="6" class="text-center text-secondary py-3">No historical records.</td>
+                                        </tr>
+                                    <?php endif; ?>
+                                    <?php foreach ($historyAssets as $h): ?>
+                                        <tr>
+                                            <td><a href="<?= url('asset', ['id' => $h['asset_id']]) ?>" class="font-monospace"><?= e($h['asset_tag']) ?></a></td>
+                                            <td><?= e($h['asset_name']) ?></td>
+                                            <td><?= e($h['category_name']) ?></td>
+                                            <td><?= e($h['assigned_at']) ?></td>
+                                            <td><?= e($h['returned_at']) ?></td>
+                                            <td><span class="badge text-bg-light border"><?= e($h['condition_in'] ?? '—') ?></span></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <?php });
+    }
+
+    /**
+     * Render the Branch Management view (?page=branches).
+     */
+    public static function branchesView(): void
+    {
+        self::requireAuth();
+
+        $pdo      = self::db();
+        $branches = $pdo->query('
+            SELECT b.*,
+                   (SELECT COUNT(*) FROM assets WHERE branch_id = b.id) AS asset_count,
+                   (SELECT COUNT(*) FROM employees WHERE branch_id = b.id) AS employee_count
+            FROM branches b
+            ORDER BY b.country, b.name
+        ')->fetchAll();
+
+        Router::layout('Branch Management', function () use ($branches) { ?>
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Add New Branch</div>
+                        <div class="card-body">
+                            <form method="post" action="<?= url('branch-create') ?>">
+                                <?= csrf_field() ?>
+                                <div class="mb-3">
+                                    <label class="form-label">Branch Code (3-4 Letters)</label>
+                                    <input class="form-control text-uppercase" name="code" placeholder="e.g. DHK, NYC, MNL" maxlength="8" required>
+                                    <div class="form-text">Used for global Asset ID prefixes (e.g., NSG-DHK-...).</div>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Branch Name</label>
+                                    <input class="form-control" name="name" placeholder="e.g. Dhaka Office" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Country</label>
+                                    <input class="form-control" name="country" placeholder="e.g. Bangladesh" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">City</label>
+                                    <input class="form-control" name="city" placeholder="e.g. Dhaka" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Office Address (Optional)</label>
+                                    <textarea class="form-control" name="address" rows="2"></textarea>
+                                </div>
+                                <button class="btn btn-primary w-100">Save Branch</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-8">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>Registered Office Locations</span>
+                            <span class="badge bg-secondary"><?= count($branches) ?> Branches</span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Code</th>
+                                        <th>Name</th>
+                                        <th>Location</th>
+                                        <th>Assets</th>
+                                        <th>Staff</th>
+                                        <th>Status</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($branches as $b): ?>
+                                        <tr>
+                                            <td><span class="badge text-bg-dark font-monospace"><?= e($b['code']) ?></span></td>
+                                            <td class="fw-semibold"><?= e($b['name']) ?></td>
+                                            <td><?= e($b['city']) ?>, <?= e($b['country']) ?></td>
+                                            <td><span class="badge bg-light text-dark border"><?= $b['asset_count'] ?></span></td>
+                                            <td><span class="badge bg-light text-dark border"><?= $b['employee_count'] ?></span></td>
+                                            <td>
+                                                <?= $b['is_active'] ? '<span class="badge text-bg-success">Active</span>' : '<span class="badge text-bg-secondary">Disabled</span>' ?>
+                                            </td>
+                                            <td>
+                                                <form method="post" action="<?= url('branch-toggle') ?>" onsubmit="return confirm('Change status for this branch?');">
+                                                    <?= csrf_field() ?>
+                                                    <input type="hidden" name="id" value="<?= $b['id'] ?>">
+                                                    <button class="btn btn-sm btn-outline-secondary">
+                                                        <?= $b['is_active'] ? 'Disable' : 'Enable' ?>
+                                                    </button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <?php });
+    }
+
+    /**
+     * Render the Department Management view (?page=departments).
+     */
+    public static function departmentsView(): void
+    {
+        self::requireAuth();
+
+        $pdo         = self::db();
+        $departments = $pdo->query('
+            SELECT d.*, (SELECT COUNT(*) FROM employees WHERE department_id = d.id) AS employee_count
+            FROM departments d
+            ORDER BY d.name
+        ')->fetchAll();
+
+        Router::layout('Department Management', function () use ($departments) { ?>
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Add Department</div>
+                        <div class="card-body">
+                            <form method="post" action="<?= url('department-create') ?>">
+                                <?= csrf_field() ?>
+                                <div class="mb-3">
+                                    <label class="form-label">Department Name</label>
+                                    <input class="form-control" name="name" placeholder="e.g. Information Technology" required>
+                                </div>
+                                <button class="btn btn-primary w-100">Save Department</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-8">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Company Departments</div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Department</th>
+                                        <th>Assigned Staff</th>
+                                        <th>Status</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($departments as $d): ?>
+                                        <tr>
+                                            <td class="fw-semibold"><?= e($d['name']) ?></td>
+                                            <td><span class="badge bg-light text-dark border"><?= $d['employee_count'] ?></span></td>
+                                            <td>
+                                                <?= $d['is_active'] ? '<span class="badge text-bg-success">Active</span>' : '<span class="badge text-bg-secondary">Disabled</span>' ?>
+                                            </td>
+                                            <td>
+                                                <form method="post" action="<?= url('department-toggle') ?>">
+                                                    <?= csrf_field() ?>
+                                                    <input type="hidden" name="id" value="<?= $d['id'] ?>">
+                                                    <button class="btn btn-sm btn-outline-secondary">
+                                                        <?= $d['is_active'] ? 'Disable' : 'Enable' ?>
+                                                    </button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <?php });
+    }
+
+    /**
+     * Render User & Access Management (?page=users).
+     */
+    public static function usersView(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $pdo   = self::db();
+        $uid   = self::userId();
+        $users = $pdo->query('
+            SELECT u.*, r.name AS role_name
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            ORDER BY u.id ASC
+        ')->fetchAll();
+
+        $roles = $pdo->query('SELECT id, name FROM roles ORDER BY id ASC')->fetchAll();
+
+        Router::layout('User & Access Management', function () use ($users, $roles, $uid) { ?>
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Create User Account</div>
+                        <div class="card-body">
+                            <form method="post" action="<?= url('user-create') ?>">
+                                <?= csrf_field() ?>
+                                <div class="mb-3">
+                                    <label class="form-label">Full Name</label>
+                                    <input class="form-control" name="name" placeholder="e.g. Alex Johnson" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Email Address (Login)</label>
+                                    <input class="form-control" type="email" name="email" placeholder="alex@noorstaffing.com" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Password</label>
+                                    <input class="form-control" type="password" name="password" minlength="6" placeholder="Min 6 characters" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Role Permission</label>
+                                    <select class="form-select" name="role_id" required>
+                                        <option value="">Select Role...</option>
+                                        <?php foreach ($roles as $r): ?>
+                                            <option value="<?= $r['id'] ?>"><?= e($r['name']) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <button class="btn btn-primary w-100">Create Account</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-8">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>System Operators & Administrators</span>
+                            <span class="badge bg-secondary"><?= count($users) ?> Accounts</span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Name & Email</th>
+                                        <th>Role</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($users as $u): ?>
+                                        <tr>
+                                            <td>
+                                                <div class="fw-bold"><?= e($u['name']) ?></div>
+                                                <div class="small text-secondary"><?= e($u['email']) ?></div>
+                                            </td>
+                                            <td>
+                                                <span class="badge <?= $u['role_name'] === 'Super Admin' ? 'text-bg-danger' : 'text-bg-primary' ?>">
+                                                    <?= e($u['role_name']) ?>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <?= $u['is_active']
+                                                    ? '<span class="badge text-bg-success">Active</span>'
+                                                    : '<span class="badge text-bg-secondary">Disabled</span>'
+                                                ?>
+                                            </td>
+                                            <td>
+                                                <div class="d-flex gap-1">
+                                                    <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#pwModal<?= $u['id'] ?>">Password</button>
+                                                    <?php if ((int)$u['id'] !== $uid): ?>
+                                                        <form method="post" action="<?= url('user-toggle') ?>" onsubmit="return confirm('Toggle status for this account?');">
+                                                            <?= csrf_field() ?>
+                                                            <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
+                                                            <button class="btn btn-sm <?= $u['is_active'] ? 'btn-outline-danger' : 'btn-outline-success' ?>">
+                                                                <?= $u['is_active'] ? 'Disable' : 'Enable' ?>
+                                                            </button>
+                                                        </form>
+                                                    <?php endif; ?>
+                                                </div>
+
+                                                <div class="modal fade" id="pwModal<?= $u['id'] ?>" tabindex="-1">
+                                                    <div class="modal-dialog modal-sm">
+                                                        <div class="modal-content">
+                                                            <div class="modal-header">
+                                                                <h6 class="modal-title fw-bold">Reset Password</h6>
+                                                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                                            </div>
+                                                            <form method="post" action="<?= url('user-reset-password') ?>">
+                                                                <div class="modal-body">
+                                                                    <?= csrf_field() ?>
+                                                                    <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
+                                                                    <div class="mb-3">
+                                                                        <label class="form-label small">New Password for <?= e($u['name']) ?></label>
+                                                                        <input class="form-control form-control-sm" type="password" name="new_password" minlength="6" placeholder="Min 6 characters" required>
+                                                                    </div>
+                                                                </div>
+                                                                <div class="modal-footer">
+                                                                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                                                    <button class="btn btn-sm btn-primary">Update</button>
+                                                                </div>
+                                                            </form>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+<?php });
     }
 }

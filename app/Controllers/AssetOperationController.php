@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Router;
 use App\UploadService;
 use RuntimeException;
 use Throwable;
@@ -345,5 +346,193 @@ final class AssetOperationController extends BaseController
         }
 
         redirect(url('asset', ['id' => $assetId]));
+    }
+
+    /**
+     * Render the Global Asset Transfers Log (?page=transfers).
+     */
+    public static function transfersView(): void
+    {
+        self::requireAuth();
+
+        $pdo  = self::db();
+        $rows = $pdo->query('
+            SELECT t.*, a.asset_tag, a.name AS asset_name, fb.code AS from_code, tb.code AS to_code,
+                   fe.name AS from_emp, te.name AS to_emp, u.name AS user_name
+            FROM asset_transfers t
+            JOIN assets a ON a.id = t.asset_id
+            JOIN branches fb ON fb.id = t.from_branch_id
+            JOIN branches tb ON tb.id = t.to_branch_id
+            LEFT JOIN employees fe ON fe.id = t.from_employee_id
+            LEFT JOIN employees te ON te.id = t.to_employee_id
+            JOIN users u ON u.id = t.transferred_by
+            ORDER BY t.transfer_date DESC
+        ')->fetchAll();
+
+        Router::layout('Global Asset Transfers Log', function () use ($rows) { ?>
+            <div class="card shadow-sm">
+                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                    <span>All Inter-Branch & Custody Transfers</span>
+                    <span class="badge bg-secondary"><?= count($rows) ?> Transfers</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Asset Tag & Device</th>
+                                <th>Branch Route</th>
+                                <th>Custody Route</th>
+                                <th>Reason</th>
+                                <th>Transferred By</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (empty($rows)): ?>
+                                <tr>
+                                    <td colspan="6" class="text-center text-secondary py-4">No transfer activity recorded yet.</td>
+                                </tr>
+                            <?php endif; ?>
+                            <?php foreach ($rows as $r): ?>
+                                <tr>
+                                    <td><?= e($r['transfer_date']) ?></td>
+                                    <td>
+                                        <a href="<?= url('asset', ['id' => $r['asset_id']]) ?>" class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></a>
+                                        <div class="small text-secondary"><?= e($r['asset_name']) ?></div>
+                                    </td>
+                                    <td>
+                                        <span class="badge text-bg-light border font-monospace"><?= e($r['from_code']) ?></span>
+                                        →
+                                        <span class="badge text-bg-dark font-monospace"><?= e($r['to_code']) ?></span>
+                                    </td>
+                                    <td>
+                                        <?= e($r['from_emp'] ?? 'In Stock') ?>
+                                        →
+                                        <strong><?= e($r['to_emp'] ?? 'In Stock') ?></strong>
+                                    </td>
+                                    <td><?= e($r['reason'] ?? '—') ?></td>
+                                    <td><?= e($r['user_name']) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        <?php });
+    }
+
+    /**
+     * Render the Warranty Policies & Expirations view (?page=warranties).
+     */
+    public static function warrantiesView(): void
+    {
+        self::requireAuth();
+
+        $pdo        = self::db();
+        $assets     = $pdo->query("SELECT id, asset_tag, name FROM assets WHERE status NOT IN ('retired') ORDER BY asset_tag ASC")->fetchAll();
+        $warranties = $pdo->query('
+            SELECT w.*, a.asset_tag, a.name AS asset_name, b.code AS branch_code,
+                   DATEDIFF(w.expiry_date, CURDATE()) AS days_left
+            FROM warranties w
+            JOIN assets a ON a.id = w.asset_id
+            JOIN branches b ON b.id = a.branch_id
+            ORDER BY w.expiry_date ASC
+        ')->fetchAll();
+
+        Router::layout('Warranty Policies & Expirations', function () use ($warranties, $assets) { ?>
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Register Asset Warranty</div>
+                        <div class="card-body">
+                            <form method="post" action="<?= url('warranty-create') ?>">
+                                <?= csrf_field() ?>
+                                <div class="mb-3">
+                                    <label class="form-label">Asset</label>
+                                    <select class="form-select" name="asset_id" required>
+                                        <option value="">Select Asset...</option>
+                                        <?php foreach ($assets as $a): ?>
+                                            <option value="<?= $a['id'] ?>"><?= e($a['asset_tag'] . ' — ' . $a['name']) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Warranty Provider / OEM</label>
+                                    <input class="form-control" name="provider" placeholder="e.g. Dell ProSupport, AppleCare">
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Policy / Service Contract #</label>
+                                    <input class="form-control font-monospace" name="policy_number" placeholder="e.g. DEL-PS-99214">
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Start Date</label>
+                                    <input class="form-control" type="date" name="start_date">
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Expiry Date</label>
+                                    <input class="form-control" type="date" name="expiry_date" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Coverage Terms & Notes</label>
+                                    <textarea class="form-control" name="notes" rows="2" placeholder="e.g. Next business day on-site repair."></textarea>
+                                </div>
+                                <button class="btn btn-primary w-100">Save Warranty Policy</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-8">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>Tracked Hardware Warranties</span>
+                            <span class="badge bg-secondary"><?= count($warranties) ?> Policies</span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Asset Tag</th>
+                                        <th>Device</th>
+                                        <th>Provider</th>
+                                        <th>Policy #</th>
+                                        <th>Expiry Date</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($warranties)): ?>
+                                        <tr>
+                                            <td colspan="6" class="text-center text-secondary py-4">No warranty contracts logged yet.</td>
+                                        </tr>
+                                    <?php endif; ?>
+                                    <?php foreach ($warranties as $w): ?>
+                                        <tr>
+                                            <td><a href="<?= url('asset', ['id' => $w['asset_id']]) ?>" class="fw-bold font-monospace"><?= e($w['asset_tag']) ?></a></td>
+                                            <td><?= e($w['asset_name']) ?> <span class="badge text-bg-light border font-monospace"><?= e($w['branch_code']) ?></span></td>
+                                            <td><?= e($w['provider'] ?? 'OEM') ?></td>
+                                            <td class="font-monospace small"><?= e($w['policy_number'] ?? '—') ?></td>
+                                            <td><?= e($w['expiry_date']) ?></td>
+                                            <td>
+                                                <?php
+                                                $days = (int)$w['days_left'];
+                                                if ($days < 0) {
+                                                    echo '<span class="badge text-bg-danger">Expired</span>';
+                                                } elseif ($days <= 30) {
+                                                    echo "<span class=\"badge text-bg-warning\">{$days}d Left</span>";
+                                                } else {
+                                                    echo '<span class="badge text-bg-success">Active</span>';
+                                                }
+                                                ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+<?php });
     }
 }

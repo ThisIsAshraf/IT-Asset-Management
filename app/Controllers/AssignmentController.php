@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Router;
 use App\Auth;
 use RuntimeException;
 use Throwable;
@@ -261,7 +262,273 @@ final class AssignmentController extends BaseController
         </body>
 
         </html>
-<?php
+        <?php
         exit;
+    }
+
+    /**
+     * Render the Device Assignments view (?page=assignments).
+     */
+    public static function assignments(): void
+    {
+        self::requireAuth();
+
+        $pdo       = self::db();
+        $assets    = $pdo->query("SELECT id, asset_tag, name FROM assets WHERE status = 'available' ORDER BY asset_tag")->fetchAll();
+        $employees = $pdo->query("SELECT id, name, employee_code FROM employees WHERE status = 'active' ORDER BY name")->fetchAll();
+        $rows      = $pdo->query('
+            SELECT aa.*, a.asset_tag, a.name AS asset_name, e.name AS employee, e.id AS employee_id
+            FROM asset_assignments aa
+            JOIN assets a ON a.id = aa.asset_id
+            JOIN employees e ON e.id = aa.employee_id
+            WHERE aa.returned_at IS NULL
+            ORDER BY aa.assigned_at DESC
+        ')->fetchAll();
+
+        Router::layout('Device Assignments', function () use ($assets, $employees, $rows) { ?>
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white fw-bold">Assign Asset to Employee</div>
+                <div class="card-body">
+                    <form method="post" action="<?= url('assign') ?>">
+                        <?= csrf_field() ?>
+                        <div class="row g-2">
+                            <div class="col-md-5">
+                                <select class="form-select" name="asset_id" required>
+                                    <option value="">Select Available Asset...</option>
+                                    <?php foreach ($assets as $a): ?>
+                                        <option value="<?= $a['id'] ?>"><?= e($a['asset_tag'] . ' — ' . $a['name']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <select class="form-select" name="employee_id" required>
+                                    <option value="">Select Employee...</option>
+                                    <?php foreach ($employees as $e): ?>
+                                        <option value="<?= $e['id'] ?>"><?= e($e['name'] . ' (' . $e['employee_code'] . ')') ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <button class="btn btn-primary w-100">Assign Device</button>
+                            </div>
+                        </div>
+                        <input type="hidden" name="assigned_at" value="<?= date('Y-m-d') ?>">
+                    </form>
+                </div>
+            </div>
+            <div class="card shadow-sm">
+                <div class="card-header bg-white fw-bold">Active Device Assignments</div>
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Asset</th>
+                                <th>Employee</th>
+                                <th>Assigned Date</th>
+                                <th>Condition</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($rows as $r): ?>
+                                <tr>
+                                    <td><a href="<?= url('asset', ['id' => $r['asset_id']]) ?>" class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></a> — <?= e($r['asset_name']) ?></td>
+                                    <td><a href="<?= url('employee', ['id' => $r['employee_id']]) ?>"><?= e($r['employee']) ?></a></td>
+                                    <td><?= e($r['assigned_at']) ?></td>
+                                    <td><span class="badge text-bg-light border"><?= e($r['condition_out']) ?></span></td>
+                                    <td>
+                                        <form method="post" action="<?= url('return-asset') ?>" class="d-flex gap-2">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="assignment_id" value="<?= $r['id'] ?>">
+                                            <input type="hidden" name="asset_id" value="<?= $r['asset_id'] ?>">
+                                            <select name="condition_in" class="form-select form-select-sm">
+                                                <option value="good">Good</option>
+                                                <option value="fair">Fair</option>
+                                                <option value="damaged">Damaged</option>
+                                            </select>
+                                            <button class="btn btn-sm btn-outline-danger">Return</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        <?php });
+    }
+
+    /**
+     * Render the Employee IT Clearance & Offboarding screen (?page=clearance&id=X).
+     */
+    public static function clearanceView(): void
+    {
+        self::requireAuth();
+
+        $id  = (int)($_GET['id'] ?? 0);
+        $pdo = self::db();
+
+        $stmt = $pdo->prepare('
+            SELECT e.*, d.name AS department_name, b.name AS branch_name, b.code AS branch_code
+            FROM employees e
+            LEFT JOIN departments d ON d.id = e.department_id
+            LEFT JOIN branches b ON b.id = e.branch_id
+            WHERE e.id = ?
+        ');
+        $stmt->execute([$id]);
+        $emp = $stmt->fetch();
+
+        if (!$emp) {
+            http_response_code(404);
+            Router::layout('Not Found', fn() => print('<div class="alert alert-danger">Employee profile not found.</div>'));
+            return;
+        }
+
+        $aStmt = $pdo->prepare('
+            SELECT aa.*, a.asset_tag, a.name AS asset_name, c.name AS category_name, a.serial_number
+            FROM asset_assignments aa
+            JOIN assets a ON a.id = aa.asset_id
+            JOIN asset_categories c ON c.id = a.category_id
+            WHERE aa.employee_id = ? AND aa.returned_at IS NULL
+        ');
+        $aStmt->execute([$id]);
+        $activeAssets = $aStmt->fetchAll();
+
+        $hStmt = $pdo->prepare('
+            SELECT aa.*, a.asset_tag, a.name AS asset_name
+            FROM asset_assignments aa
+            JOIN assets a ON a.id = aa.asset_id
+            WHERE aa.employee_id = ? AND aa.returned_at IS NOT NULL
+            ORDER BY aa.returned_at DESC
+        ');
+        $hStmt->execute([$id]);
+        $historyAssets = $hStmt->fetchAll();
+
+        $isCleared = empty($activeAssets);
+
+        Router::layout('IT Clearance: ' . $emp['name'], function () use ($emp, $activeAssets, $historyAssets, $isCleared) { ?>
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card shadow-sm mb-4">
+                        <div class="card-body">
+                            <span class="badge text-bg-<?= $isCleared ? 'success' : 'danger' ?> float-end fs-6">
+                                <?= $isCleared ? 'CLEARED' : 'ASSETS OUTSTANDING' ?>
+                            </span>
+                            <h4 class="card-title fw-bold"><?= e($emp['name']) ?></h4>
+                            <div class="text-secondary mb-3"><?= e($emp['job_title'] ?? 'Staff') ?></div>
+                            <ul class="list-group list-group-flush small">
+                                <li class="list-group-item d-flex justify-content-between px-0">
+                                    <span>Employee Code</span>
+                                    <strong class="font-monospace"><?= e($emp['employee_code']) ?></strong>
+                                </li>
+                                <li class="list-group-item d-flex justify-content-between px-0">
+                                    <span>Branch</span>
+                                    <span><?= e($emp['branch_name'] ?? '—') ?> (<?= e($emp['branch_code'] ?? '—') ?>)</span>
+                                </li>
+                                <li class="list-group-item d-flex justify-content-between px-0">
+                                    <span>Department</span>
+                                    <span><?= e($emp['department_name'] ?? '—') ?></span>
+                                </li>
+                            </ul>
+
+                            <hr>
+                            <?php if ($isCleared): ?>
+                                <a class="btn btn-outline-success w-100" href="<?= url('clearance-print', ['id' => $emp['id']]) ?>" target="_blank">
+                                    Print Official Clearance Certificate
+                                </a>
+                            <?php else: ?>
+                                <button class="btn btn-secondary w-100" disabled>Clear All Devices First</button>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-8">
+                    <div class="card shadow-sm mb-4">
+                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>Outstanding Devices In Custody (<?= count($activeAssets) ?>)</span>
+                            <?php if (!$isCleared): ?>
+                                <span class="badge text-bg-danger">Return Required</span>
+                            <?php endif; ?>
+                        </div>
+                        <div class="card-body">
+                            <?php if (empty($activeAssets)): ?>
+                                <div class="alert alert-success mb-0">
+                                    <strong>No outstanding assets!</strong> This employee has returned all company IT equipment and is cleared from an IT perspective.
+                                </div>
+                            <?php else: ?>
+                                <div class="table-responsive mb-3">
+                                    <table class="table table-hover align-middle mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Asset ID</th>
+                                                <th>Device</th>
+                                                <th>Category</th>
+                                                <th>Serial Number</th>
+                                                <th>Assigned On</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($activeAssets as $a): ?>
+                                                <tr>
+                                                    <td><span class="font-monospace fw-bold"><?= e($a['asset_tag']) ?></span></td>
+                                                    <td><?= e($a['asset_name']) ?></td>
+                                                    <td><?= e($a['category_name']) ?></td>
+                                                    <td class="font-monospace small"><?= e($a['serial_number'] ?? 'N/A') ?></td>
+                                                    <td><?= e($a['assigned_at']) ?></td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <form method="post" action="<?= url('clearance-batch-return') ?>" onsubmit="return confirm('Confirm batch return of all remaining assets? This will mark the employee as offboarded.');">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="employee_id" value="<?= $emp['id'] ?>">
+                                    <div class="mb-3">
+                                        <label class="form-label small fw-bold">Clearance Handover Notes</label>
+                                        <textarea class="form-control form-control-sm" name="clearance_notes" rows="2" placeholder="e.g. Returned in good condition with charger and bag." required></textarea>
+                                    </div>
+                                    <button class="btn btn-danger w-100">Process Complete Equipment Handover</button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white fw-bold">Handover & Return History</div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Asset Tag</th>
+                                        <th>Device</th>
+                                        <th>Returned Date</th>
+                                        <th>Condition</th>
+                                        <th>Notes</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($historyAssets)): ?>
+                                        <tr>
+                                            <td colspan="5" class="text-center text-secondary py-3">No historical returns.</td>
+                                        </tr>
+                                    <?php endif; ?>
+                                    <?php foreach ($historyAssets as $h): ?>
+                                        <tr>
+                                            <td><span class="font-monospace"><?= e($h['asset_tag']) ?></span></td>
+                                            <td><?= e($h['asset_name']) ?></td>
+                                            <td><?= e($h['returned_at']) ?></td>
+                                            <td><span class="badge text-bg-light border"><?= e($h['condition_in'] ?? '—') ?></span></td>
+                                            <td class="small text-secondary"><?= e($h['return_notes'] ?? '—') ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+<?php });
     }
 }
