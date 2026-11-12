@@ -1,110 +1,133 @@
 # Noor Staffing Group — Global IT Asset Management
 
-A Core PHP + MySQL application starter with asset registration, global branch/category-based asset IDs, assignments, inventory verification, maintenance, vendors, reports, CSV, PDF, QR codes, barcode-ready labels, audit logs, roles, and setup guidance.
+A Core PHP 8.1+ & MySQL/MariaDB enterprise IT asset lifecycle platform featuring atomic branch/category asset tag generation, legacy tag migration, multi-currency valuation, employee custody assignments, single-page PDF IT Equipment Allocation Forms with tokenized e-signatures, bulk Excel/CSV import, barcode/QR label printing, camera scanning, physical inventory verification, maintenance tracking, depreciation, audit trails, and white-label system settings.
 
-## Asset ID standard
+---
+
+## Documentation Suite
+
+- **[Administrator & Operations Guide (`ADMIN_GUIDE.md`)](ADMIN_GUIDE.md)** — Role-based access control, user administration, system branding, base currency & exchange rates, SMTP mail configuration, IT Equipment Allocation Form templates, bulk spreadsheet migration, depreciation, offboarding clearance, and CLI maintenance utilities.
+- **[User & Field Operator Guide (`USER_GUIDE.md`)](USER_GUIDE.md)** — Day-to-day asset registration, live currency conversion, custody assignments, generating & emailing allocation handover forms, inter-branch transfers, barcode/QR label printing, mobile camera scanning, maintenance tickets, and physical floor audits.
+- **[Production Deployment Guide (`DEPLOYMENT_GUIDE.md`)](DEPLOYMENT_GUIDE.md)** — Step-by-step production server setup for AlmaLinux 9 / Rocky Linux 9 / RHEL 9 and Ubuntu LTS (22.04 / 24.04) with Nginx, PHP-FPM, MariaDB, Composer, SELinux, SSL/TLS, and automated backups.
+
+---
+
+## Asset ID Standard
 
 `NSG-{BRANCH_CODE}-{CATEGORY_CODE}{SEQUENCE}`
 
 Examples:
-- `NSG-DHK-100001` — Dhaka laptop
-- `NSG-DHK-200001` — Dhaka monitor
-- `NSG-NYC-100001` — New York laptop
-- `NSG-MNL-300001` — Manila headphone
 
-Defaults implemented from the proposed design:
-- Separate sequence per branch and category.
-- Branch-level location codes.
-- Fixed centrally managed category codes (editable by Super Admin; do not reuse/change codes after use).
-- Sequence starts at 00001 within each branch/category.
-- Asset ID is immutable after creation and remains unchanged after transfer.
-- Retired/deleted assets never release their identifier.
-- Database transaction + row locking protects concurrent ID generation.
+- `NSG-DHK-100001` — Dhaka Laptop
+- `NSG-DHK-300001` — Dhaka Monitor
+- `NSG-NYC-100001` — New York Laptop
+- `NSG-MNL-100001` — Manila Laptop
 
-The human-readable Asset ID is separate from the internal numeric database primary key.
+Core tagging rules:
 
-## Requirements
+- Separate 5-digit zero-padded sequence (`00001`–`99999`) maintained atomically per branch and category in `asset_counters`.
+- Branch-level location codes (`DHK`, `NYC`, `MNL`, etc.) and centrally managed numeric category codes (`0–9`).
+- Permanent Asset IDs are immutable after creation and remain unchanged across inter-branch transfers or decommissioning.
+- Row-level pessimistic locking (`SELECT ... FOR UPDATE`) inside database transactions prevents duplicate sequence tags under concurrent requests.
+- Optional **Previous Asset Tag** (`previous_asset_tag`) preserves legacy spreadsheet or prior tracking identifiers alongside the permanent NSG tag.
 
-- PHP 8.1+ (8.2+ recommended)
-- MySQL 8.0+ / MariaDB 10.6+
-- Apache with `mod_rewrite` (optional; direct PHP routes work)
-- PHP extensions: PDO MySQL, mbstring, fileinfo, gd (QR PNG), openssl
-- Composer
+---
 
-## Install (XAMPP / Apache)
+## System Requirements
 
-1. Copy this folder into `htdocs/nsg_asset_management`.
-2. Create a MySQL database named `nsg_asset_management`.
-3. Copy `.env.example` to `.env` and set database credentials and `APP_URL`.
-4. In this folder run:
+- **PHP:** 8.1+ (8.2 or 8.3 recommended)
+- **Database:** MySQL 8.0+ or MariaDB 10.6+
+- **Web Server:** Nginx + PHP-FPM (production) or Apache with `mod_rewrite` (XAMPP/local)
+- **Required PHP Extensions:** `pdo_mysql`, `mbstring`, `xml`, `gd`, `zip`, `intl`, `bcmath`, `curl`, `fileinfo`, `openssl`
+- **Composer Packages (`composer.json`):**
+  - `vlucas/phpdotenv` (`^5.6`)
+  - `endroid/qr-code` (`^5.0`)
+  - `dompdf/dompdf` (`^3.0`)
+  - `phpoffice/phpspreadsheet` (`^5.11`)
+  - `phpmailer/phpmailer` (`^7.2`)
+
+---
+
+## Quick Start Installation (XAMPP / Local Apache)
+
+1. Place the project directory inside your web root (e.g., `C:\xampp\htdocs\nsg_asset`).
+2. Create a MySQL database named `nsg_asset_management` (`utf8mb4_unicode_ci`).
+3. Copy `.env.example` to `.env` and configure your database credentials and `APP_URL`:
    ```bash
-   composer install
+   cp .env.example .env
    ```
-5. Import `database/schema.sql` using phpMyAdmin or:
+4. Install Composer dependencies and build the optimized PSR-4 autoloader:
    ```bash
-   mysql -u root -p nsg_asset_management < database/schema.sql
+   composer install --optimize-autoloader
    ```
-6. Create the first administrator:
+5. Import `database/schema.sql` (and ensure `previous_asset_tag` and `allocation_forms` tables are present—see `DEPLOYMENT_GUIDE.md` Section 4.3).
+6. Seed initial roles, branches, categories, demo inventory, and the default Super Admin account (`admin@noorstaffing.com` / `admin123`):
    ```bash
-   php scripts/create_admin.php admin@example.com "Change This Password" "System Administrator"
+   php scripts/seed_demo_data.php
    ```
-7. Ensure `storage/` and `storage/uploads/` are writable by Apache.
-8. Open `http://localhost/nsg_asset_management/public/`.
+   _(Optional)_ To wipe sample inventory and start with a clean slate while keeping your user accounts, roles, and system settings intact:
+   ```bash
+   php scripts/clear_db_except_users.php
+   ```
+7. Ensure `public/uploads/`, `storage/uploads/`, and `storage/logs/` are writable by the web server.
+8. Open `http://localhost/nsg_asset/public/` and change the default Super Admin password immediately.
 
-If you use a virtual host, point the document root to the `public/` directory. This is strongly recommended for production.
+> For production Linux deployments (Nginx + PHP-FPM + MariaDB + HTTPS), point the web server document root strictly to `public/` and follow **[DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)**.
 
-## Included features
+---
 
-- Authentication, password hashing, session protection, role checks
-- Dashboard metrics
-- Branches, departments, employees, categories
-- Asset create/list/view/update, category-specific specifications as JSON
-- Atomic category/branch sequence allocation
-- Assignment, return, transfer history
-- QR label generation (PNG) and printable label sheet
-- Inventory sessions and per-asset verification
-- Maintenance records
-- Vendors and purchase details
-- Warranty tracking
-- Reports with filters and CSV export
-- PDF reports and PDF labels (Dompdf)
-- Audit trail
-- Settings and user/role management foundation
-- CSRF protection, PDO prepared statements, output escaping, upload validation
+## Key Features
 
-## Routes
+- **Role-Based Access Control & Security:** `Super Admin` and `IT Administrator` roles, BCRYPT password hashing, CSRF token verification, PDO prepared statements, output escaping, and strict upload validation.
+- **Executive Dashboard & Alerts:** Real-time fleet status cards, warranty expiration warnings (30-day window), overdue 90-day physical audit alerts, and offboarded staff custody checks.
+- **Asset Lifecycle & Custom Specifications:** Full create/view/edit/dispose workflows, dynamic per-category specification schemas (`RAM`, `Storage`, `Processor`, `OS`, `Display`, `MAC Address`, etc.), legacy `Previous Asset Tag` support, and straight-line depreciation valuation.
+- **Multi-Currency Base Anchor & Live Conversion:** Configurable system **Base Currency** and dynamic exchange rates in **Settings**, with real-time conversion previews and optional automatic base-currency conversion during asset registration.
+- **IT Equipment Allocation Forms & E-Signature Portal:** Dedicated handover form generator (`/?page=allocation-forms`) that automatically selects Single-Item or Multi-Item PDF layouts, pre-fills employee and hardware specs, downloads single-page A4 PDFs, and emails tokenized 1-click electronic signature links via PHPMailer with SHA-256 verification proofs.
+- **Bulk Excel & CSV Migration:** 12-column `.xlsx`/`.xls`/`.csv` bulk importer with downloadable CSV template, duplicate serial detection, auto-assignment by employee code, and legacy tag import.
+- **Custody, Transfers & Offboarding Clearance:** Atomic check-out/check-in, inter-branch relocation history, batch offboarding asset return, and printable IT Clearance Certificates.
+- **Labels, Barcode/QR Scanning & Physical Audits:** Printable Code 128 / QR asset labels, batch label sheets, live mobile camera barcode scanner (`/?page=scanner`), and floor inventory audit sessions.
+- **Procurement, Warranties & Maintenance:** Vendor directory, Purchase Order tracking, warranty policy alerts, and repair ticket workflows.
+- **White-Label System Settings & Audit Trail:** Customizable application title, logo, sidebar color palette, login screen copy, allocation PDF colors/logo dimensions/templates, SMTP settings with live test dispatch, and an immutable forensic audit log.
 
-- `/?page=dashboard`
-- `/?page=assets`
-- `/?page=asset-create`
-- `/?page=asset&id=1`
-- `/?page=employees`
-- `/?page=branches`
-- `/?page=categories`
-- `/?page=assignments`
-- `/?page=inventory`
-- `/?page=maintenance`
-- `/?page=reports`
-- `/?page=users`
-- `/?page=login`
+---
 
-## Important deployment guidance
+## Application Routes
 
-This is a functional baseline intended to be configured and tested in your environment before production rollout. Before importing a real inventory:
-- Change the default app secret in `.env`.
-- Use HTTPS.
-- Create individual accounts; do not share admin credentials.
-- Configure automated encrypted off-site database backups.
-- Restrict database and storage permissions.
-- Test restore procedures.
-- Review local privacy, retention, and employee monitoring requirements for every country where NSG operates.
-- Do not expose `storage/`, `.env`, `vendor/`, `database/`, or `scripts/` publicly. The included `.htaccess` denies access to sensitive paths when Apache honors it.
-- Configure a production mail transport if email alerts are enabled.
-- Have a qualified administrator perform a security review before production use.
+### Core Application Routes (Authenticated)
 
-## Notes
+- `/?page=dashboard` — Executive metrics & system alerts
+- `/?page=assets` — Asset register with search (Tag, Legacy Tag, Serial, Name, Employee)
+- `/?page=asset-create` — Register new asset with live currency conversion & dynamic specs
+- `/?page=asset&id=1` — Asset profile, depreciation, specs, warranties, transfers, attachments & audit log
+- `/?page=assignments` — Device check-out, returns & handover form shortcuts
+- `/?page=allocation-forms` — Single & Multi-Item IT Equipment Allocation Form generator & email dispatch
+- `/?page=scanner` — Camera & USB/Bluetooth barcode lookup scanner
+- `/?page=purchases` — Procurement & Purchase Orders
+- `/?page=warranties` — Warranty coverage & expiration tracking
+- `/?page=maintenance` — Repair tickets & vendor service tracking
+- `/?page=inventory` — Physical floor audit sessions
+- `/?page=employees` — Employee directory & offboarding clearance
+- `/?page=clearance&id=1` — Employee IT offboarding & printable clearance certificate
+- `/?page=branches` — Branch offices & location codes
+- `/?page=departments` — Organizational departments
+- `/?page=categories` — Asset categories & custom specification schemas
+- `/?page=vendors` — Hardware & service vendor directory
+- `/?page=reports` — Filtered inventory reports, CSV/PDF exports & batch label sheets
+- `/?page=import` — Bulk Excel & CSV asset importer
+- `/?page=audit-logs` — System-wide forensic audit trail
+- `/?page=users` — User & role administration _(Super Admin)_
+- `/?page=settings` — Branding, base currency, exchange rates, allocation templates & SMTP _(Super Admin)_
 
-- QR codes use `endroid/qr-code`; the QR payload is an application URL with the asset's opaque numeric ID. Asset details still require login.
-- PDF generation uses Dompdf. CSV export is UTF-8 with BOM for spreadsheet compatibility.
-- Barcode field/label layout is included as a barcode-ready label; QR is implemented. Add a barcode library if you want generated Code 128 graphics.
-- The UI is responsive Bootstrap 5.
+### Public / Guest Routes
+
+- `/?page=login` — Staff authentication portal
+- `/?page=sign-allocation&token=...` — Tokenized employee electronic signature portal for IT Equipment Allocation Forms
+
+---
+
+## Security & Production Guidance
+
+- Point your web server document root exclusively to `public/` so `.env`, `app/`, `database/`, `scripts/`, `storage/`, and `vendor/` are never web-accessible.
+- Set `APP_ENV=production` and `APP_DEBUG=false` in `.env`, and serve all traffic over HTTPS.
+- Replace all default seeded passwords immediately upon deployment and enforce individual operator accounts.
+- Configure automated daily compressed `mysqldump` backups and periodically test restoration procedures.
