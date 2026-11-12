@@ -11,7 +11,7 @@ use Throwable;
 
 /**
  * ImportController
- * 
+ *
  * Manages bulk Excel & CSV inventory ingestion (`index`, `process`).
  */
 final class ImportController extends BaseController
@@ -23,10 +23,11 @@ final class ImportController extends BaseController
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $result = $_SESSION['_import_result'] ?? null;
+        $result       = $_SESSION['_import_result'] ?? null;
+        $baseCurrency = SettingsController::getBaseCurrency();
         unset($_SESSION['_import_result']);
 
-        Router::layout('Bulk Excel & CSV Import', function () use ($result) { ?>
+        Router::layout('Bulk Excel & CSV Import', function () use ($result, $baseCurrency) { ?>
             <div class="row g-4">
                 <div class="col-lg-5">
                     <div class="card shadow-sm mb-4">
@@ -77,7 +78,7 @@ final class ImportController extends BaseController
                                     <strong>Column 7: Unit Cost</strong> <span class="text-secondary">e.g. 1200.00</span>
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 8: Currency</strong> <span class="text-secondary">Defaults to USD</span>
+                                    <strong>Column 8: Currency</strong> <span class="text-secondary">Defaults to <?= e($baseCurrency) ?></span>
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between">
                                     <strong>Column 9: Condition</strong> <span class="text-secondary">new, good, fair, damaged</span>
@@ -87,6 +88,9 @@ final class ImportController extends BaseController
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between">
                                     <strong>Column 11: Notes</strong> <span class="text-secondary">Optional</span>
+                                </li>
+                                <li class="list-group-item d-flex justify-content-between">
+                                    <strong>Column 12: Previous Asset Tag</strong> <span class="text-secondary">Optional (Legacy Sheet ID)</span>
                                 </li>
                             </ul>
                         </div>

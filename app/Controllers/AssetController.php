@@ -176,7 +176,7 @@ final class AssetController extends BaseController
 
     /**
      * Format an asset's unit cost along with automatic approximate conversions
-     * using the dynamic exchange rate table configured in System Settings.
+     * using the configured Base Currency and exchange rate table in System Settings.
      */
     public static function formatCurrencyDisplay(?float $amount, string $currency): string
     {
@@ -184,15 +184,16 @@ final class AssetController extends BaseController
             return '—';
         }
 
-        $currency = strtoupper(trim($currency ?: 'USD'));
+        $base     = SettingsController::getBaseCurrency();
+        $currency = strtoupper(trim($currency ?: $base));
         $rates    = SettingsController::getCurrencyRates();
         $primary  = e($currency . ' ' . number_format($amount, 2));
 
-        // Case 1: Stored in USD -> show conversion into all configured foreign currencies
-        if ($currency === 'USD') {
+        // Case 1: Stored in Base Currency -> show conversion into all configured secondary currencies
+        if ($currency === $base) {
             $conversions = [];
             foreach ($rates as $code => $rate) {
-                if ($code !== 'USD' && $rate > 0) {
+                if ($code !== $base && $rate > 0) {
                     $conversions[] = number_format($amount * $rate, 2) . ' ' . e($code);
                 }
             }
@@ -202,10 +203,10 @@ final class AssetController extends BaseController
             return $primary;
         }
 
-        // Case 2: Stored in a configured non-USD currency -> show USD base equivalent
+        // Case 2: Stored in a configured foreign currency -> show Base Currency equivalent
         if (isset($rates[$currency]) && $rates[$currency] > 0) {
-            $usdEquivalent = number_format($amount / $rates[$currency], 2);
-            return $primary . ' <span class="text-secondary small">(≈ $' . $usdEquivalent . ' USD)</span>';
+            $baseEquivalent = number_format($amount / $rates[$currency], 2);
+            return $primary . ' <span class="text-secondary small">(≈ ' . $baseEquivalent . ' ' . e($base) . ')</span>';
         }
 
         return $primary;
@@ -224,8 +225,8 @@ final class AssetController extends BaseController
         $search = trim((string)($_GET['q'] ?? ''));
 
         if ($search !== '') {
-            $where = '(a.asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR e.name LIKE ?)';
-            $args  = ["%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%"];
+            $where = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR e.name LIKE ?)';
+            $args  = ["%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%"];
         }
 
         $s = $pdo->prepare("
@@ -245,7 +246,7 @@ final class AssetController extends BaseController
             <div class="d-flex justify-content-between mb-3">
                 <form class="d-flex gap-2">
                     <input type="hidden" name="page" value="assets">
-                    <input class="form-control" name="q" value="<?= e($search) ?>" placeholder="Search asset ID, serial, employee...">
+                    <input class="form-control" name="q" value="<?= e($search) ?>" placeholder="Search asset ID, legacy tag, serial, employee...">
                     <button class="btn btn-outline-secondary">Search</button>
                 </form>
                 <div class="d-flex gap-2">
@@ -255,7 +256,7 @@ final class AssetController extends BaseController
             </div>
             <div class="card shadow-sm">
                 <div class="table-responsive">
-                    <table class="table table-hover mb-0">
+                    <table class="table table-hover align-middle mb-0">
                         <thead>
                             <tr>
                                 <th>Asset ID</th>
@@ -269,7 +270,12 @@ final class AssetController extends BaseController
                         <tbody>
                             <?php foreach ($rows as $r): ?>
                                 <tr>
-                                    <td><a href="<?= url('asset', ['id' => $r['id']]) ?>" class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></a></td>
+                                    <td>
+                                        <a href="<?= url('asset', ['id' => $r['id']]) ?>" class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></a>
+                                        <?php if (!empty($r['previous_asset_tag'])): ?>
+                                            <div class="small text-secondary font-monospace">Prev: <?= e($r['previous_asset_tag']) ?></div>
+                                        <?php endif; ?>
+                                    </td>
                                     <td><?= e($r['name']) ?></td>
                                     <td><?= e($r['category']) ?></td>
                                     <td><?= e($r['branch_code']) ?></td>
@@ -281,7 +287,7 @@ final class AssetController extends BaseController
                     </table>
                 </div>
             </div>
-        <?php });
+<?php });
     }
 
     /**
@@ -302,138 +308,8 @@ final class AssetController extends BaseController
             LIMIT 50
         ')->fetchAll();
 
-        Router::layout('Register Asset', function () use ($branches, $cats, $purchases) { ?>
-            <div class="card shadow-sm">
-                <div class="card-body">
-                    <form method="post" action="<?= url('asset-create') ?>">
-                        <?= csrf_field() ?>
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label class="form-label">Asset Name</label>
-                                <input class="form-control" name="name" placeholder="e.g. Dell Latitude 5450" required>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label">Office / Branch</label>
-                                <select class="form-select" name="branch_id" required>
-                                    <option value="">Select Branch...</option>
-                                    <?php foreach ($branches as $b): ?>
-                                        <option value="<?= $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label">Category</label>
-                                <select class="form-select" name="category_id" id="assetCategorySelector" onchange="fetchCategorySpecs(this.value)" required>
-                                    <option value="">Select Category...</option>
-                                    <?php foreach ($cats as $c): ?>
-                                        <option value="<?= $c['id'] ?>"><?= e($c['name']) ?> (Code: <?= $c['code'] ?>)</option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Manufacturer</label>
-                                <input class="form-control" name="manufacturer" placeholder="e.g. Dell, HP, Apple">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Model</label>
-                                <input class="form-control" name="model" placeholder="e.g. Latitude 5450">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Serial Number</label>
-                                <input class="form-control font-monospace" name="serial_number" placeholder="e.g. 5CD2345XYZ">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Unit Cost</label>
-                                <input class="form-control" type="number" step="0.01" name="unit_cost" placeholder="0.00">
-                            </div>
-                            <div class="col-md-2">
-                                <label class="form-label">Currency</label>
-                                <input class="form-control text-uppercase" name="currency" value="USD" maxlength="3">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Initial Condition</label>
-                                <select class="form-select" name="condition_status">
-                                    <option value="new">New</option>
-                                    <option value="good" selected>Good</option>
-                                    <option value="fair">Fair</option>
-                                    <option value="damaged">Damaged</option>
-                                </select>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Linked Purchase Order (Optional)</label>
-                                <select class="form-select" name="purchase_id">
-                                    <option value="">None / Standalone Procurement</option>
-                                    <?php foreach ($purchases as $p): ?>
-                                        <option value="<?= $p['id'] ?>">
-                                            <?= e($p['po_number'] ?? 'PO #' . $p['id']) ?> (<?= e($p['vendor_name'] ?? 'Vendor') ?> - <?= e($p['purchase_date']) ?>)
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-
-                            <div class="col-12 d-none" id="dynamicSpecsContainer">
-                                <div class="card bg-light border-secondary-subtle">
-                                    <div class="card-header bg-white fw-bold">Category-Specific Specifications</div>
-                                    <div class="card-body">
-                                        <div class="row g-3" id="dynamicSpecsFields"></div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="col-12">
-                                <label class="form-label">Notes</label>
-                                <textarea class="form-control" name="notes" rows="2"></textarea>
-                            </div>
-                            <div class="col-12">
-                                <button class="btn btn-primary">Register Asset & Generate Unique Tag</button>
-                            </div>
-                        </div>
-                    </form>
-                </div>
-            </div>
-
-            <script>
-                function fetchCategorySpecs(categoryId) {
-                    const container = document.getElementById('dynamicSpecsContainer');
-                    const fields = document.getElementById('dynamicSpecsFields');
-                    fields.innerHTML = '';
-
-                    if (!categoryId) {
-                        container.classList.add('d-none');
-                        return;
-                    }
-
-                    fetch('?page=api-category-specs&category_id=' + categoryId)
-                        .then(res => res.json())
-                        .then(data => {
-                            if (!data.specs || data.specs.length === 0) {
-                                container.classList.add('d-none');
-                                return;
-                            }
-                            container.classList.remove('d-none');
-                            data.specs.forEach(s => {
-                                const col = document.createElement('div');
-                                col.className = 'col-md-4';
-
-                                let inputHtml = '';
-                                if (s.field_type === 'select' && s.options && s.options.length > 0) {
-                                    inputHtml = `<select class="form-select" name="specs[${s.id}]">
-                                        <option value="">Select ${s.field_label}...</option>
-                                        ${s.options.map(opt => `<option value="${opt}">${opt}</option>`).join('')}
-                                    </select>`;
-                                } else if (s.field_type === 'number') {
-                                    inputHtml = `<input type="number" step="any" class="form-control" name="specs[${s.id}]" placeholder="${s.field_label}">`;
-                                } else {
-                                    inputHtml = `<input type="text" class="form-control" name="specs[${s.id}]" placeholder="${s.field_label}">`;
-                                }
-
-                                col.innerHTML = `<label class="form-label small fw-semibold">${s.field_label}</label>${inputHtml}`;
-                                fields.appendChild(col);
-                            });
-                        })
-                        .catch(() => container.classList.add('d-none'));
-                }
-            </script>
-<?php });
+        Router::layout('Register Asset', function () use ($branches, $cats, $purchases) {
+            require ROOT_PATH . '/app/Views/assets/create.php';
+        });
     }
 }

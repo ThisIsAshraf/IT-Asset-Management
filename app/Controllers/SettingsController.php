@@ -10,15 +10,14 @@ use Throwable;
 
 /**
  * SettingsController
- * 
+ *
  * Manages global system configuration, white-label branding, login screen customization,
- * dynamic multi-currency exchange rates (Base: USD), and outgoing SMTP mail dispatch.
+ * selectable base currency & dynamic exchange rates, and outgoing SMTP mail dispatch.
  */
 final class SettingsController extends BaseController
 {
     /**
-     * Default exchange rates relative to 1 USD.
-     * Used to seed the database on first run and as a fallback if JSON is malformed.
+     * Default exchange rates relative to 1 unit of Base Currency.
      */
     private const DEFAULT_RATES = [
         'USD' => 1.00,
@@ -27,24 +26,36 @@ final class SettingsController extends BaseController
     ];
 
     /**
-     * Helper: Retrieve the configured currency exchange rate map from `system_settings`.
-     * 
+     * Retrieve the configured System Base Currency ISO code (defaults to USD).
+     */
+    public static function getBaseCurrency(): string
+    {
+        $base = strtoupper(trim((string)setting('base_currency', 'USD')));
+        return $base !== '' ? $base : 'USD';
+    }
+
+    /**
+     * Retrieve the configured currency exchange rate map relative to 1 unit of Base Currency.
+     *
      * @return array<string, float> Associative array e.g. ['USD' => 1.0, 'BDT' => 120.0, 'INR' => 86.5]
      */
     public static function getCurrencyRates(): array
     {
-        $raw = setting('currency_rates', '');
+        $base    = self::getBaseCurrency();
+        $raw     = setting('currency_rates', '');
         $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
 
         if (!is_array($decoded) || empty($decoded)) {
-            return self::DEFAULT_RATES;
+            $fallback        = self::DEFAULT_RATES;
+            $fallback[$base] = 1.00;
+            return $fallback;
         }
 
-        // Ensure USD always exists as the 1.00 anchor base currency
-        $rates = ['USD' => 1.00];
+        // Ensure Base Currency is always first and anchored at 1.00
+        $rates = [$base => 1.00];
         foreach ($decoded as $code => $rate) {
             $iso = strtoupper(trim((string)$code));
-            if ($iso !== '' && $iso !== 'USD' && is_numeric($rate) && (float)$rate > 0) {
+            if ($iso !== '' && $iso !== $base && is_numeric($rate) && (float)$rate > 0) {
                 $rates[$iso] = (float)$rate;
             }
         }
@@ -60,7 +71,6 @@ final class SettingsController extends BaseController
         self::requireRoles(['Super Admin']);
         $pdo = self::db();
 
-        // Self-provision system_settings table if needed
         $pdo->exec("
             CREATE TABLE IF NOT EXISTS system_settings (
                 `key` VARCHAR(100) PRIMARY KEY,
@@ -85,6 +95,7 @@ final class SettingsController extends BaseController
             'login_headline'  => 'Enterprise Asset Intelligence',
             'login_subtitle'  => 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.',
             'login_footer'    => 'Authorized Personnel Only. All activities are monitored and audited.',
+            'base_currency'   => 'USD',
             'currency_rates'  => json_encode(self::DEFAULT_RATES),
         ];
 
@@ -93,10 +104,11 @@ final class SettingsController extends BaseController
             $ins->execute([$k, $v]);
         }
 
-        $settings = $pdo->query("SELECT `key`, `value` FROM system_settings")->fetchAll(PDO::FETCH_KEY_PAIR);
+        $settings      = $pdo->query("SELECT `key`, `value` FROM system_settings")->fetchAll(PDO::FETCH_KEY_PAIR);
+        $baseCurrency  = self::getBaseCurrency();
         $currencyRates = self::getCurrencyRates();
 
-        \App\Router::layout('System & Appearance Settings', function () use ($settings, $currencyRates) { ?>
+        \App\Router::layout('System & Appearance Settings', function () use ($settings, $baseCurrency, $currencyRates) { ?>
             <div class="row g-4">
                 <div class="col-lg-7">
                     <form method="post" action="<?= url('settings-save') ?>" enctype="multipart/form-data">
@@ -132,7 +144,7 @@ final class SettingsController extends BaseController
                                     <label class="form-label fw-semibold">Current Logo</label>
                                     <div class="d-flex align-items-center gap-3">
                                         <?php
-                                        $logoVal = $settings['app_logo'] ?? '';
+                                        $logoVal      = $settings['app_logo'] ?? '';
                                         $logoDiskPath = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($logoVal, '/\\');
                                         if (!empty($logoVal) && file_exists($logoDiskPath)):
                                         ?>
@@ -180,16 +192,24 @@ final class SettingsController extends BaseController
                             </div>
                         </div>
 
-                        <!-- 2. Dynamic Multi-Currency & Conversion Rate Manager -->
+                        <!-- 2. Base Currency & Multi-Currency Conversion Rate Manager -->
                         <div class="card shadow-sm mb-4">
-                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                                 <div>
-                                    <h6 class="mb-0 fw-bold">Multi-Currency & USD Conversion Rates</h6>
-                                    <small class="text-secondary">Manage supported currencies and define their conversion rate relative to <strong>1 USD</strong>.</small>
+                                    <h6 class="mb-0 fw-bold">Base Currency & Exchange Rates</h6>
+                                    <small class="text-secondary">Select your primary accounting Base Currency and define rates relative to <strong>1 <span class="base-curr-label"><?= e($baseCurrency) ?></span></strong>.</small>
                                 </div>
-                                <button type="button" class="btn btn-sm btn-outline-primary" onclick="addCurrencyRow()">
-                                    <i class="bi bi-plus-lg me-1"></i> Add Currency
-                                </button>
+                                <div class="d-flex align-items-center gap-2">
+                                    <label class="small fw-semibold text-nowrap mb-0" for="baseCurrencySelect">Base Currency:</label>
+                                    <select class="form-select form-select-sm font-monospace fw-bold" name="base_currency" id="baseCurrencySelect" onchange="handleBaseCurrencyChange(this.value)" style="width: 100px;">
+                                        <?php foreach (array_keys($currencyRates) as $iso): ?>
+                                            <option value="<?= e($iso) ?>" <?= $iso === $baseCurrency ? 'selected' : '' ?>><?= e($iso) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" onclick="addCurrencyRow()">
+                                        <i class="bi bi-plus-lg me-1"></i> Add Currency
+                                    </button>
+                                </div>
                             </div>
                             <div class="card-body p-0">
                                 <div class="table-responsive">
@@ -197,39 +217,44 @@ final class SettingsController extends BaseController
                                         <thead class="table-light">
                                             <tr>
                                                 <th style="width: 35%;">Currency Code (ISO)</th>
-                                                <th style="width: 50%;">Exchange Rate (1 USD = ?)</th>
+                                                <th style="width: 50%;">Exchange Rate (1 <span class="base-curr-label"><?= e($baseCurrency) ?></span> = ?)</th>
                                                 <th style="width: 15%;" class="text-end">Action</th>
                                             </tr>
                                         </thead>
                                         <tbody id="currencyTableBody">
                                             <?php foreach ($currencyRates as $isoCode => $rateVal): ?>
-                                                <tr>
+                                                <?php $isBase = ($isoCode === $baseCurrency); ?>
+                                                <tr data-iso="<?= e($isoCode) ?>">
                                                     <td>
-                                                        <?php if ($isoCode === 'USD'): ?>
-                                                            <input type="text" class="form-control form-control-sm font-monospace fw-bold bg-light" name="currency_codes[]" value="USD" readonly>
-                                                        <?php else: ?>
-                                                            <input type="text" class="form-control form-control-sm font-monospace text-uppercase" name="currency_codes[]" value="<?= e($isoCode) ?>" maxlength="5" placeholder="e.g. BDT" required>
-                                                        <?php endif; ?>
+                                                        <input type="text"
+                                                            class="form-control form-control-sm font-monospace text-uppercase currency-code-input <?= $isBase ? 'fw-bold bg-light' : '' ?>"
+                                                            name="currency_codes[]"
+                                                            value="<?= e($isoCode) ?>"
+                                                            maxlength="5"
+                                                            placeholder="e.g. BDT"
+                                                            oninput="syncBaseCurrencyOptions()"
+                                                            <?= $isBase ? 'readonly' : 'required' ?>>
                                                     </td>
                                                     <td>
-                                                        <?php if ($isoCode === 'USD'): ?>
-                                                            <div class="input-group input-group-sm">
-                                                                <span class="input-group-text">1 USD =</span>
-                                                                <input type="number" step="0.0001" class="form-control bg-light" name="currency_rates[]" value="1.00" readonly>
-                                                                <span class="input-group-text">Base</span>
-                                                            </div>
-                                                        <?php else: ?>
-                                                            <div class="input-group input-group-sm">
-                                                                <span class="input-group-text">1 USD =</span>
-                                                                <input type="number" step="0.0001" min="0.0001" class="form-control" name="currency_rates[]" value="<?= e((string)$rateVal) ?>" required>
-                                                            </div>
-                                                        <?php endif; ?>
+                                                        <div class="input-group input-group-sm">
+                                                            <span class="input-group-text">1 <span class="base-curr-label mx-1"><?= e($baseCurrency) ?></span> =</span>
+                                                            <input type="number"
+                                                                step="0.0001"
+                                                                min="0.0001"
+                                                                class="form-control currency-rate-input <?= $isBase ? 'bg-light' : '' ?>"
+                                                                name="currency_rates[]"
+                                                                value="<?= $isBase ? '1.00' : e((string)$rateVal) ?>"
+                                                                <?= $isBase ? 'readonly' : 'required' ?>>
+                                                            <?php if ($isBase): ?>
+                                                                <span class="input-group-text base-tag">Base</span>
+                                                            <?php endif; ?>
+                                                        </div>
                                                     </td>
-                                                    <td class="text-end">
-                                                        <?php if ($isoCode === 'USD'): ?>
-                                                            <span class="badge text-bg-secondary">Default</span>
+                                                    <td class="text-end action-cell">
+                                                        <?php if ($isBase): ?>
+                                                            <span class="badge text-bg-primary">Base Currency</span>
                                                         <?php else: ?>
-                                                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()" title="Remove Currency">
+                                                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeCurrencyRow(this)" title="Remove Currency">
                                                                 <i class="bi bi-trash"></i>
                                                             </button>
                                                         <?php endif; ?>
@@ -320,32 +345,100 @@ final class SettingsController extends BaseController
 
             <script>
                 function addCurrencyRow() {
+                    const base = document.getElementById('baseCurrencySelect').value || 'USD';
                     const tbody = document.getElementById('currencyTableBody');
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
                         <td>
-                            <input type="text" class="form-control form-control-sm font-monospace text-uppercase" name="currency_codes[]" maxlength="5" placeholder="e.g. EUR, AED" required>
+                            <input type="text" class="form-control form-control-sm font-monospace text-uppercase currency-code-input" name="currency_codes[]" maxlength="5" placeholder="e.g. EUR, AED" oninput="syncBaseCurrencyOptions()" required>
                         </td>
                         <td>
                             <div class="input-group input-group-sm">
-                                <span class="input-group-text">1 USD =</span>
-                                <input type="number" step="0.0001" min="0.0001" class="form-control" name="currency_rates[]" placeholder="0.00" required>
+                                <span class="input-group-text">1 <span class="base-curr-label mx-1">${base}</span> =</span>
+                                <input type="number" step="0.0001" min="0.0001" class="form-control currency-rate-input" name="currency_rates[]" placeholder="0.00" required>
                             </div>
                         </td>
-                        <td class="text-end">
-                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()" title="Remove Currency">
+                        <td class="text-end action-cell">
+                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeCurrencyRow(this)" title="Remove Currency">
                                 <i class="bi bi-trash"></i>
                             </button>
                         </td>
                     `;
                     tbody.appendChild(tr);
                 }
+
+                function removeCurrencyRow(btn) {
+                    btn.closest('tr').remove();
+                    syncBaseCurrencyOptions();
+                }
+
+                function syncBaseCurrencyOptions() {
+                    const select = document.getElementById('baseCurrencySelect');
+                    const currentBase = select.value;
+                    const codes = [];
+
+                    document.querySelectorAll('.currency-code-input').forEach(inp => {
+                        const val = inp.value.trim().toUpperCase().replace(/[^A-Z]/g, '');
+                        if (val && !codes.includes(val)) {
+                            codes.push(val);
+                        }
+                    });
+
+                    select.innerHTML = '';
+                    codes.forEach(code => {
+                        const opt = document.createElement('option');
+                        opt.value = code;
+                        opt.textContent = code;
+                        if (code === currentBase) opt.selected = true;
+                        select.appendChild(opt);
+                    });
+                }
+
+                function handleBaseCurrencyChange(newBase) {
+                    document.querySelectorAll('.base-curr-label').forEach(el => {
+                        el.textContent = newBase;
+                    });
+
+                    document.querySelectorAll('#currencyTableBody tr').forEach(tr => {
+                        const codeInput = tr.querySelector('.currency-code-input');
+                        const rateInput = tr.querySelector('.currency-rate-input');
+                        const actionCell = tr.querySelector('.action-cell');
+                        const existingTag = tr.querySelector('.base-tag');
+                        const code = codeInput.value.trim().toUpperCase();
+
+                        if (code === newBase) {
+                            codeInput.readOnly = true;
+                            codeInput.classList.add('fw-bold', 'bg-light');
+                            rateInput.value = '1.00';
+                            rateInput.readOnly = true;
+                            rateInput.classList.add('bg-light');
+                            if (!existingTag) {
+                                const span = document.createElement('span');
+                                span.className = 'input-group-text base-tag';
+                                span.textContent = 'Base';
+                                rateInput.parentElement.appendChild(span);
+                            }
+                            actionCell.innerHTML = '<span class="badge text-bg-primary">Base Currency</span>';
+                        } else {
+                            codeInput.readOnly = false;
+                            codeInput.classList.remove('fw-bold', 'bg-light');
+                            rateInput.readOnly = false;
+                            rateInput.classList.remove('bg-light');
+                            if (existingTag) existingTag.remove();
+                            actionCell.innerHTML = `
+                                <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeCurrencyRow(this)" title="Remove Currency">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            `;
+                        }
+                    });
+                }
             </script>
 <?php });
     }
 
     /**
-     * Save all system settings, dynamic currency exchange rates, and logo uploads (?page=settings-save).
+     * Save all system settings, base currency, dynamic exchange rates, and logo uploads (?page=settings-save).
      */
     public static function save(): void
     {
@@ -373,51 +466,52 @@ final class SettingsController extends BaseController
 
         foreach ($keys as $k) {
             $val = trim((string)($_POST[$k] ?? ''));
-
-            // Safeguard: Never overwrite an existing SMTP password with a blank input
             if ($k === 'smtp_password' && $val === '') {
                 continue;
             }
-
             $stmt->execute([$k, $val]);
         }
 
-        // Process Dynamic Currency & Conversion Rates table
-        $codes = $_POST['currency_codes'] ?? [];
-        $rates = $_POST['currency_rates'] ?? [];
-        $rateMap = ['USD' => 1.00];
+        // Process Base Currency & Dynamic Exchange Rates
+        $baseCurrency = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)($_POST['base_currency'] ?? 'USD'))));
+        if ($baseCurrency === '') {
+            $baseCurrency = 'USD';
+        }
+
+        $codes   = $_POST['currency_codes'] ?? [];
+        $rates   = $_POST['currency_rates'] ?? [];
+        $rateMap = [$baseCurrency => 1.00];
 
         if (is_array($codes) && is_array($rates)) {
             foreach ($codes as $idx => $rawCode) {
-                $iso = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)$rawCode)));
+                $iso     = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)$rawCode)));
                 $rateVal = isset($rates[$idx]) && is_numeric($rates[$idx]) ? (float)$rates[$idx] : 0.0;
 
-                if ($iso !== '' && $iso !== 'USD' && $rateVal > 0) {
+                if ($iso !== '' && $iso !== $baseCurrency && $rateVal > 0) {
                     $rateMap[$iso] = $rateVal;
                 }
             }
         }
+
+        $stmt->execute(['base_currency', $baseCurrency]);
         $stmt->execute(['currency_rates', json_encode($rateMap)]);
 
-        // Fetch current logo path to handle cleanup if replaced or deleted
+        // Logo upload / removal handling
         $currLogoStmt = $pdo->prepare("SELECT `value` FROM system_settings WHERE `key` = 'app_logo' LIMIT 1");
         $currLogoStmt->execute();
         $existingLogo = (string)$currLogoStmt->fetchColumn();
 
         $hasUploadAttempt = isset($_FILES['app_logo']) && ($_FILES['app_logo']['error'] !== UPLOAD_ERR_NO_FILE);
-        $logoHandled = false;
+        $logoHandled      = false;
 
-        // Handle Logo Upload
         if ($hasUploadAttempt) {
             $file = $_FILES['app_logo'];
-
             if ($file['error'] === UPLOAD_ERR_OK) {
-                $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+                $ext         = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
                 $allowedExts = ['png', 'jpg', 'jpeg', 'svg', 'webp'];
 
                 if (in_array($ext, $allowedExts, true)) {
                     $uploadDir = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'uploads';
-
                     if (!is_dir($uploadDir)) {
                         mkdir($uploadDir, 0775, true);
                     }
@@ -450,7 +544,6 @@ final class SettingsController extends BaseController
             }
         }
 
-        // Handle Logo Removal
         if (!$logoHandled && !empty($_POST['remove_logo'])) {
             if (!empty($existingLogo)) {
                 $oldFile = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($existingLogo, '/\\');
@@ -464,12 +557,12 @@ final class SettingsController extends BaseController
         }
 
         if (!$logoHandled) {
-            flash('success', 'System settings and currency rates updated successfully.');
+            flash('success', "System settings updated (Base Currency: {$baseCurrency}).");
         }
 
         $uid = self::userId();
         if (function_exists('audit')) {
-            audit('update_settings', 'system', 1, ['updated_by' => $uid]);
+            audit('update_settings', 'system', 1, ['updated_by' => $uid, 'base_currency' => $baseCurrency]);
         }
 
         redirect(url('settings'));
@@ -490,12 +583,12 @@ final class SettingsController extends BaseController
             return;
         }
 
-        $host = trim((string)setting('smtp_host', 'smtp.gmail.com'));
-        $port = (int)setting('smtp_port', '587');
-        $enc  = strtolower(trim((string)setting('smtp_encryption', 'tls')));
-        $user = trim((string)setting('smtp_username', ''));
-        $pass = trim((string)setting('smtp_password', ''));
-        $from = trim((string)setting('smtp_from_email', ''));
+        $host     = trim((string)setting('smtp_host', 'smtp.gmail.com'));
+        $port     = (int)setting('smtp_port', '587');
+        $enc      = strtolower(trim((string)setting('smtp_encryption', 'tls')));
+        $user     = trim((string)setting('smtp_username', ''));
+        $pass     = trim((string)setting('smtp_password', ''));
+        $from     = trim((string)setting('smtp_from_email', ''));
         $fromName = trim((string)setting('smtp_from_name', 'NSG Asset Management'));
 
         if (empty($host) || empty($user) || empty($pass)) {
@@ -510,17 +603,14 @@ final class SettingsController extends BaseController
 
         try {
             $mail = new PHPMailer(true);
-
-            // Server settings
             $mail->isSMTP();
-            $mail->Host       = $host;
-            $mail->SMTPAuth   = true;
-            $mail->Username   = $user;
-            $mail->Password   = $pass;
-            $mail->Port       = $port;
-            $mail->Timeout    = 15;
+            $mail->Host     = $host;
+            $mail->SMTPAuth = true;
+            $mail->Username = $user;
+            $mail->Password = $pass;
+            $mail->Port     = $port;
+            $mail->Timeout  = 15;
 
-            // Encryption selection
             if ($enc === 'ssl' || $port === 465) {
                 $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
             } elseif ($enc === 'tls' || $port === 587) {
@@ -529,7 +619,6 @@ final class SettingsController extends BaseController
                 $mail->SMTPAutoTLS = false;
             }
 
-            // Localhost / XAMPP SSL certificate verification bypass
             $mail->SMTPOptions = [
                 'ssl' => [
                     'verify_peer'       => false,
@@ -538,11 +627,9 @@ final class SettingsController extends BaseController
                 ],
             ];
 
-            // Sender & Recipient
             $mail->setFrom($from, $fromName);
             $mail->addAddress($to);
 
-            // Email Body
             $mail->isHTML(false);
             $mail->Subject = 'Test Message — ' . setting('app_name', 'NSG IT Assets');
             $mail->Body    = "Hello,\r\n\r\n"

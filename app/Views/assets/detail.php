@@ -37,6 +37,11 @@
             <div class="col-md-4">
                 <div class="text-secondary small">Asset Tag (Permanent)</div>
                 <strong class="font-monospace fs-5"><?= e($a['asset_tag']) ?></strong>
+                <?php if (!empty($a['previous_asset_tag'])): ?>
+                    <div class="small text-secondary mt-1">
+                        Previous Tag: <span class="badge text-bg-light border font-monospace"><?= e($a['previous_asset_tag']) ?></span>
+                    </div>
+                <?php endif; ?>
             </div>
             <div class="col-md-4">
                 <div class="text-secondary small">Status</div>
@@ -517,8 +522,8 @@
 </div>
 <!-- Edit Asset Details Modal -->
 <?php
-$editCats       = \App\Database::pdo()->query('SELECT id, name, code FROM asset_categories WHERE is_active = 1 ORDER BY code ASC')->fetchAll();
-$currencyRates  = \App\Controllers\SettingsController::getCurrencyRates();
+$editCats      = \App\Database::pdo()->query('SELECT id, name, code FROM asset_categories WHERE is_active = 1 ORDER BY code ASC')->fetchAll();
+$currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
 ?>
 <div class="modal fade" id="editAssetModal" tabindex="-1">
     <div class="modal-dialog modal-lg">
@@ -531,6 +536,13 @@ $currencyRates  = \App\Controllers\SettingsController::getCurrencyRates();
                 <div class="modal-body">
                     <?= csrf_field() ?>
                     <input type="hidden" name="asset_id" value="<?= (int)$a['id'] ?>">
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-12">
+                            <label class="form-label fw-semibold">Previous / Legacy Asset Tag <span class="text-secondary fw-normal small">(Optional)</span></label>
+                            <input class="form-control font-monospace" name="previous_asset_tag" value="<?= e($a['previous_asset_tag'] ?? '') ?>" placeholder="e.g. OLD-IT-0421">
+                        </div>
+                    </div>
 
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">

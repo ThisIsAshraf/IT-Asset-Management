@@ -1,10 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App;
 
-use PDO;
+use App\Controllers\SettingsController;
 use PhpOffice\PhpSpreadsheet\IOFactory;
-use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use RuntimeException;
 use Throwable;
 
@@ -15,12 +16,14 @@ final class ImportService
      */
     public static function downloadTemplate(): never
     {
+        $baseCurrency = SettingsController::getBaseCurrency();
+
         header('Content-Type: text/csv; charset=utf-8');
         header('Content-Disposition: attachment; filename="nsg_asset_import_template.csv"');
         $out = fopen('php://output', 'w');
         fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM for Excel
 
-        // Headers
+        // Headers (12 Columns)
         fputcsv($out, [
             'Asset Name',
             'Branch Code',
@@ -32,7 +35,8 @@ final class ImportService
             'Currency',
             'Condition',
             'Employee Code',
-            'Notes'
+            'Notes',
+            'Previous Asset Tag',
         ]);
 
         // Sample rows
@@ -44,10 +48,11 @@ final class ImportService
             'Latitude 5450',
             '5CD98231AA',
             '1100.00',
-            'USD',
+            $baseCurrency,
             'good',
             'NSG-EMP-101',
-            'Standard issue engineering laptop'
+            'Standard issue engineering laptop',
+            'NSG-OLD-001',
         ]);
         fputcsv($out, [
             'Dell UltraSharp 27 Monitor',
@@ -57,10 +62,11 @@ final class ImportService
             'U2723QE',
             'CN099881BB',
             '520.00',
-            'USD',
+            $baseCurrency,
             'new',
             '',
-            'Unassigned floor stock'
+            'Unassigned floor stock',
+            '',
         ]);
 
         fclose($out);
@@ -83,13 +89,14 @@ final class ImportService
         }
 
         $sheet = $spreadsheet->getActiveSheet();
-        $rows = $sheet->toArray(null, true, true, false);
+        $rows  = $sheet->toArray(null, true, true, false);
 
         if (count($rows) < 2) {
             throw new RuntimeException('The spreadsheet is empty or missing data rows.');
         }
 
-        $pdo = Database::pdo();
+        $pdo          = Database::pdo();
+        $baseCurrency = SettingsController::getBaseCurrency();
 
         // Preload active branches by uppercase code
         $branches = [];
@@ -110,31 +117,31 @@ final class ImportService
         }
 
         $imported = 0;
-        $skipped = 0;
-        $errors = [];
+        $skipped  = 0;
+        $errors   = [];
 
         // Skip header row ($index = 0)
         for ($i = 1; $i < count($rows); $i++) {
-            $row = $rows[$i];
+            $row    = $rows[$i];
             $rowNum = $i + 1;
 
-            $name        = trim((string)($row[0] ?? ''));
-            $branchCode  = strtoupper(trim((string)($row[1] ?? '')));
-            $catCodeRaw  = trim((string)($row[2] ?? ''));
-            $catCode     = ($catCodeRaw !== '') ? (int)$catCodeRaw : -1;
-            $mfg         = trim((string)($row[3] ?? '')) ?: null;
-            $model       = trim((string)($row[4] ?? '')) ?: null;
-            $serial      = trim((string)($row[5] ?? '')) ?: null;
-            $cost        = is_numeric($row[6] ?? null) ? (float)$row[6] : null;
-            $currency    = strtoupper(trim((string)($row[7] ?? 'USD'))) ?: 'USD';
-            $condRaw     = strtolower(trim((string)($row[8] ?? 'good')));
-            $condition   = in_array($condRaw, ['new', 'good', 'fair', 'damaged'], true) ? $condRaw : 'good';
-            $empCode     = strtoupper(trim((string)($row[9] ?? '')));
-            $notes       = trim((string)($row[10] ?? '')) ?: null;
+            $name       = trim((string)($row[0] ?? ''));
+            $branchCode = strtoupper(trim((string)($row[1] ?? '')));
+            $catCodeRaw = trim((string)($row[2] ?? ''));
+            $catCode    = ($catCodeRaw !== '') ? (int)$catCodeRaw : -1;
+            $mfg        = trim((string)($row[3] ?? '')) ?: null;
+            $model      = trim((string)($row[4] ?? '')) ?: null;
+            $serial     = trim((string)($row[5] ?? '')) ?: null;
+            $cost       = is_numeric($row[6] ?? null) ? (float)$row[6] : null;
+            $currency   = strtoupper(trim((string)($row[7] ?? $baseCurrency))) ?: $baseCurrency;
+            $condRaw    = strtolower(trim((string)($row[8] ?? 'good')));
+            $condition  = in_array($condRaw, ['new', 'good', 'fair', 'damaged'], true) ? $condRaw : 'good';
+            $empCode    = strtoupper(trim((string)($row[9] ?? '')));
+            $notes      = trim((string)($row[10] ?? '')) ?: null;
+            $prevTag    = trim((string)($row[11] ?? '')) ?: null;
 
             // Basic validation
             if ($name === '' && $branchCode === '') {
-                // Empty blank line at the end of the file
                 continue;
             }
 
@@ -156,7 +163,7 @@ final class ImportService
                 continue;
             }
 
-            $branchId = $branches[$branchCode];
+            $branchId   = $branches[$branchCode];
             $categoryId = $categories[$catCode];
 
             // Prevent duplicate serial numbers if provided
@@ -183,17 +190,18 @@ final class ImportService
 
             // Create asset and generate transactional ID
             try {
-                $tag = AssetService::nextAssetTag($pdo, $branchId, $categoryId);
+                $tag    = AssetService::nextAssetTag($pdo, $branchId, $categoryId);
                 $status = ($employeeId !== null) ? 'assigned' : 'available';
 
                 $insStmt = $pdo->prepare('INSERT INTO assets(
-                    asset_tag, name, branch_id, category_id, unit_cost, currency,
+                    asset_tag, previous_asset_tag, name, branch_id, category_id, unit_cost, currency,
                     manufacturer, model, serial_number, status, condition_status,
                     notes, created_by, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())');
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())');
 
                 $insStmt->execute([
                     $tag,
+                    $prevTag,
                     $name,
                     $branchId,
                     $categoryId,
@@ -205,7 +213,7 @@ final class ImportService
                     $status,
                     $condition,
                     $notes,
-                    $userId
+                    $userId,
                 ]);
 
                 $assetId = (int)$pdo->lastInsertId();
@@ -220,13 +228,14 @@ final class ImportService
                         $employeeId,
                         $userId,
                         $condition,
-                        'Auto-assigned via Excel bulk import'
+                        'Auto-assigned via Excel bulk import',
                     ]);
                 }
 
                 audit('bulk_import_row', 'asset', $assetId, [
-                    'asset_tag' => $tag,
-                    'row'       => $rowNum
+                    'asset_tag'          => $tag,
+                    'previous_asset_tag' => $prevTag,
+                    'row'                => $rowNum,
                 ]);
 
                 $imported++;
@@ -238,13 +247,13 @@ final class ImportService
 
         audit('bulk_import_completed', 'import', null, [
             'imported_count' => $imported,
-            'skipped_count'  => $skipped
+            'skipped_count'  => $skipped,
         ]);
 
         return [
             'imported' => $imported,
             'skipped'  => $skipped,
-            'errors'   => $errors
+            'errors'   => $errors,
         ];
     }
 }

@@ -5,6 +5,8 @@
  * @var array $cats
  * @var array $purchases
  */
+$baseCurrency  = \App\Controllers\SettingsController::getBaseCurrency();
+$currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
 ?>
 <div class="card shadow-sm">
     <div class="card-body">
@@ -33,29 +35,35 @@
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="col-md-4">
+
+                <div class="col-md-3">
                     <label class="form-label">Manufacturer</label>
                     <input class="form-control" name="manufacturer" placeholder="e.g. Dell, HP, Apple">
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label class="form-label">Model</label>
                     <input class="form-control" name="model" placeholder="e.g. Latitude 5450">
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <label class="form-label">Serial Number</label>
                     <input class="form-control font-monospace" name="serial_number" placeholder="e.g. 5CD2345XYZ">
                 </div>
+                <div class="col-md-3">
+                    <label class="form-label">Previous Asset Tag <span class="text-secondary small">(Optional)</span></label>
+                    <input class="form-control font-monospace" name="previous_asset_tag" placeholder="e.g. OLD-IT-0421">
+                </div>
+
                 <div class="col-md-4">
                     <label class="form-label">Unit Cost</label>
-                    <input class="form-control" type="number" step="0.01" name="unit_cost" placeholder="0.00">
+                    <input class="form-control" type="number" step="0.01" name="unit_cost" id="unitCostInput" placeholder="0.00" oninput="updateLiveConversion()">
+                    <div class="form-text text-primary fw-semibold d-none" id="liveConversionPreview"></div>
                 </div>
                 <div class="col-md-2">
                     <label class="form-label">Currency</label>
-                    <?php $currencyRates = \App\Controllers\SettingsController::getCurrencyRates(); ?>
-                    <select class="form-select" name="currency">
+                    <select class="form-select font-monospace" name="currency" id="currencySelect" onchange="updateLiveConversion()">
                         <?php foreach (array_keys($currencyRates) as $currCode): ?>
-                            <option value="<?= e($currCode) ?>" <?= $currCode === 'USD' ? 'selected' : '' ?>>
-                                <?= e($currCode) ?>
+                            <option value="<?= e($currCode) ?>" <?= $currCode === $baseCurrency ? 'selected' : '' ?>>
+                                <?= e($currCode) ?><?= $currCode === $baseCurrency ? ' (Base)' : '' ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -69,13 +77,23 @@
                         <option value="damaged">Damaged</option>
                     </select>
                 </div>
+
+                <div class="col-12 d-none" id="convertToBaseWrapper">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="convert_to_base" id="convertToBaseCheck" value="1">
+                        <label class="form-check-label small" for="convertToBaseCheck">
+                            Automatically convert and store cost in Base Currency (<strong><?= e($baseCurrency) ?></strong>) upon registration
+                        </label>
+                    </div>
+                </div>
+
                 <div class="col-md-6">
                     <label class="form-label">Linked Purchase Order (Optional)</label>
                     <select class="form-select" name="purchase_id">
                         <option value="">None / Standalone Procurement</option>
                         <?php foreach ($purchases as $p): ?>
                             <option value="<?= $p['id'] ?>">
-                                <?= e($p['po_number'] ?? 'PO #' . $p['id']) ?> (<?= e($p['vendor_name'] ?? 'Vendor') ?> - <?= e($p['purchase_date']) ?>)
+                                <?= e($p['po_number'] ?? 'PO #' . $p['id']) ?> (<?= e($p['vendor_name'] ?? 'Vendor') ?> — <?= e($p['purchase_date']) ?>)
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -103,6 +121,51 @@
 </div>
 
 <script>
+    const BASE_CURRENCY = <?= json_encode($baseCurrency) ?>;
+    const CURRENCY_RATES = <?= json_encode($currencyRates) ?>;
+
+    function updateLiveConversion() {
+        const costVal = parseFloat(document.getElementById('unitCostInput').value);
+        const selectedCurr = document.getElementById('currencySelect').value;
+        const preview = document.getElementById('liveConversionPreview');
+        const convertWrap = document.getElementById('convertToBaseWrapper');
+
+        if (selectedCurr !== BASE_CURRENCY) {
+            convertWrap.classList.remove('d-none');
+        } else {
+            convertWrap.classList.add('d-none');
+            document.getElementById('convertToBaseCheck').checked = false;
+        }
+
+        if (isNaN(costVal) || costVal <= 0) {
+            preview.classList.add('d-none');
+            preview.textContent = '';
+            return;
+        }
+
+        if (selectedCurr !== BASE_CURRENCY && CURRENCY_RATES[selectedCurr]) {
+            const converted = costVal / parseFloat(CURRENCY_RATES[selectedCurr]);
+            preview.textContent = `≈ ${converted.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${BASE_CURRENCY} (Rate: 1 ${BASE_CURRENCY} = ${CURRENCY_RATES[selectedCurr]} ${selectedCurr})`;
+            preview.classList.remove('d-none');
+        } else if (selectedCurr === BASE_CURRENCY) {
+            const parts = [];
+            Object.entries(CURRENCY_RATES).forEach(([code, rate]) => {
+                if (code !== BASE_CURRENCY && parseFloat(rate) > 0) {
+                    const val = costVal * parseFloat(rate);
+                    parts.push(`${val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${code}`);
+                }
+            });
+            if (parts.length > 0) {
+                preview.textContent = `≈ ${parts.join(' / ')}`;
+                preview.classList.remove('d-none');
+            } else {
+                preview.classList.add('d-none');
+            }
+        } else {
+            preview.classList.add('d-none');
+        }
+    }
+
     function fetchCategorySpecs(categoryId) {
         const container = document.getElementById('dynamicSpecsContainer');
         const fields = document.getElementById('dynamicSpecsFields');
@@ -126,9 +189,9 @@
                     let inputHtml = '';
                     if (s.field_type === 'select' && s.options && s.options.length > 0) {
                         inputHtml = `<select class="form-select" name="specs[${s.id}]">
-                        <option value="">Select ${s.field_label}...</option>
-                        ${s.options.map(opt => `<option value="${opt}">${opt}</option>`).join('')}
-                    </select>`;
+                            <option value="">Select ${s.field_label}...</option>
+                            ${s.options.map(opt => `<option value="${opt}">${opt}</option>`).join('')}
+                        </select>`;
                     } else if (s.field_type === 'number') {
                         inputHtml = `<input type="number" step="any" class="form-control" name="specs[${s.id}]" placeholder="${s.field_label}">`;
                     } else {

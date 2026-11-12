@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace App;
 
+use App\Controllers\SettingsController;
 use PDO;
 use Throwable;
 
 /**
  * AssetService
- * 
+ *
  * Encapsulates core asset lifecycle operations: atomic sequence tag generation,
- * asset registration with custom specifications, and validated asset metadata updates.
+ * asset registration with custom specifications & legacy tag tracking, and validated updates.
  */
 final class AssetService
 {
@@ -74,38 +75,68 @@ final class AssetService
     }
 
     /**
-     * Register a new asset, assign its permanent tag, save custom category specs, and log an audit event.
+     * Register a new asset, assign its permanent tag, handle optional base currency conversion,
+     * store optional previous asset tag, save custom category specs, and log an audit event.
      */
     public static function create(array $d, int $userId): int
     {
         $pdo = Database::pdo();
         $tag = self::nextAssetTag($pdo, (int)$d['branch_id'], (int)$d['category_id']);
 
+        $baseCurrency = SettingsController::getBaseCurrency();
+        $rates        = SettingsController::getCurrencyRates();
+
+        $currency = strtoupper(trim((string)($d['currency'] ?? $baseCurrency))) ?: $baseCurrency;
         $unitCost = (isset($d['unit_cost']) && $d['unit_cost'] !== '' && is_numeric($d['unit_cost']))
             ? (float)$d['unit_cost']
             : null;
 
+        $notes = trim((string)($d['notes'] ?? ''));
+
+        // Optional automatic conversion into Base Currency upon registration
+        if ($unitCost !== null && !empty($d['convert_to_base']) && $currency !== $baseCurrency) {
+            if (isset($rates[$currency]) && $rates[$currency] > 0) {
+                $originalCost     = $unitCost;
+                $originalCurrency = $currency;
+                $unitCost         = round($originalCost / $rates[$currency], 2);
+                $currency         = $baseCurrency;
+
+                $convNote = sprintf(
+                    '[Converted from %s %s @ rate %s]',
+                    $originalCurrency,
+                    number_format($originalCost, 2),
+                    rtrim(rtrim(number_format((float)$rates[$originalCurrency], 4, '.', ''), '0'), '.')
+                );
+                $notes = $notes !== '' ? ($notes . "\n" . $convNote) : $convNote;
+            }
+        }
+
+        $prevTag    = trim((string)($d['previous_asset_tag'] ?? ''));
+        $purchaseId = (isset($d['purchase_id']) && (int)$d['purchase_id'] > 0) ? (int)$d['purchase_id'] : null;
+
         $s = $pdo->prepare('
             INSERT INTO assets(
-                asset_tag, name, branch_id, category_id, unit_cost, currency,
-                manufacturer, model, serial_number, status, condition_status,
-                notes, created_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "available", ?, ?, ?, NOW(), NOW())
+                asset_tag, previous_asset_tag, name, branch_id, category_id, purchase_id,
+                unit_cost, currency, manufacturer, model, serial_number,
+                status, condition_status, notes, created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "available", ?, ?, ?, NOW(), NOW())
         ');
 
         $s->execute([
             $tag,
+            $prevTag !== '' ? $prevTag : null,
             trim((string)$d['name']),
             (int)$d['branch_id'],
             (int)$d['category_id'],
+            $purchaseId,
             $unitCost,
-            strtoupper(trim((string)($d['currency'] ?? 'USD'))) ?: 'USD',
+            $currency,
             !empty(trim((string)($d['manufacturer'] ?? ''))) ? trim((string)$d['manufacturer']) : null,
             !empty(trim((string)($d['model'] ?? ''))) ? trim((string)$d['model']) : null,
             !empty(trim((string)($d['serial_number'] ?? ''))) ? trim((string)$d['serial_number']) : null,
             $d['condition_status'] ?? 'good',
-            !empty(trim((string)($d['notes'] ?? ''))) ? trim((string)$d['notes']) : null,
-            $userId
+            $notes !== '' ? $notes : null,
+            $userId,
         ]);
 
         $id = (int)$pdo->lastInsertId();
@@ -125,19 +156,23 @@ final class AssetService
             }
         }
 
-        audit('create', 'asset', $id, ['asset_tag' => $tag]);
+        audit('create', 'asset', $id, [
+            'asset_tag'          => $tag,
+            'previous_asset_tag' => $prevTag !== '' ? $prevTag : null,
+        ]);
         return $id;
     }
 
     /**
-     * Update an existing asset's editable fields (Name, Branch, Category, Manufacturer, Model, Serial Number, Cost, Currency, Condition, Notes).
-     * Preserves the permanent `asset_tag` and validates that the serial number is not duplicated on another asset.
+     * Update an existing asset's editable fields (including Previous Asset Tag).
      */
     public static function update(int $id, array $d, int $userId): void
     {
-        $pdo = Database::pdo();
+        $pdo          = Database::pdo();
+        $baseCurrency = SettingsController::getBaseCurrency();
 
         $name         = trim((string)($d['name'] ?? ''));
+        $prevTag      = trim((string)($d['previous_asset_tag'] ?? ''));
         $branchId     = (int)($d['branch_id'] ?? 0);
         $categoryId   = (int)($d['category_id'] ?? 0);
         $manufacturer = trim((string)($d['manufacturer'] ?? ''));
@@ -146,7 +181,7 @@ final class AssetService
         $unitCost     = (isset($d['unit_cost']) && $d['unit_cost'] !== '' && is_numeric($d['unit_cost']))
             ? (float)$d['unit_cost']
             : null;
-        $currency     = strtoupper(trim((string)($d['currency'] ?? 'USD'))) ?: 'USD';
+        $currency     = strtoupper(trim((string)($d['currency'] ?? $baseCurrency))) ?: $baseCurrency;
         $condition    = $d['condition_status'] ?? 'good';
         $notes        = trim((string)($d['notes'] ?? ''));
 
@@ -154,7 +189,6 @@ final class AssetService
             throw new \InvalidArgumentException('Asset Name, Branch, and Category are required.');
         }
 
-        // Prevent duplicate serial numbers across different assets
         if ($serialNumber !== '') {
             $dupStmt = $pdo->prepare('SELECT asset_tag FROM assets WHERE serial_number = ? AND id != ? LIMIT 1');
             $dupStmt->execute([$serialNumber, $id]);
@@ -166,6 +200,7 @@ final class AssetService
 
         $stmt = $pdo->prepare('
             UPDATE assets SET
+                previous_asset_tag = ?,
                 name = ?,
                 branch_id = ?,
                 category_id = ?,
@@ -181,6 +216,7 @@ final class AssetService
         ');
 
         $stmt->execute([
+            $prevTag !== '' ? $prevTag : null,
             $name,
             $branchId,
             $categoryId,
@@ -191,17 +227,18 @@ final class AssetService
             $currency,
             $condition,
             $notes !== '' ? $notes : null,
-            $id
+            $id,
         ]);
 
         audit('update', 'asset', $id, [
-            'name'          => $name,
-            'manufacturer'  => $manufacturer,
-            'model'         => $model,
-            'serial_number' => $serialNumber,
-            'unit_cost'     => $unitCost,
-            'currency'      => $currency,
-            'updated_by'    => $userId
+            'name'               => $name,
+            'previous_asset_tag' => $prevTag !== '' ? $prevTag : null,
+            'manufacturer'       => $manufacturer,
+            'model'              => $model,
+            'serial_number'      => $serialNumber,
+            'unit_cost'          => $unitCost,
+            'currency'           => $currency,
+            'updated_by'         => $userId,
         ]);
     }
 }
