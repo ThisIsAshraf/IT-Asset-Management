@@ -24,41 +24,113 @@ nsg_asset
 │   │   │   │   └── main
 │   │   │   └── remotes
 │   │   │       └── origin
+│   │   │           ├── HEAD
 │   │   │           └── main
 │   │   └── HEAD
 │   ├── objects
+│   │   ├── 0c
+│   │   │   └── 95718ecc36138dd2555107288eb2b406f0d10e
 │   │   ├── 0d
+│   │   │   ├── 1d191e0f443eabf9f1dc83a353c5032eb90694
 │   │   │   └── fce7b223d014360123bc208a6e4715a73c9402
+│   │   ├── 02
+│   │   │   ├── 27fddc466e3482df1cd07105c1c7858ffed5cc
+│   │   │   └── e570a848b4fd9510e6a279ba05080bcb2e00a7
 │   │   ├── 2d
 │   │   │   └── 12ba32c86e9535d696296a09effc04608cacf6
 │   │   ├── 3a
-│   │   │   └── e63a28d4bdeb176175d7dd87225f9ebac4e689
+│   │   │   ├── e63a28d4bdeb176175d7dd87225f9ebac4e689
+│   │   │   └── ea0cfda30f7d8a70bc552005667c4ba4b1c672
+│   │   ├── 3c
+│   │   │   └── cfdd3d8b397c4c4ec1401b95898e67412c337f
+│   │   ├── 3f
+│   │   │   └── 8d51aea6b81734304aad36a06aa346dd9544bc
+│   │   ├── 04
+│   │   │   └── a1d6125edafb27869b55859e01c246f6257570
+│   │   ├── 4a
+│   │   │   └── c2398591302e2398e929a37095988d236d21fb
+│   │   ├── 4c
+│   │   │   └── db480ebca14618aeec0a54be73e26725a383de
+│   │   ├── 4d
+│   │   │   └── 71591f91fa1f287b732f634985f2a8eadfd30a
+│   │   ├── 4f
+│   │   │   └── 5ee90b6581981622297dd756dded0a28faa995
+│   │   ├── 5b
+│   │   │   ├── 5e38e548e3d4229b2fe21104ae3d480509679e
+│   │   │   └── b702b574494c586003a3aa09475148d79e3720
 │   │   ├── 5f
 │   │   │   └── 325023b996de1241286a21f9d2429f4538a806
+│   │   ├── 6f
+│   │   │   └── dfec170fefeb2bfac1b97091fd22c72e0b8694
+│   │   ├── 08
+│   │   │   └── 004f75ad10a7951e873289492344560939ae30
 │   │   ├── 8b
 │   │   │   └── 5573abc0e04d743819f97181d7c706faee2502
+│   │   ├── 8c
+│   │   │   └── 2daf1c73e846ed626860f8a733eb6c1108de3a
+│   │   ├── 09
+│   │   │   ├── 25a20e4d138d108a901de0ad83dda4924d47ff
+│   │   │   └── 35294390657c7b4f6d8f822a8e722dcfc68c40
 │   │   ├── 12
 │   │   │   └── 2f945ff00583203f9f92fbb8f4f4f415df0566
+│   │   ├── 13
+│   │   │   └── f9507e86b28abbf7a9362d146cfa9a70385d64
 │   │   ├── 18
 │   │   │   └── f88b6ef46ed59e9c965c52fbea4304eba56c77
 │   │   ├── 31
 │   │   │   └── 80d222688b71e679b57f1f623f7f65aebaa046
+│   │   ├── 35
+│   │   │   └── 41f9de2e20803d1b33b3640915866ad75a3464
+│   │   ├── 36
+│   │   │   └── 2449e5ed3ef56854c353852458c1ac6683f272
 │   │   ├── 37
 │   │   │   └── c54a04aab7df8f2d9c295e762cbfe14544029a
 │   │   ├── 38
 │   │   │   └── 02dd1b223acd0d35bfd50178e8acdaf836897e
 │   │   ├── 40
+│   │   │   ├── 8efc56c90294fcb24ded387a9d5a980bc62af7
 │   │   │   └── 18ac70aff3d3a5666f28bcfc75282b4bc07f5b
 │   │   ├── 41
 │   │   │   └── 0325df6d4240c8748aa0980c9ab7087ddaf661
 │   │   ├── 43
-│   │   │   └── 12beb82b061ff0a4cdcec4ad6b6b7a11fee994
+│   │   │   ├── 12beb82b061ff0a4cdcec4ad6b6b7a11fee994
+│   │   │   └── e64cecf41438d0ca087eee4cb1db8dabd21498
+│   │   ├── 44
+│   │   │   └── 0a00aaba92b7e509e0b327a52173bfb6a42e0e
+│   │   ├── 46
+│   │   │   ├── 74825e10c95cf71b1919ed33c68192179e2146
+│   │   │   └── df905aae58824b94dd15f972c95eeb2a378bf3
 │   │   ├── 48
 │   │   │   └── 9d2ff149bfab0d14bd02a07673900f36eb4e14
+│   │   ├── 50
+│   │   │   └── ef67793222673554d3c5b45a06118c4e71c4a3
+│   │   ├── 53
+│   │   │   └── f81b5c0fe976cf02157975f83a146aae3d2b88
+│   │   ├── 60
+│   │   │   └── bee08f57b4710e804d68ca557cbaf250568a71
+│   │   ├── 64
+│   │   │   ├── 5f3d74f0dd963ed8010c0a43f8314837319d59
+│   │   │   └── 8270309bb0801e18a2b60e0051cd146ab09c1e
+│   │   ├── 67
+│   │   │   ├── 4b22d988d6e87b08f842d84364fb7a66379ad4
+│   │   │   └── a6c47f11d0c63be7e2737dacae65c86fb72782
 │   │   ├── 72
 │   │   │   └── 4b212c77ee8d4ae4c568b97c365fb00f0a02c1
+│   │   ├── 74
+│   │   │   └── 9c1c44b7a37acebd7d2a1fea828e99e5a4897f
+│   │   ├── 75
+│   │   │   └── e50500b8eb91575050858f460fd9e9c22186ba
 │   │   ├── 78
 │   │   │   └── 64a4870c89e939d9020a82e8abc3cafa179495
+│   │   ├── 80
+│   │   │   ├── 055d4d9a3e05aa5e926435bcf87f143581e2d6
+│   │   │   └── 98344a438584cfce6df3b08611979e53b08289
+│   │   ├── 87
+│   │   │   └── cd8cedcba59562d5662d51529dffe32d5deae7
+│   │   ├── 92
+│   │   │   └── 479d62824ce24cf7a79f50365868e9309b7869
+│   │   ├── 96
+│   │   │   └── d5a3c43bd188f2cfe4709768ba138d836bac06
 │   │   ├── 97
 │   │   │   └── 550a5d8a9977dc634a3092119ab77f900d9a7a
 │   │   ├── a1
@@ -66,10 +138,20 @@ nsg_asset
 │   │   │   └── dd99cf65e3d1272da4dd4c402ec298beea31a1
 │   │   ├── a2
 │   │   │   └── de35e0866f38c802de39769cb724d0e5ce4036
+│   │   ├── a4
+│   │   │   ├── 9407250a3a34538247135701a685465734b3d8
+│   │   │   └── c2d5df1f9d299f1dd77b3340512c31ef2abfda
 │   │   ├── a6
 │   │   │   └── 2143ad52ba0c5c1c92ea6bd76d241011e893b4
 │   │   ├── a7
-│   │   │   └── 6a8e29acfc2b0ee5b44e8b4d5cc61bb62c8e6e
+│   │   │   ├── 6a8e29acfc2b0ee5b44e8b4d5cc61bb62c8e6e
+│   │   │   └── 4946bdc29e66b6d898d7104fe01736950073af
+│   │   ├── a9
+│   │   │   └── f7e2e716b9a73ac91f556c8e369a54694e107a
+│   │   ├── ab
+│   │   │   └── 2fbaaabfb536bfdffc0016674890db49004d0c
+│   │   ├── b0
+│   │   │   └── e8efee2ba03bc77be6c1f19b0a616a74fb46ac
 │   │   ├── b2
 │   │   │   └── 6523111296692591bb96c5c9f754b057b25cc6
 │   │   ├── b3
@@ -78,28 +160,68 @@ nsg_asset
 │   │   │   └── d5c9250a1113bd7a3bd4f6a65bdd3236fb1cea
 │   │   ├── b8
 │   │   │   └── ce5931a5bb1aa2c80c179e79adb605a88cd001
+│   │   ├── b9
+│   │   │   └── a6dd87f2f509cc8762e70365dc812918d69109
+│   │   ├── bc
+│   │   │   └── 352904387dab7974fe351447b4677b4c43734a
+│   │   ├── bf
+│   │   │   └── 99dd28e3602873ccfde8dee53b67d01d32f549
+│   │   ├── c1
+│   │   │   └── 19dec7d8845d29202bf97e8f03c82c7c7802a2
 │   │   ├── c2
 │   │   │   ├── 7a28c8c6c4f9a9d7fdcf51de43570071ee9e0c
-│   │   │   └── 74534a05428270f69b00af0564dbe7be8cda20
+│   │   │   ├── 74534a05428270f69b00af0564dbe7be8cda20
+│   │   │   └── c998903e41a60e881428c31ce7fec69385462b
+│   │   ├── c4
+│   │   │   └── 37478b0ce1a017dc4e3338b151cee25624f6ee
+│   │   ├── c6
+│   │   │   └── 39df3004eec77fed630b9a9c687a34abdcbeee
 │   │   ├── c7
-│   │   │   └── 0aeb05d667cf4feaa232460b69896b3e554aaa
+│   │   │   ├── 0aeb05d667cf4feaa232460b69896b3e554aaa
+│   │   │   ├── 7f464c6a6a029962e3b2956fff72e84d0694c4
+│   │   │   └── 07021932031b4976c2af7084452059c64305f5
 │   │   ├── c8
 │   │   │   └── 96bfdef0c9bf47f220a6c802d06ced62f7585c
+│   │   ├── cf
+│   │   │   └── 11a76f40f65803d55d98a518fcb50a466da0f2
+│   │   ├── d0
+│   │   │   └── 02c1f9daee14c5b66dd1c0b3f19e520927aa10
 │   │   ├── d1
-│   │   │   └── 6a4fae2ddc26f552c1b924b579072dd78cdaba
+│   │   │   ├── 6a4fae2ddc26f552c1b924b579072dd78cdaba
+│   │   │   └── c313e21b6edbcd02c86b407216fa52c5043f2c
+│   │   ├── d2
+│   │   │   └── 8f0244cc63d95091a7bf2ef2000bcdd2409d9a
+│   │   ├── d4
+│   │   │   └── 1d8f13a5888e676ae095bab93159f45aa733f2
 │   │   ├── d5
 │   │   │   ├── 64d0bc3dd917926892c55e3706cc116d5b165e
-│   │   │   └── 17167dadef9e3688ea1637abeda1838d32a6a9
+│   │   │   ├── 17167dadef9e3688ea1637abeda1838d32a6a9
+│   │   │   └── 967603b1ba2696844aceb22eae69d4f3cc9ffe
+│   │   ├── d7
+│   │   │   ├── 4f7a39eced22c3a1bf1cd0ebc0c53c8c9fb5a0
+│   │   │   └── 289bdd8da47bcd41ed52e7735a850ebd78223b
 │   │   ├── d8
 │   │   │   └── eacbcc67682c966648b6dcde95279254f21a3c
+│   │   ├── d9
+│   │   │   └── 8b69512dd12322281d2d8f3f1a3d7a8fc4fb89
 │   │   ├── dd
-│   │   │   └── 45ac45352fed6ee0b654c010cec03f89067173
+│   │   │   ├── 45ac45352fed6ee0b654c010cec03f89067173
+│   │   │   ├── 49b53b59735837ff2d29e0238a3e47daf671d0
+│   │   │   └── 947856f0ed99e0620d34d661f673d0915786a3
 │   │   ├── e5
-│   │   │   └── 0958a8a3f4e4000c805f9d6ebb6aa5904a9cd6
+│   │   │   ├── 3ec7e01a353382f0cc9aade577dd25973c937e
+│   │   │   ├── 0958a8a3f4e4000c805f9d6ebb6aa5904a9cd6
+│   │   │   └── 539776ea866941ef35bbad6c67343392424394
 │   │   ├── e6
-│   │   │   └── 9de29bb2d1d6434b8b29ae775ad8c2e48c5391
+│   │   │   ├── 9de29bb2d1d6434b8b29ae775ad8c2e48c5391
+│   │   │   └── b6086595042189bc1c3287c6467923b1523e28
+│   │   ├── e8
+│   │   │   └── d57c538a3b14db098d4235ebd5aabca948b2bc
+│   │   ├── f3
+│   │   │   └── b20db7a85c052db3cdd342849be15a4da64ace
 │   │   ├── ff
-│   │   │   └── 1dc78d788e8dd4e6de3a67921b65e9b593763e
+│   │   │   ├── 1dc78d788e8dd4e6de3a67921b65e9b593763e
+│   │   │   └── 2bfb378f1ccb33dd151b99894519e01a548ddf
 │   │   ├── info
 │   │   └── pack
 │   ├── refs
@@ -107,15 +229,19 @@ nsg_asset
 │   │   │   └── main
 │   │   ├── remotes
 │   │   │   └── origin
+│   │   │       ├── HEAD
 │   │   │       └── main
 │   │   └── tags
 │   ├── COMMIT_EDITMSG
 │   ├── config
 │   ├── description
+│   ├── FETCH_HEAD
 │   ├── HEAD
-│   └── index
+│   ├── index
+│   └── ORIG_HEAD
 ├── app
 │   ├── Controllers
+│   │   └── SettingsController.php
 │   ├── Views
 │   │   ├── assets
 │   │   │   ├── create.php
@@ -132,6 +258,7 @@ nsg_asset
 │   │   └── layout.php
 │   ├── AssetService.php
 │   ├── Auth.php
+│   ├── BarcodeService.php
 │   ├── bootstrap.php
 │   ├── Database.php
 │   ├── DepreciationService.php
@@ -151,15 +278,22 @@ nsg_asset
 ├── public
 │   ├── assets
 │   │   └── app.css
+│   ├── uploads
+│   │   └── logo_1794416512_9da4a14e.png
 │   ├── .htaccess
 │   └── index.php
 ├── scripts
-│   └── create_admin.php
+│   ├── backup.php
+│   ├── clear_db_except_users.php
+│   ├── create_admin.php
+│   ├── create_settings_table.php
+│   └── seed_demo_data.php
 ├── storage
 │   ├── logs
 │   │   └── .gitkeep
-│   └── uploads
-│       └── .gitkeep
+│   ├── uploads
+│   │   └── .gitkeep
+│   └── .htaccess
 ├── vendor
 │   ├── bacon
 │   │   └── bacon-qr-code
@@ -299,6 +433,7 @@ nsg_asset
 │   │   │   ├── lib
 │   │   │   │   ├── fonts
 │   │   │   │   │   ├── Courier-Bold.afm
+│   │   │   │   │   ├── Courier-Bold.afm.json
 │   │   │   │   │   ├── Courier-BoldOblique.afm
 │   │   │   │   │   ├── Courier-Oblique.afm
 │   │   │   │   │   ├── Courier.afm
@@ -327,9 +462,11 @@ nsg_asset
 │   │   │   │   │   ├── DejaVuSerif.ttf
 │   │   │   │   │   ├── DejaVuSerif.ufm
 │   │   │   │   │   ├── Helvetica-Bold.afm
+│   │   │   │   │   ├── Helvetica-Bold.afm.json
 │   │   │   │   │   ├── Helvetica-BoldOblique.afm
 │   │   │   │   │   ├── Helvetica-Oblique.afm
 │   │   │   │   │   ├── Helvetica.afm
+│   │   │   │   │   ├── Helvetica.afm.json
 │   │   │   │   │   ├── installed-fonts.dist.json
 │   │   │   │   │   ├── mustRead.html
 │   │   │   │   │   ├── Symbol.afm
@@ -831,6 +968,82 @@ nsg_asset
 │   │       ├── RELEASE.md
 │   │       ├── SECURITY.md
 │   │       └── UPGRADING.md
+│   ├── phpmailer
+│   │   └── phpmailer
+│   │       ├── language
+│   │       │   ├── phpmailer.lang-af.php
+│   │       │   ├── phpmailer.lang-ar.php
+│   │       │   ├── phpmailer.lang-as.php
+│   │       │   ├── phpmailer.lang-az.php
+│   │       │   ├── phpmailer.lang-ba.php
+│   │       │   ├── phpmailer.lang-be.php
+│   │       │   ├── phpmailer.lang-bg.php
+│   │       │   ├── phpmailer.lang-bn.php
+│   │       │   ├── phpmailer.lang-ca.php
+│   │       │   ├── phpmailer.lang-cs.php
+│   │       │   ├── phpmailer.lang-da.php
+│   │       │   ├── phpmailer.lang-de.php
+│   │       │   ├── phpmailer.lang-el.php
+│   │       │   ├── phpmailer.lang-eo.php
+│   │       │   ├── phpmailer.lang-es.php
+│   │       │   ├── phpmailer.lang-et.php
+│   │       │   ├── phpmailer.lang-fa.php
+│   │       │   ├── phpmailer.lang-fi.php
+│   │       │   ├── phpmailer.lang-fo.php
+│   │       │   ├── phpmailer.lang-fr.php
+│   │       │   ├── phpmailer.lang-gl.php
+│   │       │   ├── phpmailer.lang-he.php
+│   │       │   ├── phpmailer.lang-hi.php
+│   │       │   ├── phpmailer.lang-hr.php
+│   │       │   ├── phpmailer.lang-hu.php
+│   │       │   ├── phpmailer.lang-hy.php
+│   │       │   ├── phpmailer.lang-id.php
+│   │       │   ├── phpmailer.lang-it.php
+│   │       │   ├── phpmailer.lang-ja.php
+│   │       │   ├── phpmailer.lang-ka.php
+│   │       │   ├── phpmailer.lang-ko.php
+│   │       │   ├── phpmailer.lang-ku.php
+│   │       │   ├── phpmailer.lang-lt.php
+│   │       │   ├── phpmailer.lang-lv.php
+│   │       │   ├── phpmailer.lang-mg.php
+│   │       │   ├── phpmailer.lang-mn.php
+│   │       │   ├── phpmailer.lang-ms.php
+│   │       │   ├── phpmailer.lang-nb.php
+│   │       │   ├── phpmailer.lang-nl.php
+│   │       │   ├── phpmailer.lang-pl.php
+│   │       │   ├── phpmailer.lang-pt.php
+│   │       │   ├── phpmailer.lang-pt_br.php
+│   │       │   ├── phpmailer.lang-ro.php
+│   │       │   ├── phpmailer.lang-ru.php
+│   │       │   ├── phpmailer.lang-si.php
+│   │       │   ├── phpmailer.lang-sk.php
+│   │       │   ├── phpmailer.lang-sl.php
+│   │       │   ├── phpmailer.lang-sr.php
+│   │       │   ├── phpmailer.lang-sr_latn.php
+│   │       │   ├── phpmailer.lang-sv.php
+│   │       │   ├── phpmailer.lang-tl.php
+│   │       │   ├── phpmailer.lang-tr.php
+│   │       │   ├── phpmailer.lang-uk.php
+│   │       │   ├── phpmailer.lang-ur.php
+│   │       │   ├── phpmailer.lang-vi.php
+│   │       │   ├── phpmailer.lang-zh.php
+│   │       │   └── phpmailer.lang-zh_cn.php
+│   │       ├── src
+│   │       │   ├── DSNConfigurator.php
+│   │       │   ├── Exception.php
+│   │       │   ├── OAuth.php
+│   │       │   ├── OAuthTokenProvider.php
+│   │       │   ├── PHPMailer.php
+│   │       │   ├── POP3.php
+│   │       │   └── SMTP.php
+│   │       ├── COMMITMENT
+│   │       ├── composer.json
+│   │       ├── get_oauth_token.php
+│   │       ├── LICENSE
+│   │       ├── README.md
+│   │       ├── SECURITY.md
+│   │       ├── SMTPUTF8.md
+│   │       └── VERSION
 │   ├── phpoffice
 │   │   ├── phpspreadsheet
 │   │   │   ├── src
@@ -1820,4 +2033,5 @@ nsg_asset
 ├── composer.lock
 ├── folder_tree.txt
 ├── generate_tree.php
-└── README.md
+├── README.md
+└── test_email.php
