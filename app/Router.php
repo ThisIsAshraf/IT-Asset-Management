@@ -19,15 +19,14 @@ final class Router
 
         // 2. Public / Guest GET Routes
         if ($page === 'login') {
-            self::login();
+            \App\Controllers\AuthController::showLogin();
             return;
         }
 
         // 3. User Session Actions
         if ($page === 'logout') {
-            Auth::requireLogin();
-            Auth::logout();
-            redirect(url('login'));
+            \App\Controllers\AuthController::logout();
+            return;
         }
 
         // 4. APIs & Downloads
@@ -65,8 +64,7 @@ final class Router
         }
 
         if ($page === 'clearance-print') {
-            Auth::requireLogin();
-            self::clearancePrint();
+            \App\Controllers\AssignmentController::clearancePrint();
             return;
         }
 
@@ -114,6 +112,36 @@ final class Router
             return;
         }
 
+        if ($page === 'categories') {
+            \App\Controllers\CatalogProcurementController::categoriesView();
+            return;
+        }
+
+        if ($page === 'vendors') {
+            \App\Controllers\CatalogProcurementController::vendorsView();
+            return;
+        }
+
+        if ($page === 'purchases') {
+            \App\Controllers\CatalogProcurementController::purchasesView();
+            return;
+        }
+
+        if ($page === 'inventory') {
+            \App\Controllers\InventoryAuditController::index();
+            return;
+        }
+
+        if ($page === 'import') {
+            \App\Controllers\ImportController::index();
+            return;
+        }
+
+        if ($page === 'category-fields') {
+            \App\Controllers\CatalogProcurementController::categoryFieldsView();
+            return;
+        }
+
         // 5. Catch-all guard for internal views
         Auth::requireLogin();
 
@@ -128,574 +156,133 @@ final class Router
 
         // --- AUTHENTICATION (GUEST ACTION) ---
         if ($page === 'login') {
-            $email = trim($_POST['email'] ?? '');
-            $password = $_POST['password'] ?? '';
-
-            if ($email === '' || $password === '') {
-                flash('danger', 'Please enter both your work email and password.');
-                redirect(url('login'));
-                return;
-            }
-
-            if (\App\Auth::login($email, $password)) {
-                $user = \App\Auth::user();
-                if (function_exists('audit')) {
-                    audit('login', 'user', (int)$user['id'], ['email' => $email]);
-                }
-                flash('success', 'Welcome back, ' . htmlspecialchars($user['name']) . '!');
-                redirect(url('dashboard'));
-                return;
-            }
-
-            flash('danger', 'Invalid work email address or password.');
-            redirect(url('login'));
+            \App\Controllers\AuthController::login();
             return;
         }
 
         // --- USER & RBAC ACTIONS ---
         if ($page === 'user-create') {
-            Auth::requireRole(['Super Admin']);
-            $name = trim($_POST['name'] ?? '');
-            $email = trim($_POST['email'] ?? '');
-            $password = $_POST['password'] ?? '';
-            $roleId = (int)($_POST['role_id'] ?? 0);
-            $branchId = (int)($_POST['branch_id'] ?? 0) ?: null;
-
-            if ($name === '' || $email === '' || $password === '' || $roleId <= 0) {
-                flash('danger', 'Name, email, password, and role are required.');
-                redirect(url('users'));
-            }
-
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                flash('danger', 'Please enter a valid email address.');
-                redirect(url('users'));
-            }
-
-            try {
-                $check = $pdo->prepare('SELECT id FROM users WHERE email = ?');
-                $check->execute([$email]);
-                if ($check->fetch()) {
-                    throw new \RuntimeException("A user with email [{$email}] already exists.");
-                }
-
-                $hash = password_hash($password, PASSWORD_BCRYPT);
-                $stmt = $pdo->prepare('INSERT INTO users(name, email, password_hash, role_id, branch_id, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, NOW(), NOW())');
-                $stmt->execute([$name, $email, $hash, $roleId, $branchId]);
-                $newId = (int)$pdo->lastInsertId();
-
-                audit('create', 'user', $newId, ['email' => $email, 'role_id' => $roleId]);
-                flash('success', "User account [{$name}] created successfully.");
-            } catch (\Throwable $e) {
-                flash('danger', 'Failed to create user: ' . $e->getMessage());
-            }
-            redirect(url('users'));
+            \App\Controllers\OrganizationController::createUser();
+            return;
         }
 
         if ($page === 'user-toggle') {
-            Auth::requireRole(['Super Admin']);
-            $targetId = (int)($_POST['user_id'] ?? 0);
-
-            if ($targetId === $uid) {
-                flash('danger', 'You cannot disable your own active account.');
-                redirect(url('users'));
-            }
-
-            $stmt = $pdo->prepare('UPDATE users SET is_active = IF(is_active = 1, 0, 1), updated_at = NOW() WHERE id = ?');
-            $stmt->execute([$targetId]);
-
-            audit('toggle_status', 'user', $targetId);
-            flash('success', 'User account status updated.');
-            redirect(url('users'));
+            \App\Controllers\OrganizationController::toggleUser();
+            return;
         }
 
         if ($page === 'user-reset-password') {
-            Auth::requireRole(['Super Admin']);
-            $targetId = (int)($_POST['user_id'] ?? 0);
-            $newPassword = $_POST['new_password'] ?? '';
-
-            if ($targetId <= 0 || strlen($newPassword) < 6) {
-                flash('danger', 'New password must be at least 6 characters.');
-                redirect(url('users'));
-            }
-
-            $hash = password_hash($newPassword, PASSWORD_BCRYPT);
-            $stmt = $pdo->prepare('UPDATE users SET password_hash = ?, updated_at = NOW() WHERE id = ?');
-            $stmt->execute([$hash, $targetId]);
-
-            audit('password_reset', 'user', $targetId);
-            flash('success', 'User password has been updated.');
-            redirect(url('users'));
+            \App\Controllers\OrganizationController::resetUserPassword();
+            return;
         }
 
         // --- ASSET DISPOSAL / DECOMMISSION ACTION ---
         if ($page === 'asset-dispose') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $assetId = (int)($_POST['asset_id'] ?? 0);
-            $method = $_POST['disposal_method'] ?? 'scrapped';
-            $salvage = is_numeric($_POST['salvage_value'] ?? null) ? (float)$_POST['salvage_value'] : 0.00;
-            $currency = strtoupper(trim($_POST['currency'] ?? 'USD')) ?: 'USD';
-            $reason = trim($_POST['reason'] ?? '');
-            $newStatus = ($method === 'lost_stolen') ? 'missing' : 'retired';
-
-            if ($assetId <= 0 || $reason === '') {
-                flash('danger', 'Valid asset and disposal justification reason are required.');
-                redirect(url('asset', ['id' => $assetId]));
-            }
-
-            $pdo->beginTransaction();
-            try {
-                $curAsn = $pdo->prepare('UPDATE asset_assignments SET returned_at = NOW(), condition_in = "damaged", return_notes = CONCAT("Decommissioned/Disposed: ", ?), received_by = ? WHERE asset_id = ? AND returned_at IS NULL');
-                $curAsn->execute([$reason, $uid, $assetId]);
-
-                $upAst = $pdo->prepare('UPDATE assets SET status = ?, retired_at = NOW(), updated_at = NOW() WHERE id = ?');
-                $upAst->execute([$newStatus, $assetId]);
-
-                $insDisp = $pdo->prepare('INSERT INTO asset_disposals(asset_id, disposal_date, disposal_method, salvage_value, currency, reason, authorized_by, created_at) VALUES (?, CURDATE(), ?, ?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE disposal_date = VALUES(disposal_date), disposal_method = VALUES(disposal_method), salvage_value = VALUES(salvage_value), reason = VALUES(reason), authorized_by = VALUES(authorized_by)');
-                $insDisp->execute([$assetId, $method, $salvage, $currency, $reason, $uid]);
-
-                $pdo->commit();
-                audit('dispose_asset', 'asset', $assetId, ['method' => $method, 'salvage' => $salvage]);
-                flash('success', "Asset successfully marked as {$newStatus}.");
-            } catch (\Throwable $e) {
-                $pdo->rollBack();
-                flash('danger', 'Disposal failed: ' . $e->getMessage());
-            }
-            redirect(url('asset', ['id' => $assetId]));
+            \App\Controllers\AssetOperationController::dispose();
+            return;
         }
 
         // --- VENDOR ACTIONS ---
+
         if ($page === 'vendor-create') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $name = trim($_POST['name'] ?? '');
-            $contact = trim($_POST['contact_name'] ?? '');
-            $email = trim($_POST['email'] ?? '');
-            $phone = trim($_POST['phone'] ?? '');
-            $address = trim($_POST['address'] ?? '');
-
-            if ($name === '') {
-                flash('danger', 'Vendor company name is required.');
-                redirect(url('vendors'));
-            }
-
-            try {
-                $stmt = $pdo->prepare('INSERT INTO vendors(name, contact_name, email, phone, address, created_at) VALUES (?, ?, ?, ?, ?, NOW())');
-                $stmt->execute([$name, $contact ?: null, $email ?: null, $phone ?: null, $address ?: null]);
-                $id = (int)$pdo->lastInsertId();
-                audit('create', 'vendor', $id, ['name' => $name]);
-                flash('success', "Vendor [{$name}] created successfully.");
-            } catch (\Throwable $e) {
-                flash('danger', 'Failed to create vendor: ' . $e->getMessage());
-            }
-            redirect(url('vendors'));
+            \App\Controllers\CatalogProcurementController::createVendor();
+            return;
         }
 
-        // --- PURCHASE ORDER ACTIONS ---
+        // --- PURCHASE ACTIONS ---
         if ($page === 'purchase-create') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $poNumber = trim($_POST['po_number'] ?? '');
-            $vendorId = (int)($_POST['vendor_id'] ?? 0) ?: null;
-            $purchaseDate = $_POST['purchase_date'] ?: date('Y-m-d');
-            $totalAmount = is_numeric($_POST['total_amount'] ?? null) ? (float)$_POST['total_amount'] : null;
-            $currency = strtoupper(trim($_POST['currency'] ?? 'USD')) ?: 'USD';
-            $notes = trim($_POST['notes'] ?? '');
-
-            try {
-                $stmt = $pdo->prepare('INSERT INTO purchases(po_number, vendor_id, purchase_date, total_amount, currency, notes, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())');
-                $stmt->execute([$poNumber ?: null, $vendorId, $purchaseDate, $totalAmount, $currency, $notes ?: null, $uid]);
-                $id = (int)$pdo->lastInsertId();
-
-                if (isset($_FILES['invoice']) && $_FILES['invoice']['error'] === UPLOAD_ERR_OK) {
-                    UploadService::store($_FILES['invoice'], 'purchase', $id, 'invoice', $uid);
-                }
-
-                audit('create', 'purchase', $id, ['po_number' => $poNumber]);
-                flash('success', 'Purchase order created successfully.');
-            } catch (\Throwable $e) {
-                flash('danger', 'Failed to create purchase: ' . $e->getMessage());
-            }
-            redirect(url('purchases'));
+            \App\Controllers\CatalogProcurementController::createPurchase();
+            return;
         }
-
         // --- WARRANTY ACTIONS ---
         if ($page === 'warranty-create') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $assetId = (int)($_POST['asset_id'] ?? 0);
-            $provider = trim($_POST['provider'] ?? '');
-            $policyNumber = trim($_POST['policy_number'] ?? '');
-            $startDate = $_POST['start_date'] ?: null;
-            $expiryDate = $_POST['expiry_date'] ?? '';
-            $notes = trim($_POST['notes'] ?? '');
-
-            if ($assetId <= 0 || $expiryDate === '') {
-                flash('danger', 'Valid asset and warranty expiry date are required.');
-                redirect(url('warranties'));
-            }
-
-            try {
-                $stmt = $pdo->prepare('INSERT INTO warranties(asset_id, provider, policy_number, start_date, expiry_date, notes) VALUES (?, ?, ?, ?, ?, ?)');
-                $stmt->execute([$assetId, $provider ?: null, $policyNumber ?: null, $startDate, $expiryDate, $notes ?: null]);
-                $wId = (int)$pdo->lastInsertId();
-                audit('create', 'warranty', $wId, ['asset_id' => $assetId, 'expiry_date' => $expiryDate]);
-                flash('success', 'Warranty policy added successfully.');
-            } catch (\Throwable $e) {
-                flash('danger', 'Failed to add warranty: ' . $e->getMessage());
-            }
-
-            if (isset($_POST['redirect_to_asset'])) {
-                redirect(url('asset', ['id' => $assetId]));
-            }
-            redirect(url('warranties'));
+            \App\Controllers\AssetOperationController::createWarranty();
+            return;
         }
 
         // --- SPECIFICATION DEFINITION ACTIONS ---
         if ($page === 'spec-def-create') {
-            Auth::requireRole(['Super Admin']);
-            $catId = (int)($_POST['category_id'] ?? 0);
-            $fieldLabel = trim($_POST['field_label'] ?? '');
-            $fieldType = $_POST['field_type'] ?? 'text';
-            $optionsRaw = trim($_POST['field_options'] ?? '');
-
-            if ($catId <= 0 || $fieldLabel === '') {
-                flash('danger', 'Category and Field Label are required.');
-                redirect(url('category-fields', ['id' => $catId]));
-            }
-
-            $fieldName = strtolower(preg_replace('/[^a-zA-Z0-9]+/', '_', trim($fieldLabel)));
-
-            $optionsJson = null;
-            if ($fieldType === 'select' && $optionsRaw !== '') {
-                $opts = array_map('trim', explode(',', $optionsRaw));
-                $opts = array_values(array_filter($opts, fn($v) => $v !== ''));
-                $optionsJson = !empty($opts) ? json_encode($opts) : null;
-            }
-
-            try {
-                $stmt = $pdo->prepare('INSERT INTO category_spec_definitions(category_id, field_name, field_label, field_type, field_options, sort_order) VALUES (?, ?, ?, ?, ?, 0)');
-                $stmt->execute([$catId, $fieldName, $fieldLabel, $fieldType, $optionsJson]);
-                flash('success', "Custom field [{$fieldLabel}] added to category.");
-            } catch (\Throwable $e) {
-                flash('danger', 'Could not add field: ' . $e->getMessage());
-            }
-            redirect(url('category-fields', ['id' => $catId]));
+            \App\Controllers\CatalogProcurementController::createSpecDef();
+            return;
         }
 
         if ($page === 'spec-def-delete') {
-            Auth::requireRole(['Super Admin']);
-            $defId = (int)($_POST['spec_def_id'] ?? 0);
-            $catId = (int)($_POST['category_id'] ?? 0);
-            $pdo->prepare('DELETE FROM category_spec_definitions WHERE id = ?')->execute([$defId]);
-            flash('success', 'Custom specification field removed.');
-            redirect(url('category-fields', ['id' => $catId]));
+            \App\Controllers\CatalogProcurementController::deleteSpecDef();
+            return;
         }
 
         // --- EMPLOYEE CLEARANCE BATCH RETURN ---
         if ($page === 'clearance-batch-return') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $empId = (int)($_POST['employee_id'] ?? 0);
-            $notes = trim($_POST['clearance_notes'] ?? '');
-
-            if ($empId <= 0) {
-                flash('danger', 'Invalid employee specified for clearance.');
-                redirect(url('employees'));
-            }
-
-            $pdo->beginTransaction();
-            try {
-                $stmt = $pdo->prepare('SELECT id, asset_id FROM asset_assignments WHERE employee_id = ? AND returned_at IS NULL FOR UPDATE');
-                $stmt->execute([$empId]);
-                $assignments = $stmt->fetchAll();
-
-                foreach ($assignments as $asn) {
-                    $upAsn = $pdo->prepare('UPDATE asset_assignments SET returned_at = NOW(), condition_in = "good", return_notes = CONCAT("Employee clearance: ", ?), received_by = ? WHERE id = ?');
-                    $upAsn->execute([$notes ?: 'Offboarding', $uid, $asn['id']]);
-
-                    $upAst = $pdo->prepare('UPDATE assets SET status = "available", updated_at = NOW() WHERE id = ?');
-                    $upAst->execute([$asn['asset_id']]);
-
-                    audit('clearance_return', 'asset', (int)$asn['asset_id'], ['employee_id' => $empId]);
-                }
-
-                $upEmp = $pdo->prepare('UPDATE employees SET status = "inactive", updated_at = NOW() WHERE id = ?');
-                $upEmp->execute([$empId]);
-
-                $pdo->commit();
-                audit('employee_clearance_completed', 'employee', $empId, ['returned_count' => count($assignments)]);
-                flash('success', 'Clearance complete: ' . count($assignments) . ' devices returned to stock pool.');
-            } catch (\Throwable $e) {
-                $pdo->rollBack();
-                flash('danger', 'Clearance failed: ' . $e->getMessage());
-            }
-            redirect(url('clearance', ['id' => $empId]));
+            \App\Controllers\AssignmentController::clearanceBatchReturn();
+            return;
         }
 
         // --- BULK IMPORT ACTION ---
         if ($page === 'bulk-import') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            try {
-                if (!isset($_FILES['spreadsheet']) || $_FILES['spreadsheet']['error'] !== UPLOAD_ERR_OK) {
-                    throw new \RuntimeException('Please choose a valid spreadsheet file to upload.');
-                }
-                $result = ImportService::import($_FILES['spreadsheet'], $uid);
-                $_SESSION['_import_result'] = $result;
-                flash('success', "Import finished: {$result['imported']} assets created successfully.");
-            } catch (\Throwable $e) {
-                flash('danger', 'Import failed: ' . $e->getMessage());
-            }
-            redirect(url('import'));
+            \App\Controllers\ImportController::process();
+            return;
         }
 
-        // --- ASSET TRANSFER ACTION ---
+        // --- ASSET LIFECYCLE & ATTACHMENTS ---
         if ($page === 'transfer-asset') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $assetId = (int)($_POST['asset_id'] ?? 0);
-            $toBranchId = (int)($_POST['to_branch_id'] ?? 0);
-            $toEmployeeId = (int)($_POST['to_employee_id'] ?? 0) ?: null;
-            $reason = trim($_POST['reason'] ?? '');
-
-            if ($assetId <= 0 || $toBranchId <= 0) {
-                flash('danger', 'Valid asset and destination branch are required.');
-                redirect(url('asset', ['id' => $assetId]));
-            }
-
-            $pdo->beginTransaction();
-            try {
-                $stmt = $pdo->prepare('SELECT id, branch_id, status FROM assets WHERE id = ? FOR UPDATE');
-                $stmt->execute([$assetId]);
-                $asset = $stmt->fetch();
-
-                if (!$asset) {
-                    throw new \RuntimeException('Asset not found.');
-                }
-                if ($asset['status'] === 'retired') {
-                    throw new \RuntimeException('Cannot transfer retired assets.');
-                }
-
-                $fromBranchId = (int)$asset['branch_id'];
-
-                $curAssignStmt = $pdo->prepare('SELECT id, employee_id FROM asset_assignments WHERE asset_id = ? AND returned_at IS NULL LIMIT 1 FOR UPDATE');
-                $curAssignStmt->execute([$assetId]);
-                $activeAssignment = $curAssignStmt->fetch();
-                $fromEmployeeId = $activeAssignment ? (int)$activeAssignment['employee_id'] : null;
-
-                if ($activeAssignment && $fromEmployeeId !== $toEmployeeId) {
-                    $closeStmt = $pdo->prepare('UPDATE asset_assignments SET returned_at = NOW(), condition_in = "good", return_notes = CONCAT("Transferred: ", ?), received_by = ? WHERE id = ?');
-                    $closeStmt->execute([$reason ?: 'Asset transfer', $uid, $activeAssignment['id']]);
-                }
-
-                $newStatus = 'available';
-                if ($toEmployeeId !== null) {
-                    if (!$activeAssignment || $fromEmployeeId !== $toEmployeeId) {
-                        $newAssign = $pdo->prepare('INSERT INTO asset_assignments(asset_id, employee_id, assigned_by, assigned_at, condition_out, notes) VALUES (?, ?, ?, CURDATE(), "good", ?)');
-                        $newAssign->execute([$assetId, $toEmployeeId, $uid, 'Assigned via transfer: ' . $reason]);
-                    }
-                    $newStatus = 'assigned';
-                }
-
-                $updateAsset = $pdo->prepare('UPDATE assets SET branch_id = ?, status = ?, updated_at = NOW() WHERE id = ?');
-                $updateAsset->execute([$toBranchId, $newStatus, $assetId]);
-
-                $transStmt = $pdo->prepare('INSERT INTO asset_transfers(asset_id, from_branch_id, to_branch_id, from_employee_id, to_employee_id, transferred_by, transfer_date, reason) VALUES (?, ?, ?, ?, ?, ?, NOW(), ?)');
-                $transStmt->execute([$assetId, $fromBranchId, $toBranchId, $fromEmployeeId, $toEmployeeId, $uid, $reason ?: null]);
-
-                $pdo->commit();
-                audit('transfer', 'asset', $assetId, [
-                    'from_branch' => $fromBranchId,
-                    'to_branch'   => $toBranchId,
-                    'from_emp'    => $fromEmployeeId,
-                    'to_emp'      => $toEmployeeId,
-                    'reason'      => $reason
-                ]);
-
-                flash('success', 'Asset transferred successfully.');
-            } catch (\Throwable $e) {
-                $pdo->rollBack();
-                flash('danger', 'Transfer failed: ' . $e->getMessage());
-            }
-            redirect(url('asset', ['id' => $assetId]));
+            \App\Controllers\AssetOperationController::transfer();
+            return;
         }
 
         // --- ATTACHMENT ACTIONS ---
         if ($page === 'attachment-upload') {
-            $entityType = $_POST['entity_type'] ?? '';
-            $entityId = (int)($_POST['entity_id'] ?? 0);
-            $role = $_POST['file_role'] ?? 'document';
-
-            if (!in_array($entityType, ['asset', 'purchase', 'maintenance'], true) || $entityId <= 0) {
-                flash('danger', 'Invalid target entity for attachment.');
-                redirect(url('dashboard'));
-            }
-
-            try {
-                if (!isset($_FILES['attachment']) || $_FILES['attachment']['error'] !== UPLOAD_ERR_OK) {
-                    throw new \RuntimeException('Please choose a valid file to upload.');
-                }
-                UploadService::store($_FILES['attachment'], $entityType, $entityId, $role, $uid);
-                flash('success', 'File attached successfully.');
-            } catch (\Throwable $e) {
-                flash('danger', 'Upload failed: ' . $e->getMessage());
-            }
-
-            if ($entityType === 'asset') {
-                redirect(url('asset', ['id' => $entityId]));
-            }
-            if ($entityType === 'purchase') {
-                redirect(url('purchases'));
-            }
-            redirect(url('dashboard'));
+            \App\Controllers\AssetOperationController::uploadAttachment();
+            return;
         }
 
         if ($page === 'attachment-delete') {
-            $attId = (int)($_POST['attachment_id'] ?? 0);
-            $assetId = (int)($_POST['asset_id'] ?? 0);
-            try {
-                UploadService::delete($attId, $uid);
-                flash('success', 'Attachment removed.');
-            } catch (\Throwable $e) {
-                flash('danger', 'Could not delete attachment.');
-            }
-            redirect(url('asset', ['id' => $assetId]));
+            \App\Controllers\AssetOperationController::deleteAttachment();
+            return;
         }
 
-        // --- BRANCH ACTIONS ---
         if ($page === 'branch-create') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $code = strtoupper(trim($_POST['code'] ?? ''));
-            $name = trim($_POST['name'] ?? '');
-            $country = trim($_POST['country'] ?? '');
-            $city = trim($_POST['city'] ?? '');
-            $address = trim($_POST['address'] ?? '');
-
-            if ($code === '' || $name === '' || $country === '' || $city === '') {
-                flash('danger', 'Branch code, name, country, and city are required.');
-                redirect(url('branches'));
-            }
-
-            try {
-                $stmt = $pdo->prepare('INSERT INTO branches(code, name, country, city, address, is_active) VALUES (?, ?, ?, ?, ?, 1)');
-                $stmt->execute([$code, $name, $country, $city, $address ?: null]);
-                $id = (int)$pdo->lastInsertId();
-                audit('create', 'branch', $id, ['code' => $code, 'name' => $name]);
-                flash('success', "Branch [{$code}] created successfully.");
-            } catch (\Throwable $e) {
-                flash('danger', 'Failed to create branch: ' . $e->getMessage());
-            }
-            redirect(url('branches'));
+            \App\Controllers\OrganizationController::createBranch();
+            return;
         }
 
         if ($page === 'branch-toggle') {
-            Auth::requireRole(['Super Admin']);
-            $id = (int)($_POST['id'] ?? 0);
-            $stmt = $pdo->prepare('UPDATE branches SET is_active = IF(is_active=1, 0, 1) WHERE id = ?');
-            $stmt->execute([$id]);
-            audit('toggle_status', 'branch', $id);
-            flash('success', 'Branch status updated.');
-            redirect(url('branches'));
+            \App\Controllers\OrganizationController::toggleBranch();
+            return;
         }
 
         // --- DEPARTMENT ACTIONS ---
         if ($page === 'department-create') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $name = trim($_POST['name'] ?? '');
-            if ($name === '') {
-                flash('danger', 'Department name is required.');
-                redirect(url('departments'));
-            }
-
-            try {
-                $stmt = $pdo->prepare('INSERT INTO departments(name, is_active) VALUES (?, 1)');
-                $stmt->execute([$name]);
-                $id = (int)$pdo->lastInsertId();
-                audit('create', 'department', $id, ['name' => $name]);
-                flash('success', "Department [{$name}] added.");
-            } catch (\Throwable $e) {
-                flash('danger', 'Failed to add department: ' . $e->getMessage());
-            }
-            redirect(url('departments'));
+            \App\Controllers\OrganizationController::createDepartment();
+            return;
         }
 
         if ($page === 'department-toggle') {
-            Auth::requireRole(['Super Admin']);
-            $id = (int)($_POST['id'] ?? 0);
-            $stmt = $pdo->prepare('UPDATE departments SET is_active = IF(is_active=1, 0, 1) WHERE id = ?');
-            $stmt->execute([$id]);
-            audit('toggle_status', 'department', $id);
-            flash('success', 'Department status updated.');
-            redirect(url('departments'));
+            \App\Controllers\OrganizationController::toggleDepartment();
+            return;
         }
 
         // --- CATEGORY ACTIONS ---
         if ($page === 'category-create') {
-            Auth::requireRole(['Super Admin']);
-            $code = (int)($_POST['code'] ?? -1);
-            $name = trim($_POST['name'] ?? '');
-            $desc = trim($_POST['description'] ?? '');
-
-            if ($code < 0 || $code > 9 || $name === '') {
-                flash('danger', 'Category code must be a digit between 0 and 9, and name is required.');
-                redirect(url('categories'));
-            }
-
-            try {
-                $stmt = $pdo->prepare('INSERT INTO asset_categories(code, name, description, is_active) VALUES (?, ?, ?, 1)');
-                $stmt->execute([$code, $name, $desc ?: null]);
-                $id = (int)$pdo->lastInsertId();
-                audit('create', 'category', $id, ['code' => $code, 'name' => $name]);
-                flash('success', "Category [{$code} - {$name}] created.");
-            } catch (\Throwable $e) {
-                flash('danger', 'Failed to create category: ' . $e->getMessage());
-            }
-            redirect(url('categories'));
+            \App\Controllers\CatalogProcurementController::createCategory();
+            return;
         }
 
         if ($page === 'category-toggle') {
-            Auth::requireRole(['Super Admin']);
-            $id = (int)($_POST['id'] ?? 0);
-            $stmt = $pdo->prepare('UPDATE asset_categories SET is_active = IF(is_active=1, 0, 1) WHERE id = ?');
-            $stmt->execute([$id]);
-            audit('toggle_status', 'category', $id);
-            flash('success', 'Category status updated.');
-            redirect(url('categories'));
+            \App\Controllers\CatalogProcurementController::toggleCategory();
+            return;
         }
+
+        // --- ORGANIZATION & DIRECTORY ACTIONS ---
 
         // --- EMPLOYEE ACTIONS ---
         if ($page === 'employee-create') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $code = trim($_POST['employee_code'] ?? '');
-            $name = trim($_POST['name'] ?? '');
-            $email = trim($_POST['email'] ?? '');
-            $phone = trim($_POST['phone'] ?? '');
-            $deptId = (int)($_POST['department_id'] ?? 0) ?: null;
-            $branchId = (int)($_POST['branch_id'] ?? 0) ?: null;
-            $jobTitle = trim($_POST['job_title'] ?? '');
-
-            if ($code === '' || $name === '') {
-                flash('danger', 'Employee ID code and name are required.');
-                redirect(url('employees'));
-            }
-
-            try {
-                $stmt = $pdo->prepare('INSERT INTO employees(employee_code, name, email, phone, department_id, branch_id, job_title, status) VALUES (?, ?, ?, ?, ?, ?, ?, "active")');
-                $stmt->execute([$code, $name, $email ?: null, $phone ?: null, $deptId, $branchId, $jobTitle ?: null]);
-                $id = (int)$pdo->lastInsertId();
-                audit('create', 'employee', $id, ['employee_code' => $code, 'name' => $name]);
-                flash('success', "Employee [{$name}] registered.");
-            } catch (\Throwable $e) {
-                flash('danger', 'Failed to add employee: ' . $e->getMessage());
-            }
-            redirect(url('employees'));
+            \App\Controllers\OrganizationController::createEmployee();
+            return;
         }
 
         if ($page === 'employee-status') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $id = (int)($_POST['id'] ?? 0);
-            $status = $_POST['status'] ?? 'active';
-            if (in_array($status, ['active', 'inactive', 'terminated'], true)) {
-                $stmt = $pdo->prepare('UPDATE employees SET status = ? WHERE id = ?');
-                $stmt->execute([$status, $id]);
-                audit('status_change', 'employee', $id, ['status' => $status]);
-                flash('success', 'Employee status updated.');
-            }
-            redirect(url('employees'));
+            \App\Controllers\OrganizationController::updateEmployeeStatus();
+            return;
         }
 
         // --- ASSET ACTIONS ---
@@ -710,87 +297,29 @@ final class Router
         }
 
         if ($page === 'assign') {
-            $pdo->beginTransaction();
-            try {
-                $a = $pdo->prepare('SELECT status FROM assets WHERE id=? FOR UPDATE');
-                $a->execute([(int)$_POST['asset_id']]);
-                $st = $a->fetchColumn();
-                if (!$st || $st !== 'available') {
-                    throw new \RuntimeException('Asset is not available.');
-                }
-
-                $s = $pdo->prepare('INSERT INTO asset_assignments(asset_id, employee_id, assigned_by, assigned_at, condition_out, notes) VALUES(?,?,?,?,?,?)');
-                $s->execute([(int)$_POST['asset_id'], (int)$_POST['employee_id'], $uid, $_POST['assigned_at'] ?: date('Y-m-d'), $_POST['condition_out'] ?? 'good', $_POST['notes'] ?? null]);
-
-                $pdo->prepare("UPDATE assets SET status='assigned', updated_at=NOW() WHERE id=?")->execute([(int)$_POST['asset_id']]);
-                $pdo->commit();
-
-                audit('assign', 'asset', (int)$_POST['asset_id'], ['employee_id' => (int)$_POST['employee_id']]);
-                flash('success', 'Asset assigned successfully.');
-            } catch (\Throwable $e) {
-                $pdo->rollBack();
-                flash('danger', $e->getMessage());
-            }
-            redirect(url('assignments'));
+            \App\Controllers\AssignmentController::assign();
+            return;
         }
 
         if ($page === 'return-asset') {
-            $pdo->beginTransaction();
-            try {
-                $s = $pdo->prepare('UPDATE asset_assignments SET returned_at=?, condition_in=?, return_notes=?, received_by=? WHERE id=? AND returned_at IS NULL');
-                $s->execute([date('Y-m-d H:i:s'), $_POST['condition_in'] ?? 'good', $_POST['return_notes'] ?? null, $uid, (int)$_POST['assignment_id']]);
-
-                $pdo->prepare("UPDATE assets SET status='available', condition_status=?, updated_at=NOW() WHERE id=?")->execute([$_POST['condition_in'] ?? 'good', (int)$_POST['asset_id']]);
-                $pdo->commit();
-
-                audit('return', 'asset', (int)$_POST['asset_id']);
-                flash('success', 'Asset returned to available pool.');
-            } catch (\Throwable $e) {
-                $pdo->rollBack();
-                flash('danger', 'Return failed: ' . $e->getMessage());
-            }
-            redirect(url('assignments'));
+            \App\Controllers\AssetOperationController::returnAsset();
+            return;
         }
 
         if ($page === 'verify-asset') {
-            $pdo->prepare('INSERT INTO inventory_verifications(session_id, asset_id, result, condition_found, notes, verified_by, verified_at) VALUES(?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE result=VALUES(result), condition_found=VALUES(condition_found), notes=VALUES(notes), verified_by=VALUES(verified_by), verified_at=NOW()')
-                ->execute([(int)$_POST['session_id'], (int)$_POST['asset_id'], $_POST['result'] ?? 'verified', $_POST['condition_found'] ?? 'good', $_POST['notes'] ?? null, $uid]);
-            flash('success', 'Verification record updated.');
-            redirect(url('inventory', ['session_id' => (int)$_POST['session_id']]));
+            \App\Controllers\MaintenanceController::verifyAsset();
+            return;
         }
 
         if ($page === 'maintenance-create') {
-            $pdo->prepare('INSERT INTO maintenance_records(asset_id, issue, description, status, cost, currency, opened_at, created_by) VALUES(?,?,?,?,?,?,?,?)')
-                ->execute([(int)$_POST['asset_id'], $_POST['issue'], $_POST['description'] ?? null, $_POST['status'] ?? 'open', $_POST['cost'] ?: null, $_POST['currency'] ?? 'USD', $_POST['opened_at'] ?: date('Y-m-d'), $uid]);
-            $pdo->prepare("UPDATE assets SET status='maintenance', updated_at=NOW() WHERE id=?")->execute([(int)$_POST['asset_id']]);
-            flash('success', 'Maintenance record created.');
-            redirect(url('maintenance'));
+            \App\Controllers\MaintenanceController::store();
+            return;
         }
 
         // --- MAINTENANCE TICKET ACTIONS ---
         if ($page === 'maintenance-update') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $ticketId = (int)($_POST['ticket_id'] ?? 0);
-            $status = $_POST['status'] ?? 'in_progress';
-            $vendorId = (int)($_POST['vendor_id'] ?? 0) ?: null;
-            $cost = is_numeric($_POST['cost'] ?? null) ? (float)$_POST['cost'] : null;
-            $notes = trim($_POST['notes'] ?? '');
-
-            if ($ticketId <= 0) {
-                flash('danger', 'Invalid maintenance record.');
-                redirect(url('maintenance'));
-            }
-
-            try {
-                $stmt = $pdo->prepare('UPDATE maintenance_records SET status = ?, vendor_id = ?, cost = ?, notes = CONCAT(IFNULL(notes, ""), "\n", ?), updated_at = NOW() WHERE id = ?');
-                $stmt->execute([$status, $vendorId, $cost, $notes ? date('Y-m-d H:i') . ": {$notes}" : '', $ticketId]);
-
-                audit('update_maintenance', 'maintenance', $ticketId, ['status' => $status, 'cost' => $cost]);
-                flash('success', 'Maintenance ticket updated.');
-            } catch (\Throwable $e) {
-                flash('danger', 'Failed to update ticket: ' . $e->getMessage());
-            }
-            redirect(url('maintenance'));
+            \App\Controllers\MaintenanceController::update();
+            return;
         }
 
         // --- SITE SETTINGS & BRANDING ---
@@ -804,59 +333,15 @@ final class Router
             \App\Controllers\SettingsController::sendTestMail();
             return;
         }
-
         if ($page === 'maintenance-resolve') {
-            Auth::requireRole(['Super Admin', 'IT Administrator']);
-            $ticketId = (int)($_POST['ticket_id'] ?? 0);
-            $assetId = (int)($_POST['asset_id'] ?? 0);
-            $resolution = $_POST['resolution'] ?? 'repaired'; // repaired, irreparable
-            $finalCost = is_numeric($_POST['final_cost'] ?? null) ? (float)$_POST['final_cost'] : 0.00;
-            $notes = trim($_POST['completion_notes'] ?? '');
-
-            if ($ticketId <= 0 || $assetId <= 0) {
-                flash('danger', 'Invalid ticket or asset ID.');
-                redirect(url('maintenance'));
-            }
-
-            $pdo->beginTransaction();
-            try {
-                // Close ticket
-                $closeTicket = $pdo->prepare('UPDATE maintenance_records SET status = "completed", cost = ?, closed_at = NOW(), notes = CONCAT(IFNULL(notes, ""), "\n[Closed ", CURDATE(), "]: ", ?), updated_at = NOW() WHERE id = ?');
-                $closeTicket->execute([$finalCost, $notes ?: 'Service completed.', $ticketId]);
-
-                // Update asset status
-                if ($resolution === 'irreparable') {
-                    $upAsset = $pdo->prepare('UPDATE assets SET status = "retired", condition_status = "damaged", retired_at = NOW(), updated_at = NOW() WHERE id = ?');
-                    $upAsset->execute([$assetId]);
-
-                    $insDisp = $pdo->prepare('INSERT INTO asset_disposals(asset_id, disposal_date, disposal_method, salvage_value, currency, reason, authorized_by, created_at) VALUES (?, CURDATE(), "scrapped", 0.00, "USD", ?, ?, NOW())');
-                    $insDisp->execute([$assetId, 'Decommissioned following failed maintenance ticket #' . $ticketId, $uid]);
-                } else {
-                    $newCondition = $_POST['condition_status'] ?? 'good';
-                    $upAsset = $pdo->prepare('UPDATE assets SET status = "available", condition_status = ?, updated_at = NOW() WHERE id = ?');
-                    $upAsset->execute([$newCondition, $assetId]);
-                }
-
-                // Optional repair invoice upload
-                if (isset($_FILES['invoice']) && $_FILES['invoice']['error'] === UPLOAD_ERR_OK) {
-                    UploadService::store($_FILES['invoice'], 'maintenance', $ticketId, 'invoice', $uid);
-                }
-
-                $pdo->commit();
-                audit('resolve_maintenance', 'maintenance', $ticketId, ['resolution' => $resolution, 'final_cost' => $finalCost]);
-                flash('success', 'Ticket closed. Asset returned to ' . ($resolution === 'irreparable' ? 'retired' : 'available') . ' pool.');
-            } catch (\Throwable $e) {
-                $pdo->rollBack();
-                flash('danger', 'Failed to close ticket: ' . $e->getMessage());
-            }
-            redirect(url('maintenance'));
+            \App\Controllers\MaintenanceController::resolve();
+            return;
         }
 
+        // --- INVENTORY AUDIT SESSIONS ---
         if ($page === 'inventory-create') {
-            $pdo->prepare("INSERT INTO inventory_sessions(name, branch_id, started_by, status, started_at) VALUES(?,?,?,'in_progress',NOW())")->execute([$_POST['name'], (int)$_POST['branch_id'], $uid]);
-            $id = (int)$pdo->lastInsertId();
-            flash('success', 'Inventory session initiated.');
-            redirect(url('inventory', ['session_id' => $id]));
+            \App\Controllers\InventoryAuditController::createSession();
+            return;
         }
 
         redirect(url('dashboard'));
@@ -891,12 +376,6 @@ final class Router
             case 'asset-create':
                 self::assetForm();
                 break;
-            case 'asset':
-                self::assetDetail();
-                break;
-            case 'import':
-                self::importView();
-                break;
             case 'transfers':
                 self::transfersView();
                 break;
@@ -909,12 +388,6 @@ final class Router
             case 'clearance':
                 self::clearanceView();
                 break;
-            case 'vendors':
-                self::vendorsView();
-                break;
-            case 'purchases':
-                self::purchasesView();
-                break;
             case 'warranties':
                 self::warrantiesView();
                 break;
@@ -924,17 +397,8 @@ final class Router
             case 'departments':
                 self::departmentsView();
                 break;
-            case 'categories':
-                self::categoriesView();
-                break;
-            case 'category-fields':
-                self::categoryFieldsView();
-                break;
             case 'assignments':
                 self::assignments();
-                break;
-            case 'inventory':
-                self::inventory();
                 break;
             case 'maintenance':
                 self::maintenance();
@@ -1241,705 +705,7 @@ final class Router
         <?php });
     }
 
-    private static function assetDetail(): void
-    {
-        $id = (int)($_GET['id'] ?? 0);
-        $pdo = Database::pdo();
-        $s = $pdo->prepare('
-            SELECT a.*, c.code as category_code, b.name as branch, b.code as branch_code, c.name as category, 
-                   e.name as employee, e.id as employee_id, p.po_number, p.purchase_date, v.name as vendor_name
-            FROM assets a 
-            JOIN branches b ON b.id=a.branch_id 
-            JOIN asset_categories c ON c.id=a.category_id 
-            LEFT JOIN asset_assignments aa ON aa.asset_id=a.id AND aa.returned_at IS NULL 
-            LEFT JOIN employees e ON e.id=aa.employee_id 
-            LEFT JOIN purchases p ON p.id=a.purchase_id
-            LEFT JOIN vendors v ON v.id=p.vendor_id
-            WHERE a.id=?
-        ');
-        $s->execute([$id]);
-        $a = $s->fetch();
 
-        if (!$a) {
-            http_response_code(404);
-            self::layout('Asset Not Found', fn() => print('<div class="alert alert-danger">Asset not found.</div>'));
-            return;
-        }
-
-        $cost = (float)($a['unit_cost'] ?? 0);
-        $startDate = $a['purchase_date'] ?: $a['created_at'];
-        $deprec = DepreciationService::calculate($cost, $startDate, (int)$a['category_code']);
-
-        $dispStmt = $pdo->prepare('SELECT d.*, u.name as user_name FROM asset_disposals d JOIN users u ON u.id = d.authorized_by WHERE d.asset_id = ?');
-        $dispStmt->execute([$id]);
-        $disposal = $dispStmt->fetch();
-
-        $specStmt = $pdo->prepare('SELECT d.field_label, d.field_type, v.field_value FROM category_spec_definitions d LEFT JOIN asset_spec_values v ON v.spec_def_id = d.id AND v.asset_id = ? WHERE d.category_id = ? ORDER BY d.sort_order, d.id ASC');
-        $specStmt->execute([$id, $a['category_id']]);
-        $specs = $specStmt->fetchAll();
-
-        $wStmt = $pdo->prepare('SELECT * FROM warranties WHERE asset_id = ? ORDER BY expiry_date DESC');
-        $wStmt->execute([$id]);
-        $warranties = $wStmt->fetchAll();
-
-        $attStmt = $pdo->prepare('SELECT at.*, u.name as uploader_name FROM attachments at JOIN users u ON u.id=at.uploaded_by WHERE at.entity_type="asset" AND at.entity_id=? ORDER BY at.id DESC');
-        $attStmt->execute([$id]);
-        $attachments = $attStmt->fetchAll();
-
-        $tStmt = $pdo->prepare('SELECT t.*, fb.name as from_branch_name, fb.code as from_branch_code, tb.name as to_branch_name, tb.code as to_branch_code, fe.name as from_emp_name, te.name as to_emp_name, u.name as user_name FROM asset_transfers t JOIN branches fb ON fb.id=t.from_branch_id JOIN branches tb ON tb.id=t.to_branch_id LEFT JOIN employees fe ON fe.id=t.from_employee_id LEFT JOIN employees te ON te.id=t.to_employee_id JOIN users u ON u.id=t.transferred_by WHERE t.asset_id=? ORDER BY t.transfer_date DESC');
-        $tStmt->execute([$id]);
-        $transfers = $tStmt->fetchAll();
-
-        try {
-            // Check available columns in audit_logs
-            $cols = $pdo->query("SHOW COLUMNS FROM audit_logs")->fetchAll(\PDO::FETCH_COLUMN);
-            $typeCol = in_array('entity_type', $cols, true) ? 'entity_type' : (in_array('target_type', $cols, true) ? 'target_type' : (in_array('table_name', $cols, true) ? 'table_name' : null));
-            $idCol = in_array('entity_id', $cols, true) ? 'entity_id' : (in_array('target_id', $cols, true) ? 'target_id' : (in_array('row_id', $cols, true) ? 'row_id' : null));
-
-            if ($typeCol && $idCol) {
-                $auditStmt = $pdo->prepare("SELECT al.*, u.name as user_name FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE al.`{$typeCol}` = 'asset' AND al.`{$idCol}` = ? ORDER BY al.id DESC LIMIT 30");
-                $auditStmt->execute([$id]);
-                $assetAuditLogs = $auditStmt->fetchAll();
-            } else {
-                $auditStmt = $pdo->prepare("SELECT al.*, u.name as user_name FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE al.details LIKE ? ORDER BY al.id DESC LIMIT 30");
-                $auditStmt->execute(['%"asset_id":' . $id . '%']);
-                $assetAuditLogs = $auditStmt->fetchAll();
-            }
-        } catch (\Throwable $e) {
-            $assetAuditLogs = [];
-        }
-
-
-        $branches = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll();
-        $employees = $pdo->query('SELECT id, name, employee_code FROM employees WHERE status="active" ORDER BY name')->fetchAll();
-
-        self::layout($a['asset_tag'], function () use ($a, $cost, $deprec, $disposal, $specs, $warranties, $attachments, $transfers, $branches, $employees, $assetAuditLogs) { ?>
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <div>
-                    <h3 class="fw-bold mb-0"><?= e($a['name']) ?></h3>
-                    <div class="text-secondary"><?= e($a['asset_tag']) ?> · <?= e($a['category']) ?></div>
-                </div>
-                <div class="d-flex gap-2">
-                    <?php if ($a['status'] !== 'retired' && $a['status'] !== 'missing'): ?>
-                        <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#disposeModal">Decommission / Dispose</button>
-                    <?php endif; ?>
-                    <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#warrantyModal">+ Add Warranty</button>
-                    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#transferModal">Transfer Asset</button>
-                    <a class="btn btn-outline-primary" href="<?= url('label', ['id' => $a['id']]) ?>">Print Asset Label</a>
-                </div>
-            </div>
-
-            <div class="card shadow-sm mb-4">
-                <div class="card-body">
-                    <div class="row g-3">
-                        <div class="col-md-4">
-                            <div class="text-secondary small">Asset Tag (Permanent)</div>
-                            <strong class="font-monospace fs-5"><?= e($a['asset_tag']) ?></strong>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="text-secondary small">Status</div>
-                            <div><?= status_badge($a['status']) ?></div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="text-secondary small">Current Custody</div>
-                            <div>
-                                <?php if (!empty($a['employee'])): ?>
-                                    <a href="<?= url('employee', ['id' => $a['employee_id']]) ?>" class="fw-bold"><?= e($a['employee']) ?></a>
-                                <?php else: ?>
-                                    <span class="text-secondary">Unallocated (In Stock)</span>
-                                <?php endif; ?>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="text-secondary small">Manufacturer / Model</div>
-                            <div><?= e($a['manufacturer'] ?? '—') ?> <?= e($a['model'] ?? '') ?></div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="text-secondary small">Serial Number</div>
-                            <div class="font-monospace"><?= e($a['serial_number'] ?? 'N/A') ?></div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="text-secondary small">Current Office / Branch</div>
-                            <span class="badge text-bg-dark font-monospace"><?= e($a['branch_code']) ?></span> <?= e($a['branch']) ?>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="text-secondary small">Unit Cost</div>
-                            <div><?= $a['unit_cost'] ? e($a['currency'] . ' ' . number_format((float)$a['unit_cost'], 2)) : '—' ?></div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="text-secondary small">Procurement / PO</div>
-                            <div>
-                                <?php if (!empty($a['po_number'])): ?>
-                                    <span class="font-monospace fw-semibold"><?= e($a['po_number']) ?></span> (<?= e($a['vendor_name'] ?? 'Vendor') ?>)
-                                <?php else: ?>
-                                    <span class="text-secondary">Direct Purchase</span>
-                                <?php endif; ?>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="text-secondary small">Condition</div>
-                            <div class="text-capitalize"><?= e($a['condition_status']) ?></div>
-                        </div>
-                        <?php if (!empty($a['notes'])): ?>
-                            <div class="col-12">
-                                <div class="text-secondary small">Notes</div>
-                                <div><?= nl2br(e($a['notes'])) ?></div>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
-
-            <?php if ($cost > 0.0): ?>
-                <div class="card shadow-sm mb-4">
-                    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>Straight-Line Depreciation & Valuation</span>
-                        <span class="badge bg-secondary"><?= $deprec['useful_months'] ?> Months Lifespan</span>
-                    </div>
-                    <div class="card-body">
-                        <div class="row g-3 mb-3">
-                            <div class="col-md-3">
-                                <div class="text-secondary small">Initial Asset Cost</div>
-                                <div class="fs-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['initial_cost'], 2) ?></div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="text-secondary small">Current Book Value</div>
-                                <div class="fs-5 fw-bold text-success"><?= e($a['currency']) ?> <?= number_format($deprec['current_value'], 2) ?></div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="text-secondary small">Accumulated Depreciation</div>
-                                <div class="fs-5 fw-bold text-danger"><?= e($a['currency']) ?> <?= number_format($deprec['accumulated'], 2) ?></div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="text-secondary small">Monthly Depreciation Rate</div>
-                                <div class="fs-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['monthly_rate'], 2) ?>/mo</div>
-                            </div>
-                        </div>
-                        <div class="text-secondary small mb-1">
-                            Depreciation Progress: <?= $deprec['depreciated_pct'] ?>% (Asset Age: <?= $deprec['age_months'] ?> of <?= $deprec['useful_months'] ?> months)
-                        </div>
-                        <div class="progress" style="height: 10px;">
-                            <div class="progress-bar bg-warning" role="progressbar" style="width: <?= $deprec['depreciated_pct'] ?>%;"></div>
-                        </div>
-                    </div>
-                </div>
-            <?php endif; ?>
-
-            <?php if ($disposal): ?>
-                <div class="card shadow-sm mb-4 border-danger">
-                    <div class="card-header bg-danger-subtle fw-bold text-danger">
-                        Decommissioned / Disposed Asset Record
-                    </div>
-                    <div class="card-body">
-                        <div class="row g-3">
-                            <div class="col-md-3">
-                                <div class="text-secondary small">Disposal Date</div>
-                                <div class="fw-semibold"><?= e($disposal['disposal_date']) ?></div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="text-secondary small">Method</div>
-                                <span class="badge text-bg-danger text-uppercase"><?= e(str_replace('_', ' ', $disposal['disposal_method'])) ?></span>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="text-secondary small">Salvage / Recovered Value</div>
-                                <div class="fw-bold"><?= e($disposal['currency']) ?> <?= number_format((float)$disposal['salvage_value'], 2) ?></div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="text-secondary small">Authorized By</div>
-                                <div><?= e($disposal['user_name']) ?></div>
-                            </div>
-                            <div class="col-12">
-                                <div class="text-secondary small">Reason / Authorization Notes</div>
-                                <div class="p-2 border rounded bg-light"><?= nl2br(e($disposal['reason'])) ?></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            <?php endif; ?>
-
-            <?php if (!empty($specs)): ?>
-                <div class="card shadow-sm mb-4">
-                    <div class="card-header bg-white fw-bold">Hardware Specifications (<?= e($a['category']) ?>)</div>
-                    <div class="card-body">
-                        <div class="row g-3">
-                            <?php foreach ($specs as $sp): ?>
-                                <div class="col-md-3">
-                                    <div class="text-secondary small"><?= e($sp['field_label']) ?></div>
-                                    <div class="fw-semibold"><?= e($sp['field_value'] ?? '—') ?></div>
-                                </div>
-                            <?php endforeach; ?>
-                        </div>
-                    </div>
-                </div>
-            <?php endif; ?>
-
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                    <span>Warranty Coverage</span>
-                    <button class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#warrantyModal">+ Add Warranty</button>
-                </div>
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead>
-                            <tr>
-                                <th>Provider</th>
-                                <th>Policy #</th>
-                                <th>Start Date</th>
-                                <th>Expiry Date</th>
-                                <th>Coverage Notes</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php if (empty($warranties)): ?>
-                                <tr>
-                                    <td colspan="6" class="text-center text-secondary py-3">No warranty policies registered for this device.</td>
-                                </tr>
-                            <?php endif; ?>
-                            <?php foreach ($warranties as $w): ?>
-                                <tr>
-                                    <td class="fw-semibold"><?= e($w['provider'] ?? 'OEM') ?></td>
-                                    <td class="font-monospace small"><?= e($w['policy_number'] ?? '—') ?></td>
-                                    <td><?= e($w['start_date'] ?? '—') ?></td>
-                                    <td><?= e($w['expiry_date']) ?></td>
-                                    <td class="small"><?= e($w['notes'] ?? '—') ?></td>
-                                    <td>
-                                        <?php
-                                        $exp = strtotime($w['expiry_date']);
-                                        $now = time();
-                                        if ($exp < $now) {
-                                            echo '<span class="badge text-bg-danger">Expired</span>';
-                                        } elseif ($exp - $now <= 30 * 86400) {
-                                            echo '<span class="badge text-bg-warning">Expiring Soon</span>';
-                                        } else {
-                                            echo '<span class="badge text-bg-success">Active</span>';
-                                        }
-                                        ?>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                    <span>Transfer & Relocation History</span>
-                    <span class="badge bg-secondary"><?= count($transfers) ?> Moves</span>
-                </div>
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead>
-                            <tr>
-                                <th>Date & Time</th>
-                                <th>Route (From → To)</th>
-                                <th>Custody (From → To)</th>
-                                <th>Reason / Notes</th>
-                                <th>Authorized By</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php if (empty($transfers)): ?>
-                                <tr>
-                                    <td colspan="5" class="text-center text-secondary py-3">No transfer history recorded for this asset.</td>
-                                </tr>
-                            <?php endif; ?>
-                            <?php foreach ($transfers as $tr): ?>
-                                <tr>
-                                    <td><?= e($tr['transfer_date']) ?></td>
-                                    <td>
-                                        <span class="badge text-bg-light border font-monospace"><?= e($tr['from_branch_code']) ?></span>
-                                        →
-                                        <span class="badge text-bg-dark font-monospace"><?= e($tr['to_branch_code']) ?></span>
-                                    </td>
-                                    <td>
-                                        <?= e($tr['from_emp_name'] ?? 'In Stock') ?>
-                                        →
-                                        <strong><?= e($tr['to_emp_name'] ?? 'In Stock') ?></strong>
-                                    </td>
-                                    <td><?= e($tr['reason'] ?? '—') ?></td>
-                                    <td><?= e($tr['user_name']) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- Asset Audit Event History -->
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                    <span>Audit Trail Log</span>
-                    <span class="badge bg-secondary"><?= count($assetAuditLogs) ?> Logged Events</span>
-                </div>
-                <div class="table-responsive">
-                    <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.85rem;">
-                        <thead>
-                            <tr>
-                                <th>Timestamp</th>
-                                <th>Action</th>
-                                <th>Actor</th>
-                                <th>IP</th>
-                                <th>Snapshot Payload</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php if (empty($assetAuditLogs)): ?>
-                                <tr>
-                                    <td colspan="5" class="text-center text-secondary py-3">No audit trail records for this asset.</td>
-                                </tr>
-                            <?php endif; ?>
-                            <?php foreach ($assetAuditLogs as $log): ?>
-                                <tr>
-                                    <td class="font-monospace text-secondary small"><?= e($log['created_at']) ?></td>
-                                    <td><span class="badge text-bg-light border text-capitalize"><?= e(str_replace('_', ' ', $log['action'])) ?></span></td>
-                                    <td><?= e($log['user_name'] ?? 'System') ?></td>
-                                    <td class="font-monospace small"><?= e($log['ip_address'] ?? '—') ?></td>
-                                    <td><code><?= e($log['details'] ?? '—') ?></code></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="row g-4">
-                <div class="col-lg-4">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold">Attach Photo or Invoice</div>
-                        <div class="card-body">
-                            <form method="post" action="<?= url('attachment-upload') ?>" enctype="multipart/form-data">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="entity_type" value="asset">
-                                <input type="hidden" name="entity_id" value="<?= $a['id'] ?>">
-
-                                <div class="mb-3">
-                                    <label class="form-label">Attachment Type</label>
-                                    <select class="form-select" name="file_role" required>
-                                        <option value="photo">Device Photograph</option>
-                                        <option value="invoice">Purchase Invoice</option>
-                                        <option value="document">Warranty / Manual / Document</option>
-                                    </select>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Select File (JPG, PNG, WebP, PDF)</label>
-                                    <input class="form-control" type="file" name="attachment" accept=".jpg,.jpeg,.png,.webp,.pdf" required>
-                                    <div class="form-text">Max file size: <?= (int)($_ENV['UPLOAD_MAX_MB'] ?? 8) ?>MB</div>
-                                </div>
-                                <button class="btn btn-primary w-100">Upload Attachment</button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-8">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                            <span>Uploaded Files & Photos</span>
-                            <span class="badge bg-secondary"><?= count($attachments) ?> Files</span>
-                        </div>
-                        <div class="card-body">
-                            <?php if (empty($attachments)): ?>
-                                <div class="text-center text-secondary py-4">No attachments uploaded yet for this asset.</div>
-                            <?php else: ?>
-                                <div class="row g-3">
-                                    <?php foreach ($attachments as $att): ?>
-                                        <div class="col-md-6 col-xl-4">
-                                            <div class="card h-100 border">
-                                                <?php if (str_starts_with($att['mime_type'], 'image/')): ?>
-                                                    <a href="<?= url('attachment', ['id' => $att['id']]) ?>" target="_blank">
-                                                        <img src="<?= url('attachment', ['id' => $att['id']]) ?>" class="card-img-top" style="height: 140px; object-fit: cover;" alt="<?= e($att['original_name']) ?>">
-                                                    </a>
-                                                <?php else: ?>
-                                                    <div class="d-flex align-items-center justify-content-center bg-light text-secondary" style="height: 140px;">
-                                                        <span class="fs-1 font-monospace">PDF</span>
-                                                    </div>
-                                                <?php endif; ?>
-                                                <div class="card-body p-2 d-flex flex-column justify-content-between">
-                                                    <div>
-                                                        <span class="badge text-bg-light border text-capitalize mb-1"><?= e($att['file_role']) ?></span>
-                                                        <div class="small fw-bold text-truncate" title="<?= e($att['original_name']) ?>"><?= e($att['original_name']) ?></div>
-                                                        <div class="text-secondary" style="font-size: 0.75rem;"><?= round($att['file_size'] / 1024, 1) ?> KB · <?= e($att['created_at']) ?></div>
-                                                    </div>
-                                                    <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
-                                                        <a href="<?= url('attachment', ['id' => $att['id']]) ?>" target="_blank" class="btn btn-sm btn-outline-primary">View</a>
-                                                        <form method="post" action="<?= url('attachment-delete') ?>" onsubmit="return confirm('Delete this attachment permanently?');">
-                                                            <?= csrf_field() ?>
-                                                            <input type="hidden" name="attachment_id" value="<?= $att['id'] ?>">
-                                                            <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
-                                                            <button class="btn btn-sm btn-outline-danger">Delete</button>
-                                                        </form>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    <?php endforeach; ?>
-                                </div>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="modal fade" id="disposeModal" tabindex="-1">
-                <div class="modal-dialog">
-                    <div class="modal-content">
-                        <div class="modal-header bg-danger text-white">
-                            <h5 class="modal-title fw-bold">Decommission / Dispose Asset</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                        </div>
-                        <form method="post" action="<?= url('asset-dispose') ?>" onsubmit="return confirm('Retiring this asset will permanently release active assignments and seal its tag. Continue?');">
-                            <div class="modal-body">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
-
-                                <div class="mb-3">
-                                    <label class="form-label">Disposal Method</label>
-                                    <select class="form-select" name="disposal_method" required>
-                                        <option value="scrapped">Scrapped / Damaged Beyond Repair</option>
-                                        <option value="recycled">E-Waste Recycled</option>
-                                        <option value="sold">Sold / Salvaged</option>
-                                        <option value="donated">Donated</option>
-                                        <option value="lost_stolen">Lost or Stolen</option>
-                                    </select>
-                                </div>
-                                <div class="row g-2 mb-3">
-                                    <div class="col-8">
-                                        <label class="form-label">Salvage / Sale Recovery</label>
-                                        <input class="form-control" type="number" step="0.01" name="salvage_value" value="0.00">
-                                    </div>
-                                    <div class="col-4">
-                                        <label class="form-label">Currency</label>
-                                        <input class="form-control text-uppercase" name="currency" value="<?= e($a['currency'] ?: 'USD') ?>" maxlength="3">
-                                    </div>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Reason & Authorization Notes</label>
-                                    <textarea class="form-control" name="reason" rows="3" placeholder="Provide formal business justification and approval details..." required></textarea>
-                                </div>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                                <button class="btn btn-danger">Confirm Decommissioning</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            </div>
-
-            <div class="modal fade" id="warrantyModal" tabindex="-1">
-                <div class="modal-dialog">
-                    <div class="modal-content">
-                        <div class="modal-header">
-                            <h5 class="modal-title fw-bold">Add Warranty: <?= e($a['asset_tag']) ?></h5>
-                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                        </div>
-                        <form method="post" action="<?= url('warranty-create') ?>">
-                            <div class="modal-body">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
-                                <input type="hidden" name="redirect_to_asset" value="1">
-
-                                <div class="mb-3">
-                                    <label class="form-label">Provider / OEM</label>
-                                    <input class="form-control" name="provider" placeholder="e.g. Dell ProSupport, AppleCare">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Policy / Contract #</label>
-                                    <input class="form-control font-monospace" name="policy_number">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Start Date</label>
-                                    <input class="form-control" type="date" name="start_date">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Expiry Date</label>
-                                    <input class="form-control" type="date" name="expiry_date" required>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Coverage Terms & Notes</label>
-                                    <textarea class="form-control" name="notes" rows="2"></textarea>
-                                </div>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                                <button class="btn btn-success">Save Policy</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            </div>
-
-            <div class="modal fade" id="transferModal" tabindex="-1">
-                <div class="modal-dialog">
-                    <div class="modal-content">
-                        <div class="modal-header">
-                            <h5 class="modal-title fw-bold">Transfer Asset: <?= e($a['asset_tag']) ?></h5>
-                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                        </div>
-                        <form method="post" action="<?= url('transfer-asset') ?>">
-                            <div class="modal-body">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="asset_id" value="<?= $a['id'] ?>">
-
-                                <div class="mb-3">
-                                    <label class="form-label">Destination Branch</label>
-                                    <select class="form-select" name="to_branch_id" required>
-                                        <?php foreach ($branches as $b): ?>
-                                            <option value="<?= $b['id'] ?>" <?= $b['id'] == $a['branch_id'] ? 'selected' : '' ?>>
-                                                <?= e($b['name']) ?> (<?= e($b['code']) ?>)
-                                            </option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                    <div class="form-text">The permanent Asset Tag will remain unchanged.</div>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Assign to Employee (Optional)</label>
-                                    <select class="form-select" name="to_employee_id">
-                                        <option value="">Leave Unassigned (In Stock)</option>
-                                        <?php foreach ($employees as $emp): ?>
-                                            <option value="<?= $emp['id'] ?>" <?= ($a['employee_id'] == $emp['id']) ? 'selected' : '' ?>>
-                                                <?= e($emp['name']) ?> (<?= e($emp['employee_code']) ?>)
-                                            </option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Transfer Reason / Authorization</label>
-                                    <textarea class="form-control" name="reason" rows="2" placeholder="e.g. Relocated to Dhaka office; assigned to new recruitment lead." required></textarea>
-                                </div>
-                            </div>
-                            <div class="modal-footer">
-                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                                <button class="btn btn-primary">Confirm Transfer</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            </div>
-        <?php });
-    }
-
-    private static function importView(): void
-    {
-        Auth::requireRole(['Super Admin', 'IT Administrator']);
-        $result = $_SESSION['_import_result'] ?? null;
-        unset($_SESSION['_import_result']);
-
-        self::layout('Bulk Excel & CSV Import', function () use ($result) { ?>
-            <div class="row g-4">
-                <div class="col-lg-5">
-                    <div class="card shadow-sm mb-4">
-                        <div class="card-header bg-white fw-bold">Upload Inventory Spreadsheet</div>
-                        <div class="card-body">
-                            <p class="text-secondary small">
-                                Upload your existing Excel (.xlsx, .xls) or CSV sheet. Assets will be registered atomically, duplicate serial numbers skipped, and official Asset Tags generated automatically.
-                            </p>
-                            <form method="post" action="<?= url('bulk-import') ?>" enctype="multipart/form-data">
-                                <?= csrf_field() ?>
-                                <div class="mb-3">
-                                    <label class="form-label">Spreadsheet File (.xlsx, .xls, .csv)</label>
-                                    <input class="form-control" type="file" name="spreadsheet" accept=".xlsx,.xls,.csv" required>
-                                </div>
-                                <button class="btn btn-primary w-100">Upload & Import Records</button>
-                            </form>
-                            <hr>
-                            <div class="d-flex justify-content-between align-items-center">
-                                <span class="small text-secondary">Need the column template?</span>
-                                <a class="btn btn-sm btn-outline-secondary" href="<?= url('import-template') ?>">Download Sample Template</a>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold">Expected Column Structure</div>
-                        <div class="card-body p-0">
-                            <ul class="list-group list-group-flush small">
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 1: Asset Name</strong> <span class="text-danger">Required</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 2: Branch Code</strong> <span class="text-danger">e.g. DHK, NYC, MNL</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 3: Category Code</strong> <span class="text-danger">0-9 (1=Laptop, 2=Monitor)</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 4: Manufacturer</strong> <span class="text-secondary">Optional (Dell, Apple)</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 5: Model</strong> <span class="text-secondary">Optional</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 6: Serial Number</strong> <span class="text-secondary">Checked for duplicates</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 7: Unit Cost</strong> <span class="text-secondary">e.g. 1200.00</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 8: Currency</strong> <span class="text-secondary">Defaults to USD</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 9: Condition</strong> <span class="text-secondary">new, good, fair, damaged</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 10: Employee Code</strong> <span class="text-secondary">Optional (Auto-assigns)</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between">
-                                    <strong>Column 11: Notes</strong> <span class="text-secondary">Optional</span>
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-lg-7">
-                    <?php if ($result): ?>
-                        <div class="card shadow-sm mb-4">
-                            <div class="card-header bg-white fw-bold">Import Summary</div>
-                            <div class="card-body">
-                                <div class="row g-3 text-center mb-3">
-                                    <div class="col-6">
-                                        <div class="p-3 border rounded bg-light">
-                                            <div class="text-secondary small">Successfully Created</div>
-                                            <div class="fs-2 fw-bold text-success"><?= $result['imported'] ?></div>
-                                        </div>
-                                    </div>
-                                    <div class="col-6">
-                                        <div class="p-3 border rounded bg-light">
-                                            <div class="text-secondary small">Skipped / Failed</div>
-                                            <div class="fs-2 fw-bold text-danger"><?= $result['skipped'] ?></div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <?php if (!empty($result['errors'])): ?>
-                                    <div class="alert alert-warning mb-0">
-                                        <h6 class="fw-bold mb-2">Notice & Error Log:</h6>
-                                        <ul class="mb-0 small" style="max-height: 240px; overflow-y: auto;">
-                                            <?php foreach ($result['errors'] as $err): ?>
-                                                <li><?= e($err) ?></li>
-                                            <?php endforeach; ?>
-                                        </ul>
-                                    </div>
-                                <?php endif; ?>
-                            </div>
-                        </div>
-                    <?php else: ?>
-                        <div class="card shadow-sm">
-                            <div class="card-body text-center py-5">
-                                <h5 class="fw-bold mb-2">Ready to Migrate Your Spreadsheets</h5>
-                                <p class="text-secondary small mb-3">
-                                    Click "Download Sample Template", populate your existing device inventory, and upload it on the left panel.
-                                </p>
-                                <a class="btn btn-outline-primary" href="<?= url('import-template') ?>">Download CSV Template</a>
-                            </div>
-                        </div>
-                    <?php endif; ?>
-                </div>
-            </div>
-        <?php });
-    }
 
     private static function transfersView(): void
     {
@@ -2440,333 +1206,8 @@ final class Router
         <?php });
     }
 
-    private static function clearancePrint(): void
-    {
-        $id = (int)($_GET['id'] ?? 0);
-        $pdo = Database::pdo();
 
-        $stmt = $pdo->prepare('SELECT e.*, d.name as department_name, b.name as branch_name, b.code as branch_code FROM employees e LEFT JOIN departments d ON d.id=e.department_id LEFT JOIN branches b ON b.id=e.branch_id WHERE e.id = ?');
-        $stmt->execute([$id]);
-        $emp = $stmt->fetch();
 
-        if (!$emp) {
-            exit('Employee not found.');
-        }
-
-        $hStmt = $pdo->prepare('SELECT aa.*, a.asset_tag, a.name as asset_name, c.name as category_name, a.serial_number FROM asset_assignments aa JOIN assets a ON a.id=aa.asset_id JOIN asset_categories c ON c.id=a.category_id WHERE aa.employee_id = ? ORDER BY aa.returned_at DESC');
-        $hStmt->execute([$id]);
-        $returns = $hStmt->fetchAll();
-
-        ?>
-        <!doctype html>
-        <html lang="en">
-
-        <head>
-            <meta charset="utf-8">
-            <title>IT Clearance Certificate — <?= e($emp['name']) ?></title>
-            <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-            <style>
-                body {
-                    background: #fff;
-                    color: #111;
-                    font-family: Helvetica, Arial, sans-serif;
-                    padding: 40px;
-                }
-
-                .border-box {
-                    border: 2px solid #222;
-                    padding: 30px;
-                }
-
-                @media print {
-                    .no-print {
-                        display: none !important;
-                    }
-
-                    body {
-                        padding: 0;
-                    }
-                }
-            </style>
-        </head>
-
-        <body>
-            <div class="no-print mb-4 d-flex justify-content-between">
-                <button class="btn btn-primary" onclick="window.print()">Print Certificate</button>
-                <button class="btn btn-outline-secondary" onclick="window.close()">Close</button>
-            </div>
-
-            <div class="border-box">
-                <div class="text-center mb-4">
-                    <h2 class="fw-bold mb-1">NOOR STAFFING GROUP</h2>
-                    <h5 class="text-secondary text-uppercase tracking-wide">IT Asset Clearance & Handover Certificate</h5>
-                </div>
-
-                <div class="row g-3 mb-4">
-                    <div class="col-6">
-                        <div><strong>Employee Name:</strong> <?= e($emp['name']) ?></div>
-                        <div><strong>Employee Code:</strong> <span class="font-monospace"><?= e($emp['employee_code']) ?></span></div>
-                        <div><strong>Designation:</strong> <?= e($emp['job_title'] ?? 'Staff') ?></div>
-                    </div>
-                    <div class="col-6 text-end">
-                        <div><strong>Branch:</strong> <?= e($emp['branch_name']) ?> (<?= e($emp['branch_code']) ?>)</div>
-                        <div><strong>Department:</strong> <?= e($emp['department_name'] ?? '—') ?></div>
-                        <div><strong>Clearance Date:</strong> <?= date('F d, Y') ?></div>
-                    </div>
-                </div>
-
-                <p>
-                    This document certifies that the aforementioned employee has surrendered all assigned corporate IT equipment, mobile devices, computing hardware, and accessories listed below. The equipment has been physically verified and logged into company inventory.
-                </p>
-
-                <table class="table table-bordered mb-4">
-                    <thead>
-                        <tr class="table-light">
-                            <th>Asset ID</th>
-                            <th>Description</th>
-                            <th>Serial Number</th>
-                            <th>Return Date</th>
-                            <th>Condition</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (empty($returns)): ?>
-                            <tr>
-                                <td colspan="5" class="text-center text-secondary">No recorded company devices were assigned to this employee.</td>
-                            </tr>
-                        <?php endif; ?>
-                        <?php foreach ($returns as $r): ?>
-                            <tr>
-                                <td class="font-monospace fw-bold"><?= e($r['asset_tag']) ?></td>
-                                <td><?= e($r['asset_name']) ?> (<?= e($r['category_name']) ?>)</td>
-                                <td class="font-monospace"><?= e($r['serial_number'] ?? '—') ?></td>
-                                <td><?= e($r['returned_at'] ?? 'Handed over') ?></td>
-                                <td><?= ucfirst(e($r['condition_in'] ?? 'Good')) ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-
-                <div class="row mt-5 pt-4">
-                    <div class="col-6 text-center">
-                        <div style="border-bottom: 1px solid #000; width: 80%; margin: 0 auto 8px auto;"></div>
-                        <strong>IT Administrator Signature</strong>
-                        <div class="small text-secondary"><?= e(Auth::user()['name']) ?></div>
-                    </div>
-                    <div class="col-6 text-center">
-                        <div style="border-bottom: 1px solid #000; width: 80%; margin: 0 auto 8px auto;"></div>
-                        <strong>Employee Signature</strong>
-                        <div class="small text-secondary"><?= e($emp['name']) ?></div>
-                    </div>
-                </div>
-            </div>
-        </body>
-
-        </html>
-        <?php
-        exit;
-    }
-
-    private static function vendorsView(): void
-    {
-        $pdo = Database::pdo();
-        $vendors = $pdo->query('
-            SELECT v.*, 
-                   (SELECT COUNT(*) FROM purchases WHERE vendor_id = v.id) AS po_count,
-                   (SELECT COUNT(*) FROM maintenance_records WHERE vendor_id = v.id) AS repair_count
-            FROM vendors v
-            ORDER BY v.name ASC
-        ')->fetchAll();
-
-        self::layout('Vendor Directory', function () use ($vendors) { ?>
-            <div class="row g-4">
-                <div class="col-lg-4">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold">Register Hardware Supplier</div>
-                        <div class="card-body">
-                            <form method="post" action="<?= url('vendor-create') ?>">
-                                <?= csrf_field() ?>
-                                <div class="mb-3">
-                                    <label class="form-label">Vendor Company Name</label>
-                                    <input class="form-control" name="name" placeholder="e.g. Dell Direct, CDW, Star Tech" required>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Account Representative / Contact</label>
-                                    <input class="form-control" name="contact_name" placeholder="e.g. Jane Smith">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Email</label>
-                                    <input class="form-control" type="email" name="email" placeholder="sales@vendor.com">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Phone</label>
-                                    <input class="form-control" name="phone" placeholder="e.g. +1 800-555-0199">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Office Address</label>
-                                    <textarea class="form-control" name="address" rows="2"></textarea>
-                                </div>
-                                <button class="btn btn-primary w-100">Save Vendor</button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-lg-8">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                            <span>Approved Suppliers & Maintenance Vendors</span>
-                            <span class="badge bg-secondary"><?= count($vendors) ?> Vendors</span>
-                        </div>
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle mb-0">
-                                <thead>
-                                    <tr>
-                                        <th>Vendor Name</th>
-                                        <th>Representative</th>
-                                        <th>Contact Details</th>
-                                        <th>Purchases</th>
-                                        <th>Repairs</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if (empty($vendors)): ?>
-                                        <tr>
-                                            <td colspan="5" class="text-center text-secondary py-4">No vendors registered yet.</td>
-                                        </tr>
-                                    <?php endif; ?>
-                                    <?php foreach ($vendors as $v): ?>
-                                        <tr>
-                                            <td class="fw-bold"><?= e($v['name']) ?></td>
-                                            <td><?= e($v['contact_name'] ?? '—') ?></td>
-                                            <td>
-                                                <div class="small"><?= e($v['email'] ?? 'No email') ?></div>
-                                                <div class="small text-secondary"><?= e($v['phone'] ?? '') ?></div>
-                                            </td>
-                                            <td><span class="badge bg-light text-dark border"><?= $v['po_count'] ?> POs</span></td>
-                                            <td><span class="badge bg-light text-dark border"><?= $v['repair_count'] ?> Tickets</span></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        <?php });
-    }
-
-    private static function purchasesView(): void
-    {
-        $pdo = Database::pdo();
-        $vendors = $pdo->query('SELECT id, name FROM vendors ORDER BY name ASC')->fetchAll();
-        $purchases = $pdo->query('
-            SELECT p.*, v.name AS vendor_name, u.name AS user_name,
-                   (SELECT COUNT(*) FROM assets WHERE purchase_id = p.id) AS asset_count,
-                   (SELECT id FROM attachments WHERE entity_type="purchase" AND entity_id=p.id LIMIT 1) AS invoice_att_id
-            FROM purchases p
-            LEFT JOIN vendors v ON v.id = p.vendor_id
-            LEFT JOIN users u ON u.id = p.created_by
-            ORDER BY p.purchase_date DESC, p.id DESC
-        ')->fetchAll();
-
-        self::layout('Procurement & Purchase Orders', function () use ($purchases, $vendors) { ?>
-            <div class="row g-4">
-                <div class="col-lg-4">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold">Log New Purchase Order</div>
-                        <div class="card-body">
-                            <form method="post" action="<?= url('purchase-create') ?>" enctype="multipart/form-data">
-                                <?= csrf_field() ?>
-                                <div class="mb-3">
-                                    <label class="form-label">PO / Invoice Number</label>
-                                    <input class="form-control font-monospace" name="po_number" placeholder="e.g. PO-2026-089">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Vendor</label>
-                                    <select class="form-select" name="vendor_id">
-                                        <option value="">Select Vendor...</option>
-                                        <?php foreach ($vendors as $v): ?>
-                                            <option value="<?= $v['id'] ?>"><?= e($v['name']) ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Purchase Date</label>
-                                    <input class="form-control" type="date" name="purchase_date" value="<?= date('Y-m-d') ?>" required>
-                                </div>
-                                <div class="row g-2 mb-3">
-                                    <div class="col-8">
-                                        <label class="form-label">Total Amount</label>
-                                        <input class="form-control" type="number" step="0.01" name="total_amount" placeholder="0.00">
-                                    </div>
-                                    <div class="col-4">
-                                        <label class="form-label">Currency</label>
-                                        <input class="form-control text-uppercase" name="currency" value="USD" maxlength="3">
-                                    </div>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Upload Invoice (PDF / Photo)</label>
-                                    <input class="form-control" type="file" name="invoice" accept=".pdf,.jpg,.jpeg,.png,.webp">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Notes</label>
-                                    <textarea class="form-control" name="notes" rows="2"></textarea>
-                                </div>
-                                <button class="btn btn-primary w-100">Save Purchase Record</button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-lg-8">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                            <span>Procurement History</span>
-                            <span class="badge bg-secondary"><?= count($purchases) ?> Records</span>
-                        </div>
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle mb-0">
-                                <thead>
-                                    <tr>
-                                        <th>PO Number</th>
-                                        <th>Vendor</th>
-                                        <th>Purchase Date</th>
-                                        <th>Total Amount</th>
-                                        <th>Linked Assets</th>
-                                        <th>Invoice</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if (empty($purchases)): ?>
-                                        <tr>
-                                            <td colspan="6" class="text-center text-secondary py-4">No purchase orders recorded yet.</td>
-                                        </tr>
-                                    <?php endif; ?>
-                                    <?php foreach ($purchases as $p): ?>
-                                        <tr>
-                                            <td class="fw-bold font-monospace"><?= e($p['po_number'] ?? 'N/A') ?></td>
-                                            <td><?= e($p['vendor_name'] ?? 'Direct / Unspecified') ?></td>
-                                            <td><?= e($p['purchase_date']) ?></td>
-                                            <td><?= $p['total_amount'] ? e($p['currency'] . ' ' . number_format((float)$p['total_amount'], 2)) : '—' ?></td>
-                                            <td><span class="badge bg-light text-dark border"><?= $p['asset_count'] ?> Devices</span></td>
-                                            <td>
-                                                <?php if ($p['invoice_att_id']): ?>
-                                                    <a href="<?= url('attachment', ['id' => $p['invoice_att_id']]) ?>" target="_blank" class="btn btn-sm btn-outline-primary">View</a>
-                                                <?php else: ?>
-                                                    <span class="text-secondary small">None</span>
-                                                <?php endif; ?>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        <?php });
-    }
 
     private static function warrantiesView(): void
     {
@@ -3030,208 +1471,6 @@ final class Router
         <?php });
     }
 
-    private static function categoryFieldsView(): void
-    {
-        Auth::requireRole(['Super Admin']);
-        $catId = (int)($_GET['id'] ?? 0);
-        $pdo = Database::pdo();
-
-        $stmt = $pdo->prepare('SELECT * FROM asset_categories WHERE id = ?');
-        $stmt->execute([$catId]);
-        $cat = $stmt->fetch();
-
-        if (!$cat) {
-            http_response_code(404);
-            self::layout('Category Not Found', fn() => print('<div class="alert alert-danger">Category not found.</div>'));
-            return;
-        }
-
-        $fStmt = $pdo->prepare('SELECT * FROM category_spec_definitions WHERE category_id = ? ORDER BY sort_order, id ASC');
-        $fStmt->execute([$catId]);
-        $fields = $fStmt->fetchAll();
-
-        self::layout('Custom Fields: ' . $cat['name'], function () use ($cat, $fields) { ?>
-            <div class="row g-4">
-                <div class="col-lg-4">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold">Add Custom Specification Field</div>
-                        <div class="card-body">
-                            <form method="post" action="<?= url('spec-def-create') ?>">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="category_id" value="<?= $cat['id'] ?>">
-
-                                <div class="mb-3">
-                                    <label class="form-label">Field Label</label>
-                                    <input class="form-control" name="field_label" placeholder="e.g. RAM, Screen Size, Panel Type" required>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Input Type</label>
-                                    <select class="form-select" name="field_type" id="fieldTypeSelect" onchange="toggleSelectOptions(this.value)">
-                                        <option value="text">Text Field</option>
-                                        <option value="number">Numeric Value</option>
-                                        <option value="select">Dropdown Selection</option>
-                                    </select>
-                                </div>
-                                <div class="mb-3 d-none" id="fieldOptionsBox">
-                                    <label class="form-label">Dropdown Options (Comma separated)</label>
-                                    <input class="form-control" name="field_options" placeholder="e.g. 8GB, 16GB, 32GB, 64GB">
-                                    <div class="form-text">Separate allowable dropdown choices with commas.</div>
-                                </div>
-                                <button class="btn btn-primary w-100">Add Field</button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-lg-8">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                            <span>Configured Specification Fields for <?= e($cat['name']) ?></span>
-                            <a href="<?= url('categories') ?>" class="btn btn-sm btn-outline-secondary">Back to Categories</a>
-                        </div>
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle mb-0">
-                                <thead>
-                                    <tr>
-                                        <th>Field Label</th>
-                                        <th>Attribute Key</th>
-                                        <th>Type</th>
-                                        <th>Dropdown Options</th>
-                                        <th>Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if (empty($fields)): ?>
-                                        <tr>
-                                            <td colspan="5" class="text-center text-secondary py-4">No custom specification fields configured for this category yet.</td>
-                                        </tr>
-                                    <?php endif; ?>
-                                    <?php foreach ($fields as $f): ?>
-                                        <tr>
-                                            <td class="fw-bold"><?= e($f['field_label']) ?></td>
-                                            <td><span class="font-monospace small text-secondary"><?= e($f['field_name']) ?></span></td>
-                                            <td><span class="badge text-bg-light border text-capitalize"><?= e($f['field_type']) ?></span></td>
-                                            <td class="small">
-                                                <?php
-                                                if ($f['field_options']) {
-                                                    $opts = json_decode($f['field_options'], true);
-                                                    echo e(implode(', ', $opts));
-                                                } else {
-                                                    echo '—';
-                                                }
-                                                ?>
-                                            </td>
-                                            <td>
-                                                <form method="post" action="<?= url('spec-def-delete') ?>" onsubmit="return confirm('Delete this custom attribute field? Existing values will be deleted.');">
-                                                    <?= csrf_field() ?>
-                                                    <input type="hidden" name="spec_def_id" value="<?= $f['id'] ?>">
-                                                    <input type="hidden" name="category_id" value="<?= $cat['id'] ?>">
-                                                    <button class="btn btn-sm btn-outline-danger">Delete</button>
-                                                </form>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <script>
-                function toggleSelectOptions(type) {
-                    const box = document.getElementById('fieldOptionsBox');
-                    if (type === 'select') {
-                        box.classList.remove('d-none');
-                    } else {
-                        box.classList.add('d-none');
-                    }
-                }
-            </script>
-        <?php });
-    }
-
-    private static function categoriesView(): void
-    {
-        $pdo = Database::pdo();
-        $categories = $pdo->query('SELECT c.*, (SELECT COUNT(*) FROM assets WHERE category_id=c.id) as asset_count, (SELECT COUNT(*) FROM category_spec_definitions WHERE category_id=c.id) as spec_count FROM asset_categories c ORDER BY c.code')->fetchAll();
-
-        self::layout('Device Categories', function () use ($categories) { ?>
-            <div class="row g-4">
-                <div class="col-lg-4">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold">New Asset Category</div>
-                        <div class="card-body">
-                            <form method="post" action="<?= url('category-create') ?>">
-                                <?= csrf_field() ?>
-                                <div class="mb-3">
-                                    <label class="form-label">Single-Digit Code (0-9)</label>
-                                    <input class="form-control" type="number" min="0" max="9" name="code" placeholder="e.g. 5" required>
-                                    <div class="form-text">Permanent identifier for Asset IDs (e.g., Code 1 = Laptops).</div>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Category Name</label>
-                                    <input class="form-control" name="name" placeholder="e.g. Tablet" required>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Description (Optional)</label>
-                                    <textarea class="form-control" name="description" rows="2"></textarea>
-                                </div>
-                                <button class="btn btn-primary w-100">Create Category</button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-8">
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold">Registered Categories</div>
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle mb-0">
-                                <thead>
-                                    <tr>
-                                        <th>Code</th>
-                                        <th>Category Name</th>
-                                        <th>Description</th>
-                                        <th>Custom Specs</th>
-                                        <th>Total Assets</th>
-                                        <th>Status</th>
-                                        <th>Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($categories as $c): ?>
-                                        <tr>
-                                            <td><span class="badge text-bg-primary fs-6"><?= $c['code'] ?></span></td>
-                                            <td class="fw-semibold"><?= e($c['name']) ?></td>
-                                            <td class="text-secondary small"><?= e($c['description'] ?? '—') ?></td>
-                                            <td>
-                                                <a href="<?= url('category-fields', ['id' => $c['id']]) ?>" class="btn btn-sm btn-outline-primary">
-                                                    <?= $c['spec_count'] ?> Fields &raquo;
-                                                </a>
-                                            </td>
-                                            <td><span class="badge bg-light text-dark border"><?= $c['asset_count'] ?></span></td>
-                                            <td>
-                                                <?= $c['is_active'] ? '<span class="badge text-bg-success">Active</span>' : '<span class="badge text-bg-secondary">Disabled</span>' ?>
-                                            </td>
-                                            <td>
-                                                <form method="post" action="<?= url('category-toggle') ?>">
-                                                    <?= csrf_field() ?>
-                                                    <input type="hidden" name="id" value="<?= $c['id'] ?>">
-                                                    <button class="btn btn-sm btn-outline-secondary" <?= $c['asset_count'] > 0 ? 'title="Assets exist under this category"' : '' ?>>
-                                                        <?= $c['is_active'] ? 'Disable' : 'Enable' ?>
-                                                    </button>
-                                                </form>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        <?php });
-    }
-
     private static function assignments(): void
     {
         $pdo = Database::pdo();
@@ -3312,87 +1551,7 @@ final class Router
         <?php });
     }
 
-    private static function inventory(): void
-    {
-        $pdo = Database::pdo();
-        $branches = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll();
-        $sid = (int)($_GET['session_id'] ?? 0);
 
-        self::layout('Daily Inventory Verification', function () use ($pdo, $branches, $sid) { ?>
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white fw-bold">Create Inventory Session</div>
-                <div class="card-body">
-                    <form method="post" action="<?= url('inventory-create') ?>" class="row g-2">
-                        <?= csrf_field() ?>
-                        <div class="col-md-5">
-                            <input class="form-control" name="name" placeholder="e.g. Dhaka Office - Weekly Floor Audit" required>
-                        </div>
-                        <div class="col-md-4">
-                            <select class="form-select" name="branch_id" required>
-                                <option value="">Select Branch...</option>
-                                <?php foreach ($branches as $b): ?>
-                                    <option value="<?= $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-                        <div class="col-md-3">
-                            <button class="btn btn-primary w-100">Start Session</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-            <?php if ($sid):
-                $q = $pdo->prepare('SELECT a.id, a.asset_tag, a.name, v.result, v.condition_found FROM assets a LEFT JOIN inventory_verifications v ON v.asset_id=a.id AND v.session_id=? WHERE a.branch_id=(SELECT branch_id FROM inventory_sessions WHERE id=?) ORDER BY a.asset_tag');
-                $q->execute([$sid, $sid]);
-            ?>
-                <div class="card shadow-sm">
-                    <div class="card-header bg-white fw-bold">Floor Devices Verification</div>
-                    <div class="table-responsive">
-                        <table class="table align-middle mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Asset Tag</th>
-                                    <th>Device Name</th>
-                                    <th>Current Result</th>
-                                    <th>Verify Action</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($q as $r): ?>
-                                    <tr>
-                                        <td class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></td>
-                                        <td><?= e($r['name']) ?></td>
-                                        <td>
-                                            <?php if ($r['result']): ?>
-                                                <span class="badge text-bg-success text-capitalize"><?= e($r['result']) ?></span>
-                                            <?php else: ?>
-                                                <span class="badge text-bg-secondary">Unchecked</span>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <form method="post" action="<?= url('verify-asset') ?>" class="d-flex gap-2">
-                                                <?= csrf_field() ?>
-                                                <input type="hidden" name="session_id" value="<?= $sid ?>">
-                                                <input type="hidden" name="asset_id" value="<?= $r['id'] ?>">
-                                                <select name="result" class="form-select form-select-sm">
-                                                    <option value="verified">Verified</option>
-                                                    <option value="missing">Missing</option>
-                                                    <option value="damaged">Damaged</option>
-                                                    <option value="location_mismatch">Location Mismatch</option>
-                                                    <option value="assignment_mismatch">Assignment Mismatch</option>
-                                                </select>
-                                                <button class="btn btn-sm btn-primary">Save</button>
-                                            </form>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            <?php endif; ?>
-        <?php });
-    }
 
     private static function maintenance(): void
     {
@@ -3803,197 +1962,7 @@ final class Router
         <?php });
     }
 
-    private static function login(): void
-    {
-        if (Auth::check()) {
-            redirect(url('dashboard'));
-        }
 
-        $appName       = setting('app_name', 'NSG IT Assets');
-        $appLogo       = setting('app_logo', '');
-        $sidebarBg     = setting('sidebar_bg', '#0f172a');
-        $headline      = setting('login_headline', 'Enterprise Asset Intelligence');
-        $subtitle      = setting('login_subtitle', 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.');
-        $footerNote    = setting('login_footer', 'Authorized Personnel Only. All activities are monitored and logged.');
-
-        $logoFsPath    = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($appLogo ?? '', '/\\');
-        $hasLogo       = (!empty($appLogo) && file_exists($logoFsPath));
-        ?>
-        <!DOCTYPE html>
-        <html lang="en">
-
-        <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Sign In &mdash; <?= e($appName) ?></title>
-            <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-            <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-            <style>
-                :root {
-                    --brand-color: <?= e($sidebarBg) ?>;
-                }
-
-                body {
-                    min-height: 100vh;
-                    background-color: #f8fafc;
-                    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-                    margin: 0;
-                }
-
-                .auth-wrapper {
-                    min-height: 100vh;
-                    display: flex;
-                }
-
-                .auth-brand-side {
-                    background: radial-gradient(circle at 20% 20%, #1e293b, var(--brand-color));
-                    color: #fff;
-                    display: flex;
-                    flex-direction: column;
-                    justify-content: space-between;
-                    padding: 4rem 3.5rem;
-                    position: relative;
-                    overflow: hidden;
-                }
-
-                .auth-brand-side::after {
-                    content: "";
-                    position: absolute;
-                    width: 380px;
-                    height: 380px;
-                    background: rgba(2, 132, 199, 0.16);
-                    filter: blur(120px);
-                    border-radius: 50%;
-                    bottom: -60px;
-                    right: -60px;
-                    pointer-events: none;
-                }
-
-                .auth-form-side {
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    padding: 2.5rem;
-                    background: #ffffff;
-                }
-
-                .auth-box {
-                    width: 100%;
-                    max-width: 420px;
-                }
-
-                .feature-pill {
-                    display: inline-flex;
-                    align-items: center;
-                    gap: 0.5rem;
-                    background: rgba(255, 255, 255, 0.08);
-                    border: 1px solid rgba(255, 255, 255, 0.15);
-                    padding: 0.4rem 0.85rem;
-                    border-radius: 50px;
-                    font-size: 0.82rem;
-                    color: #cbd5e1;
-                }
-            </style>
-        </head>
-
-        <body>
-            <div class="auth-wrapper row g-0">
-                <!-- Left Hero Showcase -->
-                <div class="col-lg-6 d-none d-lg-flex auth-brand-side">
-                    <div>
-                        <div class="d-flex align-items-center gap-3 mb-5">
-                            <?php if ($hasLogo): ?>
-                                <img src="/nsg_asset/public/<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 48px; max-width: 200px; object-fit: contain;">
-                            <?php else: ?>
-                                <i class="bi bi-cpu fs-2 text-primary"></i>
-                                <span class="fs-4 fw-bold tracking-tight text-white"><?= e($appName) ?></span>
-                            <?php endif; ?>
-                        </div>
-
-                        <div class="feature-pill mb-4">
-                            <i class="bi bi-shield-check text-info"></i> Enterprise IT Asset Management
-                        </div>
-
-                        <h1 class="display-6 fw-bold text-white mb-3" style="line-height: 1.25;">
-                            <?= e($headline) ?>
-                        </h1>
-                        <p class="lead text-light opacity-75 fs-6 mb-5" style="max-width: 460px; line-height: 1.6;">
-                            <?= nl2br(e($subtitle)) ?>
-                        </p>
-                    </div>
-
-                    <div class="pt-4 border-top border-secondary border-opacity-25 text-white-50 small d-flex gap-4">
-                        <span><i class="bi bi-qr-code me-1 text-info"></i> Asset Barcoding</span>
-                        <span><i class="bi bi-arrow-left-right me-1 text-info"></i> Custody Tracking</span>
-                        <span><i class="bi bi-clock-history me-1 text-info"></i> Audit Trail</span>
-                    </div>
-                </div>
-
-                <!-- Right Login Form -->
-                <div class="col-12 col-lg-6 auth-form-side">
-                    <div class="auth-box">
-                        <div class="d-lg-none text-center mb-4">
-                            <?php if ($hasLogo): ?>
-                                <img src="/nsg_asset/public/<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 44px; max-width: 180px; object-fit: contain;">
-                            <?php else: ?>
-                                <h4 class="fw-bold text-dark"><?= e($appName) ?></h4>
-                            <?php endif; ?>
-                        </div>
-
-                        <div class="mb-4">
-                            <h3 class="fw-bold text-dark mb-1">Sign In</h3>
-                            <p class="text-muted small">Enter your corporate credentials to access the console</p>
-                        </div>
-
-                        <?php if (!empty($_SESSION['_flash'])): ?>
-                            <?php foreach ($_SESSION['_flash'] as $type => $messages): ?>
-                                <?php foreach ((array)$messages as $msg): ?>
-                                    <div class="alert alert-<?= $type === 'error' ? 'danger' : e($type) ?> alert-dismissible fade show mb-3" role="alert">
-                                        <?= e($msg) ?>
-                                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                                    </div>
-                                <?php endforeach; ?>
-                            <?php endforeach; ?>
-                            <?php unset($_SESSION['_flash']); ?>
-                        <?php endif; ?>
-
-                        <form method="post" action="<?= url('login') ?>">
-                            <?= csrf_field() ?>
-
-                            <div class="mb-3">
-                                <label class="form-label small fw-semibold text-secondary">Work Email Address</label>
-                                <div class="input-group">
-                                    <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-envelope"></i></span>
-                                    <input type="email" name="email" class="form-control border-start-0 ps-1" placeholder="name@noorstaffing.com" required autofocus autocomplete="username">
-                                </div>
-                            </div>
-
-                            <div class="mb-4">
-                                <label class="form-label small fw-semibold text-secondary">Password</label>
-                                <div class="input-group">
-                                    <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-lock"></i></span>
-                                    <input type="password" name="password" class="form-control border-start-0 ps-1" placeholder="••••••••••••" required autocomplete="current-password">
-                                </div>
-                            </div>
-
-                            <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold shadow-sm">
-                                <i class="bi bi-box-arrow-in-right me-1"></i> Sign In to Portal
-                            </button>
-                        </form>
-
-                        <?php if (!empty($footerNote)): ?>
-                            <div class="mt-4 pt-3 border-top text-center text-muted" style="font-size: 0.76rem;">
-                                <i class="bi bi-shield-lock me-1"></i> <?= e($footerNote) ?>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
-        </body>
-
-        </html>
-    <?php
-    }
     public static function layout(string $title, callable $contentRenderer): void
     {
         $user = Auth::user();
@@ -4006,7 +1975,7 @@ final class Router
         $sidebarBg = setting('sidebar_bg', '#1e293b');
         $sidebarText = setting('sidebar_text', '#e2e8f0');
         $sidebarActive = setting('sidebar_active', '#0284c7');
-    ?>
+        ?>
         <!DOCTYPE html>
         <html lang="en">
 
@@ -4206,11 +2175,7 @@ final class Router
                             <a href="<?= url('audit-logs') ?>" class="menu-item <?= $activePage === 'audit-logs' ? 'active' : '' ?>">
                                 <i class="bi bi-clock-history"></i> Audit Trail
                             </a>
-                            <a href="<?= url('settings') ?>" class="menu-item <?= $activePage === 'settings' ? 'active' : '' ?>">
-                                <i class="bi bi-clock-history"></i> Settings
-                            </a>
-
-                            <?php if (($user['role_name'] ?? '') === 'Super Admin'): ?>
+                            <?php if (($user['role'] ?? '') === 'Super Admin'): ?>
                                 <a href="<?= url('users') ?>" class="menu-item <?= $activePage === 'users' ? 'active' : '' ?>">
                                     <i class="bi bi-person-lock"></i> User Accounts
                                 </a>
