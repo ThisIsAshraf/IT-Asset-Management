@@ -167,6 +167,9 @@
                     <a href="<?= url('assignments') ?>" class="menu-item <?= $activePage === 'assignments' ? 'active' : '' ?>">
                         <i class="bi bi-arrow-left-right"></i> Custody / Assignments
                     </a>
+                    <a href="<?= url('allocation-forms') ?>" class="menu-item <?= $activePage === 'allocation-forms' ? 'active' : '' ?>">
+                        <i class="bi bi-file-earmark-check"></i> Allocation Forms
+                    </a>
                     <a href="<?= url('transfers') ?>" class="menu-item <?= $activePage === 'transfers' ? 'active' : '' ?>">
                         <i class="bi bi-truck"></i> Branch Transfers
                     </a>

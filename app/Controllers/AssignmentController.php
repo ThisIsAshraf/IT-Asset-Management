@@ -347,6 +347,9 @@ final class AssignmentController extends BaseController
                                                 <option value="damaged">Damaged</option>
                                             </select>
                                             <button class="btn btn-sm btn-outline-danger">Return</button>
+                                            <a href="<?= url('allocation-forms', ['employee_id' => $r['employee_id']]) ?>" class="btn btn-sm btn-outline-primary">
+                                                Handover Form
+                                            </a>
                                         </form>
                                     </td>
                                 </tr>

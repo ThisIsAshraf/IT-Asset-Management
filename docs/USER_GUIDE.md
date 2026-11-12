@@ -14,49 +14,67 @@ Welcome to the **NSG IT Asset Management System**. This guide provides day-to-da
 
 ## 2. Dashboard & Alert Monitoring
 
-The Dashboard provides immediate visibility into your office assets and critical items needing attention:
+The Dashboard (`/?page=dashboard`) provides immediate visibility into your office assets and critical items needing attention:
 
-- **Top Metric Cards:** Instant counts of Total Assets, In-Stock (Available), Assigned devices, and assets currently under Maintenance.
-- **Notification Badges:** If the brand header shows a colored badge (e.g., `NSG · IT Assets [3]`), click through to view:
+- **Top Metric Cards:** Instant counts of Total Assets, Available, Assigned, Maintenance, Retired, and Missing devices.
+- **System Alerts & Action Items:** Displays urgent operational notices with direct **Review** links for:
   - Devices with warranties expiring within 30 days.
   - Overdue audit checks (assets not verified on the floor in >90 days).
   - Offboarded employees holding unreturned hardware.
 
 ---
 
-## 3. Registering a New Asset
+## 3. Registering & Editing Assets
 
-1. From the navigation bar, click **Assets** and select **+ Register Asset** (or navigate to `/?page=asset-create`).
-2. Fill in the core parameters:
+### Registering a New Asset
+
+1. From the sidebar navigation, click **Register Asset** (`/?page=asset-create`).
+2. Fill in the core asset details:
    - **Asset Name:** Clear descriptive title (e.g., `Dell Latitude 5450`).
-   - **Branch:** Select the physical office where the hardware resides (Dhaka, New York, or Manila).
-   - **Category:** Choose category (Laptop, Desktop, Monitor, Mobile, Network).
-   - **Procurement:** Link an existing PO (Purchase Order) or select _Direct Purchase_.
+   - **Office / Branch:** Select the physical office where the hardware resides (e.g., Dhaka, New York, or Manila).
+   - **Category:** Choose category (`Laptop`, `Desktop`, `Monitor`, `Mobile`, `Network`, etc.).
+   - **Manufacturer & Model:** Enter brand and model identifier.
    - **Serial Number:** Enter the OEM chassis serial/service tag.
-   - **Cost & Currency:** Initial purchase valuation and currency code (USD, BDT, etc.).
-   - **Condition:** Set current condition (`New`, `Good`, `Fair`, `Damaged`).
-3. Fill in dynamic category specification fields (RAM, Storage, CPU, Display Size, etc.) defined for that category.
-4. Click **Register Asset**. The system will automatically generate a permanent, collision-free asset tag (e.g., `NSG-DHK-100001`).
+   - **Previous Asset Tag _(Optional)_:** Enter any legacy tracking ID from prior spreadsheets so it remains searchable alongside the new tag.
+   - **Unit Cost & Currency:** Enter the purchase cost and choose any configured currency. When selecting a foreign currency, a live conversion preview displays the equivalent in the system **Base Currency**, with an optional checkbox to **automatically convert and store the cost in Base Currency** upon registration.
+   - **Initial Condition:** Set current condition (`New`, `Good`, `Fair`, `Damaged`).
+   - **Linked Purchase Order _(Optional)_:** Link an existing PO or leave as _None / Standalone Procurement_.
+3. Fill in dynamic **Category-Specific Specifications** (`RAM`, `Storage`, `Processor`, `Operating System`, `Display`, `MAC Address`, etc.) that appear automatically for the chosen category.
+4. Click **Register Asset & Generate Unique Tag**. The system generates a permanent, collision-free asset tag (e.g., `NSG-DHK-100001`).
+
+### Searching & Editing Existing Assets
+
+- Use **All Assets** (`/?page=assets`) to search by permanent Asset Tag, **Previous Asset Tag**, device name, serial number, or assigned employee.
+- On any asset detail page (`/?page=asset&id=X`), click **Edit Asset** to update metadata, legacy tags, cost/currency, or condition.
 
 ---
 
-## 4. Hardware Custody: Assignments & Returns
+## 4. Hardware Custody: Assignments, Allocation Forms & Returns
 
 ### Assigning an Asset to an Employee
 
-1. Navigate to **Assignments** (`/?page=assignments`).
-2. In the **Assign Device** panel:
+1. Navigate to **Custody / Assignments** (`/?page=assignments`).
+2. In the **Assign Asset to Employee** panel:
    - Select an available asset from the dropdown list.
    - Select the recipient active employee.
-   - Specify assignment date, initial handover condition, and notes.
-3. Click **Assign Asset**. The device status changes from `available` to `assigned`.
+3. Click **Assign Device**. The device status changes from `available` to `assigned`.
 
-### Returning an Asset to Pool
+### Generating & Sending IT Equipment Allocation Forms (Handover & E-Signature)
 
-1. Go to **Assignments** and locate the employee under **Active Handouts**.
-2. Click **Return to Stock**.
-3. Inspect the physical item, specify the return condition (`Good`, `Fair`, or `Damaged`), and add hand-in notes.
-4. Confirm return. The hardware is unlinked from the employee and returned to the branch available stock.
+1. Navigate to **Allocation Forms** (`/?page=allocation-forms`) in the sidebar—or click **Handover Form** next to any active assignment row under **Custody / Assignments**.
+2. Select the employee and click **Load Devices**.
+   - **1 Assigned Device:** Automatically loads the **Single-Item Allocation Form** with pre-filled checkboxes for Equipment Category, Brand, RAM, Storage, Connectivity, and Accessories.
+   - **2+ Assigned Devices:** Automatically loads the **Multi-Item Allocation Form** with the bundled Asset Inventory table and Primary Device Details.
+3. Review or update **Accessories Included**, **Defect Issues (if any)**, and **Assigned By (IT Issuer)**.
+4. Choose your action:
+   - **Generate & Download PDF:** Downloads the single-page A4 handover PDF immediately.
+   - **Generate & Email for E-Signature:** Emails the PDF attachment and a secure 1-click electronic signature link to the employee's email address on file. Once signed by the employee, the signed PDF copy can be downloaded from the **Recent Allocation Forms** panel.
+
+### Returning an Asset to Stock
+
+1. Go to **Custody / Assignments** (`/?page=assignments`) and locate the record under **Active Device Assignments**.
+2. Select the return condition (`Good`, `Fair`, or `Damaged`) from the dropdown on that row and click **Return**.
+3. The hardware is unlinked from the employee and returned to the branch `available` stock pool.
 
 ---
 
@@ -66,10 +84,10 @@ When equipment is physically moved between offices or reassigned across location
 
 1. Open the specific asset profile (`/?page=asset&id=X`).
 2. Click the blue **Transfer Asset** button in the header.
-3. Choose the **Destination Branch** (e.g., Transferring from _DHK_ to _NYC_).
-4. _(Optional)_ Select an employee at the destination branch, or leave as _Unassigned (In Stock)_.
-5. Provide a transfer justification reason.
-6. Click **Confirm Transfer**.
+3. Choose the **Destination Branch** (e.g., transferring from `DHK` to `NYC`).
+4. _(Optional)_ Select an employee at the destination branch, or leave as _Leave Unassigned (In Stock)_.
+5. Provide a **Transfer Reason / Authorization**.
+6. Click **Confirm Transfer**:
    - The system logs a movement record in the **Transfer & Relocation History** table.
    - The permanent asset tag remains identical to preserve asset provenance.
 
@@ -79,15 +97,15 @@ When equipment is physically moved between offices or reassigned across location
 
 ### Generating & Printing Labels
 
-1. On any asset details page, click **Print Asset Label**.
-2. For multiple labels: navigate to **Reports > Asset Labels** to generate a standard sticker sheet.
-3. The system renders 1D **Code 128 barcodes** with the human-readable tag, asset name, and branch code. Print using standard label printers or laser label sheets.
+1. On any asset detail page, click **Print Asset Label** (`/?page=label&id=X`).
+2. For batch labels: navigate to **Reports & Labels** (`/?page=reports`), filter your desired assets, and click **Print Label Sheet**.
+3. The system renders **Code 128 barcodes** with the human-readable tag, asset name, and branch code.
 
 ### Scanning with Camera or Physical Scanner
 
-1. Click **Scan Barcode** in the top navigation bar (`/?page=scanner`).
-2. **Camera Scanning:** Grant camera permission on your phone, tablet, or webcam. Point the camera at any NSG barcode tag. The camera will detect the barcode and redirect you directly to that asset profile.
-3. **Hardware USB/Bluetooth Gun:** If using a physical barcode wedge scanner, click into the lookup input box, scan the tag, and press Enter.
+1. Click **Scan Barcode** in the sidebar (`/?page=scanner`).
+2. **Camera Scanning:** Grant camera permission on your phone, tablet, or webcam and point the camera at any NSG barcode tag to jump directly to that asset profile.
+3. **Hardware USB/Bluetooth Scanner:** Click into the lookup input box, scan the tag, and press Enter.
 
 ---
 
@@ -95,23 +113,23 @@ When equipment is physically moved between offices or reassigned across location
 
 ### Opening a Ticket
 
-1. When hardware fails, navigate to **Maintenance** (`/?page=maintenance`).
-2. Select the asset, issue summary, estimated repair cost, and assign a repair vendor (or select _In-House_).
+1. When hardware fails, navigate to **Maintenance & Repairs** (`/?page=maintenance`).
+2. Select the asset, enter the issue summary, estimated repair cost, and assign a repair vendor (or select _In-House_).
 3. Click **Dispatch to Maintenance**. The device status switches to `maintenance`.
 
 ### Resolving & Returning to Stock
 
-1. Under **Maintenance > Active Tickets**, find the open ticket and click **Resolve**.
+1. Under **Maintenance & Repairs**, locate the open ticket and click **Resolve**.
 2. Choose the outcome:
-   - **Repaired & Functional:** Select post-service condition (`Good` or `Fair`), input actual invoice cost, upload the receipt PDF/image, and complete. The device returns to `available` inventory.
-   - **Irreparable:** Automatically flags the asset as `retired` / `damaged` and routes it to the decommissioned archive.
+   - **Repaired & Functional:** Select post-service condition (`Good` or `Fair`), input actual invoice cost, and complete. The device returns to `available` inventory.
+   - **Irreparable:** Marks the asset as retired/damaged and routes it to decommissioned records.
 
 ---
 
 ## 8. Physical Floor Audits & Inventory Verification
 
-1. Go to **Inventory Sessions** (`/?page=inventory`).
-2. Open or join an active audit session for your branch.
-3. Scan each device in the room using the barcode scanner.
-4. Verify physical condition and match against the records.
-5. Devices verified in the session will update their `last_verified` timestamp, clearing any 90-day ghost asset alerts.
+1. Go to **Audit Sessions** (`/?page=inventory`).
+2. Create or open an active audit session for your branch.
+3. Scan each device in the room using the barcode scanner or manual tag entry.
+4. Verify physical condition against system records.
+5. Verified devices update their `last_verified` timestamp, clearing overdue audit alerts.

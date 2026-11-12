@@ -23,6 +23,15 @@ final class Router
             return;
         }
 
+        if ($page === 'sign-allocation') {
+            \App\Controllers\AllocationController::publicSignView();
+            return;
+        }
+
+        if ($page === 'sign-allocation-pdf') {
+            \App\Controllers\AllocationController::publicDownloadSignedPdf();
+        }
+
         // 3. User Session Actions
         if ($page === 'logout') {
             \App\Controllers\AuthController::logout();
@@ -205,6 +214,15 @@ final class Router
             return;
         }
 
+        if ($page === 'allocation-forms') {
+            \App\Controllers\AllocationController::index();
+            return;
+        }
+
+        if ($page === 'allocation-pdf') {
+            \App\Controllers\AllocationController::downloadPdf();
+        }
+
         // 6. Fallback 404 for unknown routes
         Auth::requireLogin();
         http_response_code(404);
@@ -216,6 +234,16 @@ final class Router
         // --- AUTHENTICATION (GUEST ACTION) ---
         if ($page === 'login') {
             \App\Controllers\AuthController::login();
+            return;
+        }
+
+        if ($page === 'sign-allocation-submit') {
+            \App\Controllers\AllocationController::submitPublicSign();
+            return;
+        }
+
+        if ($page === 'allocation-save') {
+            \App\Controllers\AllocationController::saveAndAction();
             return;
         }
 

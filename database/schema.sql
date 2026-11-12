@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Nov 11, 2026 at 02:21 AM
+-- Generation Time: Nov 12, 2026 at 07:12 PM
 -- Server version: 10.4.32-MariaDB
 -- PHP Version: 8.2.12
 
@@ -24,12 +24,37 @@ SET time_zone = "+00:00";
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `allocation_forms`
+--
+
+CREATE TABLE `allocation_forms` (
+  `id` bigint(20) UNSIGNED NOT NULL,
+  `token` varchar(64) NOT NULL,
+  `employee_id` bigint(20) UNSIGNED NOT NULL,
+  `form_type` enum('single','multi') NOT NULL DEFAULT 'single',
+  `issue_date` date NOT NULL,
+  `payload_json` longtext NOT NULL,
+  `status` enum('draft','sent','signed') NOT NULL DEFAULT 'draft',
+  `sent_to_email` varchar(180) DEFAULT NULL,
+  `sent_at` datetime DEFAULT NULL,
+  `signed_by_name` varchar(160) DEFAULT NULL,
+  `signed_at` datetime DEFAULT NULL,
+  `signed_ip` varchar(45) DEFAULT NULL,
+  `signature_hash` varchar(64) DEFAULT NULL,
+  `created_by` bigint(20) UNSIGNED NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `assets`
 --
 
 CREATE TABLE `assets` (
   `id` bigint(20) UNSIGNED NOT NULL,
   `asset_tag` varchar(40) NOT NULL,
+  `previous_asset_tag` varchar(60) DEFAULT NULL,
   `name` varchar(180) NOT NULL,
   `branch_id` bigint(20) UNSIGNED NOT NULL,
   `category_id` bigint(20) UNSIGNED NOT NULL,
@@ -82,22 +107,6 @@ CREATE TABLE `asset_categories` (
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` datetime NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `asset_categories`
---
-
-INSERT INTO `asset_categories` (`id`, `code`, `name`, `description`, `is_active`, `created_at`) VALUES
-(1, 1, 'Laptop', 'Portable computers', 1, '2026-11-11 06:02:31'),
-(2, 2, 'Monitor', 'Displays and screens', 1, '2026-11-11 06:02:31'),
-(3, 3, 'Headphone', 'Headsets and headphones', 1, '2026-11-11 06:02:31'),
-(4, 4, 'Mini PC', 'Compact desktop computers', 1, '2026-11-11 06:02:31'),
-(5, 5, 'Desktop PC', 'Workstations and towers', 1, '2026-11-11 06:02:31'),
-(6, 6, 'Keyboard & Mouse', 'Keyboards, mice, and combos', 1, '2026-11-11 06:02:31'),
-(7, 7, 'Webcam', 'Webcams and video conferencing units', 1, '2026-11-11 06:02:31'),
-(8, 8, 'Printer', 'Printers, scanners, and copiers', 1, '2026-11-11 06:02:31'),
-(9, 9, 'Networking Equipment', 'Routers, switches, access points, and firewalls', 1, '2026-11-11 06:02:31'),
-(10, 0, 'Other Equipment', 'Miscellaneous accessories and devices', 1, '2026-11-11 06:02:31');
 
 -- --------------------------------------------------------
 
@@ -212,18 +221,6 @@ CREATE TABLE `branches` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `branches`
---
-
-INSERT INTO `branches` (`id`, `code`, `name`, `country`, `city`, `address`, `is_active`, `created_at`) VALUES
-(1, 'DHK', 'Dhaka Office', 'Bangladesh', 'Dhaka', NULL, 1, '2026-11-11 06:02:31'),
-(2, 'NYC', 'New York HQ', 'USA', 'New York', NULL, 1, '2026-11-11 06:02:31'),
-(3, 'MNL', 'Manila Office', 'Philippines', 'Manila', NULL, 1, '2026-11-11 06:02:31'),
-(4, 'MUM', 'Mumbai Office', 'India', 'Mumbai', NULL, 1, '2026-11-11 06:02:31'),
-(5, 'LIM', 'Lima Office', 'Peru', 'Lima', NULL, 1, '2026-11-11 06:02:31'),
-(6, 'BOG', 'Bogotá Office', 'Colombia', 'Bogotá', NULL, 1, '2026-11-11 06:02:31');
-
 -- --------------------------------------------------------
 
 --
@@ -241,19 +238,6 @@ CREATE TABLE `category_spec_definitions` (
   `sort_order` smallint(5) UNSIGNED NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
---
--- Dumping data for table `category_spec_definitions`
---
-
-INSERT INTO `category_spec_definitions` (`id`, `category_id`, `field_name`, `field_label`, `field_type`, `field_options`, `is_required`, `sort_order`) VALUES
-(1, 1, 'processor', 'Processor (CPU)', 'text', NULL, 0, 1),
-(2, 1, 'ram', 'RAM', 'select', '[\"8GB\", \"16GB\", \"32GB\", \"64GB\"]', 0, 2),
-(3, 1, 'storage', 'Storage', 'text', NULL, 0, 3),
-(4, 1, 'operating_system', 'Operating System', 'select', '[\"Windows 11 Pro\", \"Windows 10 Pro\", \"macOS\", \"Ubuntu Linux\"]', 0, 4),
-(5, 2, 'screen_size', 'Screen Size', 'text', NULL, 0, 1),
-(6, 2, 'resolution', 'Resolution', 'select', '[\"1920x1080 (FHD)\", \"2560x1440 (2K)\", \"3840x2160 (4K)\"]', 0, 2),
-(7, 2, 'panel_type', 'Panel Type', 'select', '[\"IPS\", \"VA\", \"OLED\", \"TN\"]', 0, 3);
-
 -- --------------------------------------------------------
 
 --
@@ -266,18 +250,6 @@ CREATE TABLE `departments` (
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` datetime NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
---
--- Dumping data for table `departments`
---
-
-INSERT INTO `departments` (`id`, `name`, `is_active`, `created_at`) VALUES
-(1, 'Information Technology', 1, '2026-11-11 06:02:31'),
-(2, 'Human Resources', 1, '2026-11-11 06:02:31'),
-(3, 'Finance & Accounting', 1, '2026-11-11 06:02:31'),
-(4, 'Operations', 1, '2026-11-11 06:02:31'),
-(5, 'Sales & Marketing', 1, '2026-11-11 06:02:31'),
-(6, 'Executive Management', 1, '2026-11-11 06:02:31');
 
 -- --------------------------------------------------------
 
@@ -413,12 +385,8 @@ CREATE TABLE `roles` (
 --
 
 INSERT INTO `roles` (`id`, `name`) VALUES
-(4, 'Inventory Manager'),
 (2, 'IT Administrator'),
-(3, 'IT Support'),
-(5, 'Management'),
-(1, 'Super Admin'),
-(6, 'Viewer');
+(1, 'Super Admin');
 
 -- --------------------------------------------------------
 
@@ -455,6 +423,41 @@ INSERT INTO `settings` (`id`, `setting_key`, `setting_value`) VALUES
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `system_settings`
+--
+
+CREATE TABLE `system_settings` (
+  `key` varchar(100) NOT NULL,
+  `value` text DEFAULT NULL,
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data for table `system_settings`
+--
+
+INSERT INTO `system_settings` (`key`, `value`, `updated_at`) VALUES
+('app_logo', 'uploads/logo_1794416512_9da4a14e.png', '2026-11-11 17:01:52'),
+('app_name', 'NSG IT Assets Management', '2026-11-11 17:01:00'),
+('base_currency', 'USD', '2026-11-12 17:45:08'),
+('currency_rates', '{\"USD\":1,\"BDT\":123,\"INR\":86.5}', '2026-11-12 06:55:00'),
+('login_footer', 'Authorized Personnel Only. All activities are monitored and audited.', '2026-11-11 16:58:59'),
+('login_headline', 'Enterprise Asset Intelligence', '2026-11-11 16:58:59'),
+('login_subtitle', 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.', '2026-11-11 16:58:59'),
+('sidebar_active', '#0284c7', '2026-11-11 15:36:17'),
+('sidebar_bg', '#ae374f', '2026-11-11 17:00:37'),
+('sidebar_text', '#e2e8f0', '2026-11-11 15:36:17'),
+('smtp_encryption', 'tls', '2026-11-11 15:36:17'),
+('smtp_from_email', 'alam.office.my@gmail.com', '2026-11-11 15:52:13'),
+('smtp_from_name', 'NSG Asset Desk', '2026-11-11 15:36:17'),
+('smtp_host', 'smtp.gmail.com', '2026-11-11 15:36:17'),
+('smtp_password', 'cbkk hghv ybom dooq', '2026-11-11 15:52:13'),
+('smtp_port', '587', '2026-11-11 15:36:17'),
+('smtp_username', 'alam.office.my@gmail.com', '2026-11-11 15:52:13');
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `users`
 --
 
@@ -474,7 +477,9 @@ CREATE TABLE `users` (
 --
 
 INSERT INTO `users` (`id`, `name`, `email`, `password_hash`, `role_id`, `is_active`, `created_at`, `updated_at`) VALUES
-(1, 'System Administrator', 'admin@noorstaffing.com', '$2y$10$5d.srh7u4vApVkravTpABOlb7FKMmDs7yAtt4GIOVYSZdH9Z.n8y6', 1, 1, '2026-11-11 06:03:37', '2026-11-11 06:03:37');
+(1, 'Super Admin', 'admin@noorstaffing.com', '$2y$10$wBOSICRNs/cnCA1eyPpX6.2.Ei2hnFhu8GWOI1BfNBXR6j.Hp8bqa', 1, 1, '2026-11-11 20:25:51', '2026-11-11 20:25:51'),
+(2, 'Dhaka IT Lead', 'it.dhk@noorstaffing.com', '$2y$10$wBOSICRNs/cnCA1eyPpX6.2.Ei2hnFhu8GWOI1BfNBXR6j.Hp8bqa', 2, 1, '2026-11-11 20:25:51', '2026-11-11 20:25:51'),
+(3, 'NYC Support Specialist', 'it.nyc@noorstaffing.com', '$2y$10$wBOSICRNs/cnCA1eyPpX6.2.Ei2hnFhu8GWOI1BfNBXR6j.Hp8bqa', 2, 1, '2026-11-11 20:25:51', '2026-11-11 20:25:51');
 
 -- --------------------------------------------------------
 
@@ -513,6 +518,15 @@ CREATE TABLE `warranties` (
 --
 
 --
+-- Indexes for table `allocation_forms`
+--
+ALTER TABLE `allocation_forms`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `token` (`token`),
+  ADD KEY `idx_alloc_emp` (`employee_id`),
+  ADD KEY `idx_alloc_status` (`status`);
+
+--
 -- Indexes for table `assets`
 --
 ALTER TABLE `assets`
@@ -523,7 +537,8 @@ ALTER TABLE `assets`
   ADD KEY `created_by` (`created_by`),
   ADD KEY `idx_asset_serial` (`serial_number`),
   ADD KEY `idx_asset_status` (`status`),
-  ADD KEY `idx_asset_lookup` (`branch_id`,`category_id`,`status`);
+  ADD KEY `idx_asset_lookup` (`branch_id`,`category_id`,`status`),
+  ADD KEY `idx_assets_previous_tag` (`previous_asset_tag`);
 
 --
 -- Indexes for table `asset_assignments`
@@ -696,6 +711,12 @@ ALTER TABLE `settings`
   ADD UNIQUE KEY `setting_key` (`setting_key`);
 
 --
+-- Indexes for table `system_settings`
+--
+ALTER TABLE `system_settings`
+  ADD PRIMARY KEY (`key`);
+
+--
 -- Indexes for table `users`
 --
 ALTER TABLE `users`
@@ -722,6 +743,12 @@ ALTER TABLE `warranties`
 --
 
 --
+-- AUTO_INCREMENT for table `allocation_forms`
+--
+ALTER TABLE `allocation_forms`
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT for table `assets`
 --
 ALTER TABLE `assets`
@@ -737,7 +764,7 @@ ALTER TABLE `asset_assignments`
 -- AUTO_INCREMENT for table `asset_categories`
 --
 ALTER TABLE `asset_categories`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `asset_disposals`
@@ -767,19 +794,19 @@ ALTER TABLE `audit_logs`
 -- AUTO_INCREMENT for table `branches`
 --
 ALTER TABLE `branches`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `category_spec_definitions`
 --
 ALTER TABLE `category_spec_definitions`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=8;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `departments`
 --
 ALTER TABLE `departments`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `employees`
@@ -827,7 +854,7 @@ ALTER TABLE `purchases`
 -- AUTO_INCREMENT for table `roles`
 --
 ALTER TABLE `roles`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=7;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `settings`
@@ -839,7 +866,7 @@ ALTER TABLE `settings`
 -- AUTO_INCREMENT for table `users`
 --
 ALTER TABLE `users`
-  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=4;
 
 --
 -- AUTO_INCREMENT for table `vendors`

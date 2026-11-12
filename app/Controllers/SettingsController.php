@@ -12,33 +12,23 @@ use Throwable;
  * SettingsController
  *
  * Manages global system configuration, white-label branding, login screen customization,
- * selectable base currency & dynamic exchange rates, and outgoing SMTP mail dispatch.
+ * selectable base currency & dynamic exchange rates, Allocation Form styling/templates,
+ * and outgoing SMTP mail dispatch.
  */
 final class SettingsController extends BaseController
 {
-    /**
-     * Default exchange rates relative to 1 unit of Base Currency.
-     */
     private const DEFAULT_RATES = [
         'USD' => 1.00,
         'BDT' => 120.00,
         'INR' => 86.50,
     ];
 
-    /**
-     * Retrieve the configured System Base Currency ISO code (defaults to USD).
-     */
     public static function getBaseCurrency(): string
     {
         $base = strtoupper(trim((string)setting('base_currency', 'USD')));
         return $base !== '' ? $base : 'USD';
     }
 
-    /**
-     * Retrieve the configured currency exchange rate map relative to 1 unit of Base Currency.
-     *
-     * @return array<string, float> Associative array e.g. ['USD' => 1.0, 'BDT' => 120.0, 'INR' => 86.5]
-     */
     public static function getCurrencyRates(): array
     {
         $base    = self::getBaseCurrency();
@@ -51,7 +41,6 @@ final class SettingsController extends BaseController
             return $fallback;
         }
 
-        // Ensure Base Currency is always first and anchored at 1.00
         $rates = [$base => 1.00];
         foreach ($decoded as $code => $rate) {
             $iso = strtoupper(trim((string)$code));
@@ -63,9 +52,6 @@ final class SettingsController extends BaseController
         return $rates;
     }
 
-    /**
-     * Render the System & Appearance Settings page (?page=settings).
-     */
     public static function index(): void
     {
         self::requireRoles(['Super Admin']);
@@ -80,23 +66,32 @@ final class SettingsController extends BaseController
         ");
 
         $defaults = [
-            'app_name'        => 'NSG IT Assets',
-            'app_logo'        => '',
-            'sidebar_bg'      => '#1e293b',
-            'sidebar_text'    => '#e2e8f0',
-            'sidebar_active'  => '#0284c7',
-            'smtp_host'       => 'smtp.gmail.com',
-            'smtp_port'       => '587',
-            'smtp_encryption' => 'tls',
-            'smtp_username'   => '',
-            'smtp_password'   => '',
-            'smtp_from_email' => 'it-alerts@noorstaffing.com',
-            'smtp_from_name'  => 'NSG Asset Desk',
-            'login_headline'  => 'Enterprise Asset Intelligence',
-            'login_subtitle'  => 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.',
-            'login_footer'    => 'Authorized Personnel Only. All activities are monitored and audited.',
-            'base_currency'   => 'USD',
-            'currency_rates'  => json_encode(self::DEFAULT_RATES),
+            'app_name'                    => 'NSG IT Assets',
+            'app_logo'                    => '',
+            'sidebar_bg'                  => '#1e293b',
+            'sidebar_text'                => '#e2e8f0',
+            'sidebar_active'              => '#0284c7',
+            'smtp_host'                   => 'smtp.gmail.com',
+            'smtp_port'                   => '587',
+            'smtp_encryption'             => 'tls',
+            'smtp_username'               => '',
+            'smtp_password'               => '',
+            'smtp_from_email'             => 'it-alerts@noorstaffing.com',
+            'smtp_from_name'              => 'NSG Asset Desk',
+            'login_headline'              => 'Enterprise Asset Intelligence',
+            'login_subtitle'              => 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.',
+            'login_footer'                => 'Authorized Personnel Only. All activities are monitored and audited.',
+            'base_currency'               => 'USD',
+            'currency_rates'              => json_encode(self::DEFAULT_RATES),
+            'allocation_heading_color'    => '#365F91',
+            'allocation_label_bg'         => '#E7E6E6',
+            'allocation_logo_height'      => '56',
+            'allocation_logo_width'       => '190',
+            'allocation_default_issuer'   => '',
+            'allocation_footer_note'      => '',
+            'allocation_form_declaration' => \App\AllocationFormService::DEFAULT_DECLARATION,
+            'allocation_email_subject'    => \App\AllocationFormService::DEFAULT_EMAIL_SUBJECT,
+            'allocation_email_body'       => \App\AllocationFormService::DEFAULT_EMAIL_BODY,
         ];
 
         $ins = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
@@ -267,7 +262,69 @@ final class SettingsController extends BaseController
                             </div>
                         </div>
 
-                        <!-- 3. Outgoing SMTP Configuration -->
+                        <!-- 3. IT Equipment Allocation Form Design, Signatory & Email Templates -->
+                        <div class="card shadow-sm mb-4" id="allocationTemplateSection">
+                            <div class="card-header bg-white py-3">
+                                <h6 class="mb-0 fw-bold">IT Equipment Allocation Form Design & Email Template</h6>
+                                <small class="text-secondary">Customize PDF colors, logo dimensions, default "Assigned By" signatory, declaration text, and outgoing email.</small>
+                            </div>
+                            <div class="card-body">
+                                <div class="row g-3 mb-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label fw-semibold">PDF Title & Section Heading Color</label>
+                                        <div class="input-group">
+                                            <input type="color" class="form-control form-control-color" name="allocation_heading_color" value="<?= e($settings['allocation_heading_color'] ?? '#365F91') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                            <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['allocation_heading_color'] ?? '#365F91')) ?>" readonly>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label fw-semibold">Table Label Cell Background Color</label>
+                                        <div class="input-group">
+                                            <input type="color" class="form-control form-control-color" name="allocation_label_bg" value="<?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                            <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['allocation_label_bg'] ?? '#E7E6E6')) ?>" readonly>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="row g-3 mb-3">
+                                    <div class="col-md-3">
+                                        <label class="form-label fw-semibold">PDF Logo Height (px)</label>
+                                        <input type="number" min="24" max="140" class="form-control" name="allocation_logo_height" value="<?= e($settings['allocation_logo_height'] ?? '56') ?>" required>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label fw-semibold">PDF Logo Width (px)</label>
+                                        <input type="number" min="60" max="320" class="form-control" name="allocation_logo_width" value="<?= e($settings['allocation_logo_width'] ?? '190') ?>" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label fw-semibold">Default "Assigned By" Signatory</label>
+                                        <input class="form-control" name="allocation_default_issuer" value="<?= e($settings['allocation_default_issuer'] ?? '') ?>" placeholder="Leave blank for manual signature, or enter name">
+                                        <div class="form-text">Auto-fills the "Assigned By" signature line (can also be edited per form).</div>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Form Declaration Text</label>
+                                    <textarea class="form-control" name="allocation_form_declaration" rows="4"><?= e($settings['allocation_form_declaration'] ?? \App\AllocationFormService::DEFAULT_DECLARATION) ?></textarea>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Optional PDF Footer Note</label>
+                                    <input class="form-control" name="allocation_footer_note" value="<?= e($settings['allocation_footer_note'] ?? '') ?>" placeholder="e.g. Noor Staffing Group — Internal IT Asset Control Document">
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Email Subject</label>
+                                    <input class="form-control" name="allocation_email_subject" value="<?= e($settings['allocation_email_subject'] ?? \App\AllocationFormService::DEFAULT_EMAIL_SUBJECT) ?>">
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label fw-semibold">Email Body</label>
+                                    <textarea class="form-control font-monospace small" name="allocation_email_body" rows="5"><?= e($settings['allocation_email_body'] ?? \App\AllocationFormService::DEFAULT_EMAIL_BODY) ?></textarea>
+                                    <div class="form-text">Available placeholders: <code>{{employee_name}}</code>, <code>{{asset_summary}}</code>, <code>{{sign_url}}</code>, <code>{{date}}</code>, <code>{{company_name}}</code></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 4. Outgoing SMTP Configuration -->
                         <div class="card shadow-sm mb-4">
                             <div class="card-header bg-white py-3">
                                 <h6 class="mb-0 fw-bold">Outgoing SMTP Mail Configuration</h6>
@@ -437,9 +494,6 @@ final class SettingsController extends BaseController
 <?php });
     }
 
-    /**
-     * Save all system settings, base currency, dynamic exchange rates, and logo uploads (?page=settings-save).
-     */
     public static function save(): void
     {
         self::requireRoles(['Super Admin']);
@@ -460,6 +514,15 @@ final class SettingsController extends BaseController
             'login_headline',
             'login_subtitle',
             'login_footer',
+            'allocation_heading_color',
+            'allocation_label_bg',
+            'allocation_logo_height',
+            'allocation_logo_width',
+            'allocation_default_issuer',
+            'allocation_footer_note',
+            'allocation_form_declaration',
+            'allocation_email_subject',
+            'allocation_email_body',
         ];
 
         $stmt = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
@@ -568,9 +631,6 @@ final class SettingsController extends BaseController
         redirect(url('settings'));
     }
 
-    /**
-     * Dispatch a live SMTP test email (?page=settings-test-smtp).
-     */
     public static function sendTestMail(): void
     {
         self::requireRoles(['Super Admin']);

@@ -14,9 +14,10 @@ echo "=======================================================\n";
 // Disable foreign key constraints so truncation order does not fail
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 
-// All tables to be wiped — 'users' and 'roles' are intentionally excluded
+// All tables to be wiped — 'users', 'roles', and 'system_settings' are intentionally excluded
 $tablesToClear = [
     'audit_logs',
+    'allocation_forms',
     'inventory_verifications',
     'inventory_sessions',
     'maintenance_records',
@@ -27,13 +28,14 @@ $tablesToClear = [
     'asset_spec_values',
     'category_spec_definitions',
     'asset_assignments',
+    'asset_counters',
     'assets',
     'purchases',
     'vendors',
     'employees',
     'departments',
     'branches',
-    'asset_categories'
+    'asset_categories',
 ];
 
 foreach ($tablesToClear as $table) {
