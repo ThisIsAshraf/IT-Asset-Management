@@ -51,7 +51,14 @@
                 </div>
                 <div class="col-md-2">
                     <label class="form-label">Currency</label>
-                    <input class="form-control text-uppercase" name="currency" value="USD" maxlength="3">
+                    <?php $currencyRates = \App\Controllers\SettingsController::getCurrencyRates(); ?>
+                    <select class="form-select" name="currency">
+                        <?php foreach (array_keys($currencyRates) as $currCode): ?>
+                            <option value="<?= e($currCode) ?>" <?= $currCode === 'USD' ? 'selected' : '' ?>>
+                                <?= e($currCode) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label">Initial Condition</label>

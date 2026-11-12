@@ -4,19 +4,61 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Auth;
-use App\Database;
 use PDO;
 use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\SMTP;
-use PHPMailer\PHPMailer\Exception as MailerException;
+use Throwable;
 
-final class SettingsController
+/**
+ * SettingsController
+ * 
+ * Manages global system configuration, white-label branding, login screen customization,
+ * dynamic multi-currency exchange rates (Base: USD), and outgoing SMTP mail dispatch.
+ */
+final class SettingsController extends BaseController
 {
+    /**
+     * Default exchange rates relative to 1 USD.
+     * Used to seed the database on first run and as a fallback if JSON is malformed.
+     */
+    private const DEFAULT_RATES = [
+        'USD' => 1.00,
+        'BDT' => 120.00,
+        'INR' => 86.50,
+    ];
+
+    /**
+     * Helper: Retrieve the configured currency exchange rate map from `system_settings`.
+     * 
+     * @return array<string, float> Associative array e.g. ['USD' => 1.0, 'BDT' => 120.0, 'INR' => 86.5]
+     */
+    public static function getCurrencyRates(): array
+    {
+        $raw = setting('currency_rates', '');
+        $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+
+        if (!is_array($decoded) || empty($decoded)) {
+            return self::DEFAULT_RATES;
+        }
+
+        // Ensure USD always exists as the 1.00 anchor base currency
+        $rates = ['USD' => 1.00];
+        foreach ($decoded as $code => $rate) {
+            $iso = strtoupper(trim((string)$code));
+            if ($iso !== '' && $iso !== 'USD' && is_numeric($rate) && (float)$rate > 0) {
+                $rates[$iso] = (float)$rate;
+            }
+        }
+
+        return $rates;
+    }
+
+    /**
+     * Render the System & Appearance Settings page (?page=settings).
+     */
     public static function index(): void
     {
-        Auth::requireRole(['Super Admin']);
-        $pdo = Database::pdo();
+        self::requireRoles(['Super Admin']);
+        $pdo = self::db();
 
         // Self-provision system_settings table if needed
         $pdo->exec("
@@ -28,21 +70,22 @@ final class SettingsController
         ");
 
         $defaults = [
-            'app_name' => 'NSG IT Assets',
-            'app_logo' => '',
-            'sidebar_bg' => '#1e293b',
-            'sidebar_text' => '#e2e8f0',
-            'sidebar_active' => '#0284c7',
-            'smtp_host' => 'smtp.gmail.com',
-            'smtp_port' => '587',
+            'app_name'        => 'NSG IT Assets',
+            'app_logo'        => '',
+            'sidebar_bg'      => '#1e293b',
+            'sidebar_text'    => '#e2e8f0',
+            'sidebar_active'  => '#0284c7',
+            'smtp_host'       => 'smtp.gmail.com',
+            'smtp_port'       => '587',
             'smtp_encryption' => 'tls',
-            'smtp_username' => '',
-            'smtp_password' => '',
+            'smtp_username'   => '',
+            'smtp_password'   => '',
             'smtp_from_email' => 'it-alerts@noorstaffing.com',
-            'smtp_from_name' => 'NSG Asset Desk',
-            'login_headline' => 'Enterprise Asset Intelligence',
-            'login_subtitle' => 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.',
-            'login_footer'   => 'Authorized Personnel Only. All activities are monitored and audited.',
+            'smtp_from_name'  => 'NSG Asset Desk',
+            'login_headline'  => 'Enterprise Asset Intelligence',
+            'login_subtitle'  => 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.',
+            'login_footer'    => 'Authorized Personnel Only. All activities are monitored and audited.',
+            'currency_rates'  => json_encode(self::DEFAULT_RATES),
         ];
 
         $ins = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
@@ -51,14 +94,15 @@ final class SettingsController
         }
 
         $settings = $pdo->query("SELECT `key`, `value` FROM system_settings")->fetchAll(PDO::FETCH_KEY_PAIR);
+        $currencyRates = self::getCurrencyRates();
 
-        \App\Router::layout('System & Appearance Settings', function () use ($settings) { ?>
+        \App\Router::layout('System & Appearance Settings', function () use ($settings, $currencyRates) { ?>
             <div class="row g-4">
                 <div class="col-lg-7">
                     <form method="post" action="<?= url('settings-save') ?>" enctype="multipart/form-data">
                         <?= csrf_field() ?>
 
-                        <!-- Branding & Theme -->
+                        <!-- 1. Branding & Theme -->
                         <div class="card shadow-sm mb-4">
                             <div class="card-header bg-white py-3">
                                 <h6 class="mb-0 fw-bold">Branding & Sidebar Theme</h6>
@@ -136,7 +180,69 @@ final class SettingsController
                             </div>
                         </div>
 
-                        <!-- Outgoing SMTP Configuration -->
+                        <!-- 2. Dynamic Multi-Currency & Conversion Rate Manager -->
+                        <div class="card shadow-sm mb-4">
+                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                                <div>
+                                    <h6 class="mb-0 fw-bold">Multi-Currency & USD Conversion Rates</h6>
+                                    <small class="text-secondary">Manage supported currencies and define their conversion rate relative to <strong>1 USD</strong>.</small>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-primary" onclick="addCurrencyRow()">
+                                    <i class="bi bi-plus-lg me-1"></i> Add Currency
+                                </button>
+                            </div>
+                            <div class="card-body p-0">
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th style="width: 35%;">Currency Code (ISO)</th>
+                                                <th style="width: 50%;">Exchange Rate (1 USD = ?)</th>
+                                                <th style="width: 15%;" class="text-end">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="currencyTableBody">
+                                            <?php foreach ($currencyRates as $isoCode => $rateVal): ?>
+                                                <tr>
+                                                    <td>
+                                                        <?php if ($isoCode === 'USD'): ?>
+                                                            <input type="text" class="form-control form-control-sm font-monospace fw-bold bg-light" name="currency_codes[]" value="USD" readonly>
+                                                        <?php else: ?>
+                                                            <input type="text" class="form-control form-control-sm font-monospace text-uppercase" name="currency_codes[]" value="<?= e($isoCode) ?>" maxlength="5" placeholder="e.g. BDT" required>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td>
+                                                        <?php if ($isoCode === 'USD'): ?>
+                                                            <div class="input-group input-group-sm">
+                                                                <span class="input-group-text">1 USD =</span>
+                                                                <input type="number" step="0.0001" class="form-control bg-light" name="currency_rates[]" value="1.00" readonly>
+                                                                <span class="input-group-text">Base</span>
+                                                            </div>
+                                                        <?php else: ?>
+                                                            <div class="input-group input-group-sm">
+                                                                <span class="input-group-text">1 USD =</span>
+                                                                <input type="number" step="0.0001" min="0.0001" class="form-control" name="currency_rates[]" value="<?= e((string)$rateVal) ?>" required>
+                                                            </div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="text-end">
+                                                        <?php if ($isoCode === 'USD'): ?>
+                                                            <span class="badge text-bg-secondary">Default</span>
+                                                        <?php else: ?>
+                                                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()" title="Remove Currency">
+                                                                <i class="bi bi-trash"></i>
+                                                            </button>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 3. Outgoing SMTP Configuration -->
                         <div class="card shadow-sm mb-4">
                             <div class="card-header bg-white py-3">
                                 <h6 class="mb-0 fw-bold">Outgoing SMTP Mail Configuration</h6>
@@ -159,7 +265,7 @@ final class SettingsController
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label fw-semibold">SMTP Password / App Password</label>
-                                        <input class="form-control" type="password" name="smtp_password" value="<?= e($settings['smtp_password'] ?? '') ?>" placeholder="16 character app password">
+                                        <input class="form-control" type="password" name="smtp_password" value="" placeholder="Leave blank to keep existing password">
                                     </div>
                                 </div>
                                 <div class="row g-3 mb-3">
@@ -211,13 +317,40 @@ final class SettingsController
                     </div>
                 </div>
             </div>
+
+            <script>
+                function addCurrencyRow() {
+                    const tbody = document.getElementById('currencyTableBody');
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td>
+                            <input type="text" class="form-control form-control-sm font-monospace text-uppercase" name="currency_codes[]" maxlength="5" placeholder="e.g. EUR, AED" required>
+                        </td>
+                        <td>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text">1 USD =</span>
+                                <input type="number" step="0.0001" min="0.0001" class="form-control" name="currency_rates[]" placeholder="0.00" required>
+                            </div>
+                        </td>
+                        <td class="text-end">
+                            <button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('tr').remove()" title="Remove Currency">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                }
+            </script>
 <?php });
     }
 
+    /**
+     * Save all system settings, dynamic currency exchange rates, and logo uploads (?page=settings-save).
+     */
     public static function save(): void
     {
-        Auth::requireRole(['Super Admin']);
-        $pdo = Database::pdo();
+        self::requireRoles(['Super Admin']);
+        $pdo = self::db();
 
         $keys = [
             'app_name',
@@ -239,8 +372,32 @@ final class SettingsController
         $stmt = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
 
         foreach ($keys as $k) {
-            $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
+            $val = trim((string)($_POST[$k] ?? ''));
+
+            // Safeguard: Never overwrite an existing SMTP password with a blank input
+            if ($k === 'smtp_password' && $val === '') {
+                continue;
+            }
+
+            $stmt->execute([$k, $val]);
         }
+
+        // Process Dynamic Currency & Conversion Rates table
+        $codes = $_POST['currency_codes'] ?? [];
+        $rates = $_POST['currency_rates'] ?? [];
+        $rateMap = ['USD' => 1.00];
+
+        if (is_array($codes) && is_array($rates)) {
+            foreach ($codes as $idx => $rawCode) {
+                $iso = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)$rawCode)));
+                $rateVal = isset($rates[$idx]) && is_numeric($rates[$idx]) ? (float)$rates[$idx] : 0.0;
+
+                if ($iso !== '' && $iso !== 'USD' && $rateVal > 0) {
+                    $rateMap[$iso] = $rateVal;
+                }
+            }
+        }
+        $stmt->execute(['currency_rates', json_encode($rateMap)]);
 
         // Fetch current logo path to handle cleanup if replaced or deleted
         $currLogoStmt = $pdo->prepare("SELECT `value` FROM system_settings WHERE `key` = 'app_logo' LIMIT 1");
@@ -307,10 +464,10 @@ final class SettingsController
         }
 
         if (!$logoHandled) {
-            flash('success', 'System settings updated successfully.');
+            flash('success', 'System settings and currency rates updated successfully.');
         }
 
-        $uid = (int)(Auth::user()['id'] ?? 0);
+        $uid = self::userId();
         if (function_exists('audit')) {
             audit('update_settings', 'system', 1, ['updated_by' => $uid]);
         }
@@ -318,9 +475,12 @@ final class SettingsController
         redirect(url('settings'));
     }
 
+    /**
+     * Dispatch a live SMTP test email (?page=settings-test-smtp).
+     */
     public static function sendTestMail(): void
     {
-        Auth::requireRole(['Super Admin']);
+        self::requireRoles(['Super Admin']);
 
         $to = trim($_POST['test_recipient'] ?? '');
 
@@ -393,7 +553,7 @@ final class SettingsController
 
             $mail->send();
             flash('success', "Test email sent successfully to {$to}! Check your inbox and spam folder.");
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             flash('danger', 'SMTP Error: ' . $e->getMessage());
         }
 

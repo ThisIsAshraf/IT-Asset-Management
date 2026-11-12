@@ -55,14 +55,12 @@ final class Router
         }
 
         if ($page === 'label') {
-            Auth::requireLogin();
-            self::label();
+            \App\Controllers\LabelController::single();
             return;
         }
 
         if ($page === 'label-sheet') {
-            Auth::requireLogin();
-            self::labelSheet();
+            \App\Controllers\LabelController::sheet();
             return;
         }
 
@@ -108,6 +106,11 @@ final class Router
 
         if ($page === 'settings') {
             \App\Controllers\SettingsController::index();
+            return;
+        }
+
+        if ($page === 'asset') {
+            \App\Controllers\AssetController::show();
             return;
         }
 
@@ -697,14 +700,13 @@ final class Router
 
         // --- ASSET ACTIONS ---
         if ($page === 'asset-create') {
-            try {
-                $id = AssetService::create($_POST, $uid);
-                flash('success', 'Asset registered successfully.');
-                redirect(url('asset', ['id' => $id]));
-            } catch (\Throwable $e) {
-                flash('danger', 'Could not register asset: ' . $e->getMessage());
-                redirect(url('asset-create'));
-            }
+            \App\Controllers\AssetController::store();
+            return;
+        }
+
+        if ($page === 'asset-update') {
+            \App\Controllers\AssetController::update();
+            return;
         }
 
         if ($page === 'assign') {
@@ -793,113 +795,8 @@ final class Router
 
         // --- SITE SETTINGS & BRANDING ---
         if ($page === 'settings-save') {
-            Auth::requireRole(['Super Admin']);
-            $pdo = Database::pdo();
-
-            $keys = [
-                'app_name',
-                'sidebar_bg',
-                'sidebar_text',
-                'sidebar_active',
-                'smtp_host',
-                'smtp_port',
-                'smtp_encryption',
-                'smtp_username',
-                'smtp_password',
-                'smtp_from_email',
-                'smtp_from_name',
-                'login_headline',
-                'login_subtitle',
-                'login_footer',
-            ];
-
-            // Fetch current settings to compare and avoid wiping empty sensitive values
-            $currentSettings = $pdo->query("SELECT `key`, `value` FROM system_settings")->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
-            $existingLogo = (string)($currentSettings['app_logo'] ?? '');
-
-            $stmt = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-
-            foreach ($keys as $k) {
-                $val = trim((string)($_POST[$k] ?? ''));
-
-                // Safeguard: Never overwrite an existing password with an empty field
-                if ($k === 'smtp_password' && $val === '') {
-                    continue;
-                }
-
-                $stmt->execute([$k, $val]);
-            }
-
-            $hasUploadAttempt = isset($_FILES['app_logo']) && ($_FILES['app_logo']['error'] !== UPLOAD_ERR_NO_FILE);
-            $logoHandled = false;
-
-            // Handle Logo Upload
-            if ($hasUploadAttempt) {
-                $file = $_FILES['app_logo'];
-
-                if ($file['error'] === UPLOAD_ERR_OK && is_uploaded_file($file['tmp_name'])) {
-                    $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-                    $allowedExts = ['png', 'jpg', 'jpeg', 'svg', 'webp'];
-
-                    if (in_array($ext, $allowedExts, true)) {
-                        $uploadDir = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'uploads';
-
-                        if (!is_dir($uploadDir)) {
-                            mkdir($uploadDir, 0775, true);
-                        }
-
-                        $filename = 'logo_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-                        $destPath = $uploadDir . DIRECTORY_SEPARATOR . $filename;
-
-                        if (move_uploaded_file($file['tmp_name'], $destPath)) {
-                            // Safely remove previous logo file from disk if present
-                            if (!empty($existingLogo)) {
-                                $oldFile = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($existingLogo, '/\\');
-                                if (file_exists($oldFile) && is_file($oldFile)) {
-                                    @unlink($oldFile);
-                                }
-                            }
-
-                            $relativeStoredPath = 'uploads/' . $filename;
-                            $stmt->execute(['app_logo', $relativeStoredPath]);
-                            flash('success', 'Logo uploaded and settings saved successfully.');
-                            $logoHandled = true;
-                        } else {
-                            flash('danger', 'Failed to save uploaded file. Check write permissions on public/uploads.');
-                            $logoHandled = true;
-                        }
-                    } else {
-                        flash('danger', 'Invalid file type. Allowed formats: PNG, JPG, JPEG, SVG, WebP.');
-                        $logoHandled = true;
-                    }
-                } else {
-                    flash('danger', 'File upload error code: ' . $file['error']);
-                    $logoHandled = true;
-                }
-            }
-
-            // Handle Logo Removal (only if a new logo wasn't just uploaded)
-            if (!$logoHandled && !empty($_POST['remove_logo'])) {
-                if (!empty($existingLogo)) {
-                    $oldFile = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($existingLogo, '/\\');
-                    if (file_exists($oldFile) && is_file($oldFile)) {
-                        @unlink($oldFile);
-                    }
-                }
-                $stmt->execute(['app_logo', '']);
-                flash('success', 'Logo removed and settings updated.');
-                $logoHandled = true;
-            }
-
-            if (!$logoHandled) {
-                flash('success', 'System settings updated successfully.');
-            }
-
-            if (function_exists('audit')) {
-                audit('update_settings', 'system', 1, ['updated_by' => $uid]);
-            }
-
-            redirect(url('settings'));
+            \App\Controllers\SettingsController::save();
+            return;
         }
 
         // --- SMTP TEST DISPATCH ACTION ---
@@ -3871,135 +3768,7 @@ final class Router
         <?php });
     }
 
-    private static function label(): void
-    {
-        $id = (int)($_GET['id'] ?? 0);
-        $s = Database::pdo()->prepare('SELECT id, asset_tag, name, serial_number FROM assets WHERE id=?');
-        $s->execute([$id]);
-        $a = $s->fetch();
 
-        if (!$a) {
-            http_response_code(404);
-            exit('Asset not found');
-        }
-
-        $payload = APP_URL . '/?page=asset&id=' . $a['id'];
-        $qr = '';
-        try {
-            $result = \Endroid\QrCode\Builder\Builder::create()
-                ->writer(new \Endroid\QrCode\Writer\PngWriter())
-                ->data($payload)
-                ->size(180)
-                ->margin(8)
-                ->build();
-            $qr = 'data:image/png;base64,' . base64_encode($result->getString());
-        } catch (\Throwable $e) {
-        }
-
-        self::layout('Print Asset Label', function () use ($a, $qr) { ?>
-            <div class="label-sheet">
-                <div class="asset-label">
-                    <div class="fw-bold">NOOR STAFFING GROUP</div>
-                    <div class="small text-secondary">GLOBAL IT ASSET</div>
-                    <h3 class="my-2 font-monospace"><?= e($a['asset_tag']) ?></h3>
-                    <div><?= e($a['name']) ?></div>
-                    <div class="small text-secondary">S/N: <?= e($a['serial_number'] ?? 'N/A') ?></div>
-
-                    <?php if ($qr): ?>
-                        <img src="<?= e($qr) ?>" width="115" height="115" alt="Asset QR Code">
-                    <?php endif; ?>
-
-                    <div class="my-2">
-                        <?= BarcodeService::svg($a['asset_tag'], 1, 38) ?>
-                    </div>
-
-                    <div class="small mt-1">Property of Noor Staffing Group</div>
-                </div>
-            </div>
-            <div>
-                <button class="btn btn-primary mt-3" onclick="window.print()">Print Label</button>
-            </div>
-        <?php });
-    }
-
-    private static function labelSheet(): void
-    {
-        require_once ROOT_PATH . '/app/Exports.php';
-        $pdo = Database::pdo();
-
-        [$sql, $params] = Exports::buildFilterQuery();
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
-        $assets = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        $items = [];
-        foreach ($assets as $a) {
-            $payload = APP_URL . '/?page=asset&id=' . ($a['id'] ?? 0);
-            $qr = '';
-            try {
-                $result = \Endroid\QrCode\Builder\Builder::create()
-                    ->writer(new \Endroid\QrCode\Writer\PngWriter())
-                    ->data($payload)
-                    ->size(130)
-                    ->margin(4)
-                    ->build();
-                $qr = 'data:image/png;base64,' . base64_encode($result->getString());
-            } catch (\Throwable $e) {
-            }
-
-            $items[] = [
-                'tag'    => $a['asset_tag'],
-                'name'   => $a['name'],
-                'serial' => $a['serial_number'] ?? 'N/A',
-                'branch' => $a['branch_code'],
-                'qr'     => $qr
-            ];
-        }
-
-        ?>
-        <!doctype html>
-        <html lang="en">
-
-        <head>
-            <meta charset="utf-8">
-            <title>Multi-Label Print Sheet · Noor Staffing Group</title>
-            <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-            <link href="assets/app.css" rel="stylesheet">
-        </head>
-
-        <body class="bg-light p-3">
-            <div class="container-fluid mb-3 no-print d-flex justify-content-between align-items-center">
-                <div>
-                    <h4 class="fw-bold mb-0">Multi-Tag Sticker Sheet (<?= count($items) ?> Labels)</h4>
-                    <span class="text-secondary small">Optimized for standard A4 / Avery sticker sheets.</span>
-                </div>
-                <div class="d-flex gap-2">
-                    <button class="btn btn-primary" onclick="window.print()">Print Labels</button>
-                    <button class="btn btn-outline-secondary" onclick="window.close()">Close Window</button>
-                </div>
-            </div>
-
-            <div class="sticker-grid">
-                <?php foreach ($items as $item): ?>
-                    <div class="sticker-item">
-                        <div style="font-size: 0.72rem; font-weight: bold; letter-spacing: 0.5px;">NOOR STAFFING GROUP</div>
-                        <div style="font-size: 0.65rem; color: #666;">IT ASSET · <?= e($item['branch']) ?></div>
-                        <div class="my-1 font-monospace fw-bold" style="font-size: 1.15rem;"><?= e($item['tag']) ?></div>
-                        <div class="text-truncate fw-semibold" style="font-size: 0.78rem;" title="<?= e($item['name']) ?>"><?= e($item['name']) ?></div>
-                        <div class="text-secondary font-monospace" style="font-size: 0.68rem;">S/N: <?= e($item['serial']) ?></div>
-                        <?php if ($item['qr']): ?>
-                            <img src="<?= e($item['qr']) ?>" width="85" height="85" alt="QR Code" class="mx-auto my-1">
-                        <?php endif; ?>
-                        <div style="font-size: 0.62rem; color: #555;">Property of Noor Staffing Group</div>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-        </body>
-
-        </html>
-        <?php
-        exit;
-    }
 
     private static function simpleTable(string $title, string $sql): void
     {

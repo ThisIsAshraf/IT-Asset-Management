@@ -10,6 +10,7 @@
  * @var array $transfers
  * @var array $branches
  * @var array $employees
+ * @var array $assetAuditLogs
  */
 ?>
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -18,6 +19,9 @@
         <div class="text-secondary"><?= e($a['asset_tag']) ?> · <?= e($a['category']) ?></div>
     </div>
     <div class="d-flex gap-2">
+        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editAssetModal">
+            <i class="bi bi-pencil-square me-1"></i> Edit Asset
+        </button>
         <?php if ($a['status'] !== 'retired' && $a['status'] !== 'missing'): ?>
             <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#disposeModal">Decommission / Dispose</button>
         <?php endif; ?>
@@ -62,7 +66,7 @@
             </div>
             <div class="col-md-4">
                 <div class="text-secondary small">Unit Cost</div>
-                <div><?= $a['unit_cost'] ? e($a['currency'] . ' ' . number_format((float)$a['unit_cost'], 2)) : '—' ?></div>
+                <div><?= \App\Controllers\AssetController::formatCurrencyDisplay($a['unit_cost'] !== null ? (float)$a['unit_cost'] : null, $a['currency'] ?? 'USD') ?></div>
             </div>
             <div class="col-md-4">
                 <div class="text-secondary small">Procurement / PO</div>
@@ -399,6 +403,43 @@
     </div>
 </div>
 
+<!-- Asset Audit Event History -->
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+        <span>Audit Trail Log</span>
+        <span class="badge bg-secondary"><?= count($assetAuditLogs ?? []) ?> Logged Events</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0" style="font-size: 0.85rem;">
+            <thead>
+                <tr>
+                    <th>Timestamp</th>
+                    <th>Action</th>
+                    <th>Actor</th>
+                    <th>IP</th>
+                    <th>Snapshot Payload</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (empty($assetAuditLogs)): ?>
+                    <tr>
+                        <td colspan="5" class="text-center text-secondary py-3">No audit trail records for this asset.</td>
+                    </tr>
+                <?php endif; ?>
+                <?php foreach (($assetAuditLogs ?? []) as $log): ?>
+                    <tr>
+                        <td class="font-monospace text-secondary small"><?= e($log['created_at']) ?></td>
+                        <td><span class="badge text-bg-light border text-capitalize"><?= e(str_replace('_', ' ', $log['action'])) ?></span></td>
+                        <td><?= e($log['user_name'] ?? 'System') ?></td>
+                        <td class="font-monospace small"><?= e($log['ip_address'] ?? '—') ?></td>
+                        <td><code><?= e($log['details'] ?? '—') ?></code></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
 <div class="row g-4">
     <div class="col-lg-4">
         <div class="card shadow-sm">
@@ -471,6 +512,104 @@
                     </div>
                 <?php endif; ?>
             </div>
+        </div>
+    </div>
+</div>
+<!-- Edit Asset Details Modal -->
+<?php
+$editCats       = \App\Database::pdo()->query('SELECT id, name, code FROM asset_categories WHERE is_active = 1 ORDER BY code ASC')->fetchAll();
+$currencyRates  = \App\Controllers\SettingsController::getCurrencyRates();
+?>
+<div class="modal fade" id="editAssetModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Asset: <?= e($a['asset_tag']) ?></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('asset-update') ?>">
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="asset_id" value="<?= (int)$a['id'] ?>">
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Asset Name</label>
+                            <input class="form-control" name="name" value="<?= e($a['name']) ?>" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Office / Branch</label>
+                            <select class="form-select" name="branch_id" required>
+                                <?php foreach ($branches as $b): ?>
+                                    <option value="<?= $b['id'] ?>" <?= $b['id'] == $a['branch_id'] ? 'selected' : '' ?>>
+                                        <?= e($b['name']) ?> (<?= e($b['code']) ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">Category</label>
+                            <select class="form-select" name="category_id" required>
+                                <?php foreach ($editCats as $c): ?>
+                                    <option value="<?= $c['id'] ?>" <?= $c['id'] == $a['category_id'] ? 'selected' : '' ?>>
+                                        <?= e($c['name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Manufacturer</label>
+                            <input class="form-control" name="manufacturer" value="<?= e($a['manufacturer'] ?? '') ?>">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Model</label>
+                            <input class="form-control" name="model" value="<?= e($a['model'] ?? '') ?>">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Serial Number</label>
+                            <input class="form-control font-monospace" name="serial_number" value="<?= e($a['serial_number'] ?? '') ?>">
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Unit Cost</label>
+                            <input class="form-control" type="number" step="0.01" name="unit_cost" value="<?= e($a['unit_cost'] ?? '') ?>">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Currency</label>
+                            <select class="form-select" name="currency">
+                                <?php foreach (array_keys($currencyRates) as $currCode): ?>
+                                    <option value="<?= e($currCode) ?>" <?= strtoupper($a['currency'] ?? 'USD') === $currCode ? 'selected' : '' ?>>
+                                        <?= e($currCode) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">Condition</label>
+                            <select class="form-select" name="condition_status">
+                                <option value="new" <?= ($a['condition_status'] ?? '') === 'new' ? 'selected' : '' ?>>New</option>
+                                <option value="good" <?= ($a['condition_status'] ?? '') === 'good' ? 'selected' : '' ?>>Good</option>
+                                <option value="fair" <?= ($a['condition_status'] ?? '') === 'fair' ? 'selected' : '' ?>>Fair</option>
+                                <option value="damaged" <?= ($a['condition_status'] ?? '') === 'damaged' ? 'selected' : '' ?>>Damaged</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold">Notes</label>
+                        <textarea class="form-control" name="notes" rows="2"><?= e($a['notes'] ?? '') ?></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
