@@ -1,8 +1,8 @@
 <?php
 
-namespace App;
+declare(strict_types=1);
 
-use PDO;
+namespace App;
 
 final class Router
 {
@@ -29,26 +29,44 @@ final class Router
             return;
         }
 
-        // 4. APIs & Downloads
+        // 4. JSON APIs & File Downloads
         if ($page === 'api-category-specs') {
             \App\Controllers\ScannerApiController::apiCategorySpecs();
+        }
+
+        if ($page === 'api-lookup-tag') {
+            \App\Controllers\ScannerApiController::apiLookupTag();
+        }
+
+        if ($page === 'api-alerts') {
+            \App\Controllers\ScannerApiController::apiAlerts();
         }
 
         if ($page === 'export-csv') {
             Auth::requireLogin();
             require_once ROOT_PATH . '/app/Exports.php';
             Exports::csv();
+            return;
         }
 
         if ($page === 'export-pdf') {
             Auth::requireLogin();
             require_once ROOT_PATH . '/app/Exports.php';
             Exports::pdf();
+            return;
         }
 
         if ($page === 'import-template') {
             Auth::requireLogin();
             ImportService::downloadTemplate();
+            return;
+        }
+
+        if ($page === 'attachment') {
+            Auth::requireLogin();
+            $attId = (int)($_GET['id'] ?? 0);
+            UploadService::serve($attId);
+            return;
         }
 
         if ($page === 'label') {
@@ -66,72 +84,19 @@ final class Router
             return;
         }
 
-        if ($page === 'scan') {
-            \App\Controllers\ScannerApiController::scanner();
-            return;
-        }
-
-        if ($page === 'api-lookup-tag') {
-            \App\Controllers\ScannerApiController::apiLookupTag();
-        }
-
-        if ($page === 'api-alerts') {
-            \App\Controllers\ScannerApiController::apiAlerts();
-        }
-
-        if ($page === 'audit-logs') {
-            \App\Controllers\DashboardReportController::auditLogsView();
-            return;
-        }
-
-        if ($page === 'attachment') {
-            Auth::requireLogin();
-            $attId = (int)($_GET['id'] ?? 0);
-            UploadService::serve($attId);
-        }
-
-        if ($page === 'settings') {
-            \App\Controllers\SettingsController::index();
-            return;
-        }
-
-        if ($page === 'asset') {
-            \App\Controllers\AssetController::show();
-            return;
-        }
-
-        if ($page === 'categories') {
-            \App\Controllers\CatalogProcurementController::categoriesView();
-            return;
-        }
-
-        if ($page === 'vendors') {
-            \App\Controllers\CatalogProcurementController::vendorsView();
-            return;
-        }
-
-        if ($page === 'purchases') {
-            \App\Controllers\CatalogProcurementController::purchasesView();
-            return;
-        }
-
-        if ($page === 'inventory') {
-            \App\Controllers\InventoryAuditController::index();
-            return;
-        }
-
-        if ($page === 'import') {
-            \App\Controllers\ImportController::index();
-            return;
-        }
-
-        if ($page === 'category-fields') {
-            \App\Controllers\CatalogProcurementController::categoryFieldsView();
+        // 5. Internal Application Views
+        if ($page === 'dashboard') {
+            \App\Controllers\DashboardReportController::dashboard();
             return;
         }
 
         if ($page === 'assets') {
             \App\Controllers\AssetController::index();
+            return;
+        }
+
+        if ($page === 'asset') {
+            \App\Controllers\AssetController::show();
             return;
         }
 
@@ -160,8 +125,38 @@ final class Router
             return;
         }
 
+        if ($page === 'scan') {
+            \App\Controllers\ScannerApiController::scanner();
+            return;
+        }
+
+        if ($page === 'purchases') {
+            \App\Controllers\CatalogProcurementController::purchasesView();
+            return;
+        }
+
+        if ($page === 'categories') {
+            \App\Controllers\CatalogProcurementController::categoriesView();
+            return;
+        }
+
+        if ($page === 'category-fields') {
+            \App\Controllers\CatalogProcurementController::categoryFieldsView();
+            return;
+        }
+
+        if ($page === 'vendors') {
+            \App\Controllers\CatalogProcurementController::vendorsView();
+            return;
+        }
+
         if ($page === 'maintenance') {
             \App\Controllers\MaintenanceController::index();
+            return;
+        }
+
+        if ($page === 'inventory') {
+            \App\Controllers\InventoryAuditController::index();
             return;
         }
 
@@ -190,13 +185,13 @@ final class Router
             return;
         }
 
-        if ($page === 'dashboard') {
-            \App\Controllers\DashboardReportController::dashboard();
+        if ($page === 'reports') {
+            \App\Controllers\DashboardReportController::reports();
             return;
         }
 
-        if ($page === 'reports') {
-            \App\Controllers\DashboardReportController::reports();
+        if ($page === 'import') {
+            \App\Controllers\ImportController::index();
             return;
         }
 
@@ -205,25 +200,12 @@ final class Router
             return;
         }
 
-        if ($page === 'scan') {
-            \App\Controllers\ScannerApiController::scanner();
+        if ($page === 'settings') {
+            \App\Controllers\SettingsController::index();
             return;
         }
 
-        if ($page === 'api-category-specs') {
-            \App\Controllers\ScannerApiController::apiCategorySpecs();
-        }
-
-        if ($page === 'api-lookup-tag') {
-            \App\Controllers\ScannerApiController::apiLookupTag();
-        }
-
-        if ($page === 'api-alerts') {
-            \App\Controllers\ScannerApiController::apiAlerts();
-        }
-
-        // 5. Catch-all guard for internal views
-        // 5. Fallback 404 for unknown routes
+        // 6. Fallback 404 for unknown routes
         Auth::requireLogin();
         http_response_code(404);
         self::layout('Not Found', static fn() => print('<div class="alert alert-warning">The requested page does not exist.</div>'));
@@ -231,7 +213,6 @@ final class Router
 
     private static function handlePost(string $page): void
     {
-
         // --- AUTHENTICATION (GUEST ACTION) ---
         if ($page === 'login') {
             \App\Controllers\AuthController::login();
@@ -254,70 +235,7 @@ final class Router
             return;
         }
 
-        // --- ASSET DISPOSAL / DECOMMISSION ACTION ---
-        if ($page === 'asset-dispose') {
-            \App\Controllers\AssetOperationController::dispose();
-            return;
-        }
-
-        // --- VENDOR ACTIONS ---
-
-        if ($page === 'vendor-create') {
-            \App\Controllers\CatalogProcurementController::createVendor();
-            return;
-        }
-
-        // --- PURCHASE ACTIONS ---
-        if ($page === 'purchase-create') {
-            \App\Controllers\CatalogProcurementController::createPurchase();
-            return;
-        }
-        // --- WARRANTY ACTIONS ---
-        if ($page === 'warranty-create') {
-            \App\Controllers\AssetOperationController::createWarranty();
-            return;
-        }
-
-        // --- SPECIFICATION DEFINITION ACTIONS ---
-        if ($page === 'spec-def-create') {
-            \App\Controllers\CatalogProcurementController::createSpecDef();
-            return;
-        }
-
-        if ($page === 'spec-def-delete') {
-            \App\Controllers\CatalogProcurementController::deleteSpecDef();
-            return;
-        }
-
-        // --- EMPLOYEE CLEARANCE BATCH RETURN ---
-        if ($page === 'clearance-batch-return') {
-            \App\Controllers\AssignmentController::clearanceBatchReturn();
-            return;
-        }
-
-        // --- BULK IMPORT ACTION ---
-        if ($page === 'bulk-import') {
-            \App\Controllers\ImportController::process();
-            return;
-        }
-
-        // --- ASSET LIFECYCLE & ATTACHMENTS ---
-        if ($page === 'transfer-asset') {
-            \App\Controllers\AssetOperationController::transfer();
-            return;
-        }
-
-        // --- ATTACHMENT ACTIONS ---
-        if ($page === 'attachment-upload') {
-            \App\Controllers\AssetOperationController::uploadAttachment();
-            return;
-        }
-
-        if ($page === 'attachment-delete') {
-            \App\Controllers\AssetOperationController::deleteAttachment();
-            return;
-        }
-
+        // --- ORGANIZATION & DIRECTORY ACTIONS ---
         if ($page === 'branch-create') {
             \App\Controllers\OrganizationController::createBranch();
             return;
@@ -328,7 +246,6 @@ final class Router
             return;
         }
 
-        // --- DEPARTMENT ACTIONS ---
         if ($page === 'department-create') {
             \App\Controllers\OrganizationController::createDepartment();
             return;
@@ -339,7 +256,27 @@ final class Router
             return;
         }
 
-        // --- CATEGORY ACTIONS ---
+        if ($page === 'employee-create') {
+            \App\Controllers\OrganizationController::createEmployee();
+            return;
+        }
+
+        if ($page === 'employee-status') {
+            \App\Controllers\OrganizationController::updateEmployeeStatus();
+            return;
+        }
+
+        // --- CATALOG & PROCUREMENT ACTIONS ---
+        if ($page === 'vendor-create') {
+            \App\Controllers\CatalogProcurementController::createVendor();
+            return;
+        }
+
+        if ($page === 'purchase-create') {
+            \App\Controllers\CatalogProcurementController::createPurchase();
+            return;
+        }
+
         if ($page === 'category-create') {
             \App\Controllers\CatalogProcurementController::createCategory();
             return;
@@ -350,16 +287,13 @@ final class Router
             return;
         }
 
-        // --- ORGANIZATION & DIRECTORY ACTIONS ---
-
-        // --- EMPLOYEE ACTIONS ---
-        if ($page === 'employee-create') {
-            \App\Controllers\OrganizationController::createEmployee();
+        if ($page === 'spec-def-create') {
+            \App\Controllers\CatalogProcurementController::createSpecDef();
             return;
         }
 
-        if ($page === 'employee-status') {
-            \App\Controllers\OrganizationController::updateEmployeeStatus();
+        if ($page === 'spec-def-delete') {
+            \App\Controllers\CatalogProcurementController::deleteSpecDef();
             return;
         }
 
@@ -374,8 +308,19 @@ final class Router
             return;
         }
 
-        if ($page === 'assign') {
-            \App\Controllers\AssignmentController::assign();
+        // --- ASSET LIFECYCLE, WARRANTIES & ATTACHMENTS ---
+        if ($page === 'asset-dispose') {
+            \App\Controllers\AssetOperationController::dispose();
+            return;
+        }
+
+        if ($page === 'warranty-create') {
+            \App\Controllers\AssetOperationController::createWarranty();
+            return;
+        }
+
+        if ($page === 'transfer-asset') {
+            \App\Controllers\AssetOperationController::transfer();
             return;
         }
 
@@ -384,6 +329,28 @@ final class Router
             return;
         }
 
+        if ($page === 'attachment-upload') {
+            \App\Controllers\AssetOperationController::uploadAttachment();
+            return;
+        }
+
+        if ($page === 'attachment-delete') {
+            \App\Controllers\AssetOperationController::deleteAttachment();
+            return;
+        }
+
+        // --- ASSIGNMENT & CLEARANCE ACTIONS ---
+        if ($page === 'assign') {
+            \App\Controllers\AssignmentController::assign();
+            return;
+        }
+
+        if ($page === 'clearance-batch-return') {
+            \App\Controllers\AssignmentController::clearanceBatchReturn();
+            return;
+        }
+
+        // --- MAINTENANCE & AUDIT ACTIONS ---
         if ($page === 'verify-asset') {
             \App\Controllers\MaintenanceController::verifyAsset();
             return;
@@ -394,31 +361,34 @@ final class Router
             return;
         }
 
-        // --- MAINTENANCE TICKET ACTIONS ---
         if ($page === 'maintenance-update') {
             \App\Controllers\MaintenanceController::update();
             return;
         }
 
-        // --- SITE SETTINGS & BRANDING ---
-        if ($page === 'settings-save') {
-            \App\Controllers\SettingsController::save();
-            return;
-        }
-
-        // --- SMTP TEST DISPATCH ACTION ---
-        if ($page === 'settings-test-smtp') {
-            \App\Controllers\SettingsController::sendTestMail();
-            return;
-        }
         if ($page === 'maintenance-resolve') {
             \App\Controllers\MaintenanceController::resolve();
             return;
         }
 
-        // --- INVENTORY AUDIT SESSIONS ---
         if ($page === 'inventory-create') {
             \App\Controllers\InventoryAuditController::createSession();
+            return;
+        }
+
+        // --- BULK IMPORT & SETTINGS ---
+        if ($page === 'bulk-import') {
+            \App\Controllers\ImportController::process();
+            return;
+        }
+
+        if ($page === 'settings-save') {
+            \App\Controllers\SettingsController::save();
+            return;
+        }
+
+        if ($page === 'settings-test-smtp') {
+            \App\Controllers\SettingsController::sendTestMail();
             return;
         }
 
