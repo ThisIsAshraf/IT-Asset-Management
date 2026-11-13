@@ -144,7 +144,7 @@
                     $logoFsPath = ROOT_PATH . '/public/' . ltrim($appLogo ?? '', '/');
                     if (!empty($appLogo) && file_exists($logoFsPath)):
                     ?>
-                        <img src="/nsg_asset/public/<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 38px; max-width: 170px; object-fit: contain;">
+                        <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 38px; max-width: 170px; object-fit: contain;">
                     <?php else: ?>
                         <i class="bi bi-cpu fs-4 text-primary"></i>
                         <span class="fw-bold tracking-tight"><?= e($appName) ?></span>

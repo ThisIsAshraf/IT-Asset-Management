@@ -4,3 +4,12 @@
 !/storage/uploads/.gitkeep
 /storage/logs/*
 folder_tree.txt
+.env
+/vendor/
+/public/uploads/*
+!/public/uploads/.gitkeep
+/storage/uploads/*
+/storage/logs/*
+commandRunSofar.txt
+generate_tree.php
+test_email.php
