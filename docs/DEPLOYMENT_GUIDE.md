@@ -6,17 +6,17 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 
 ## 1. System Specifications & Directory Layout
 
-- **Application Root:** `/var/www/nsg_asset`
-- **Public Web Document Root:** `/var/www/nsg_asset/public`
-- **Web Server:** Nginx + PHP-FPM (or PHP built-in CLI server for quick staging tests)
-- **PHP Runtime:** PHP 8.2 or 8.3 (`>=8.1` required by `composer.json`)
-- **Database Engine:** MariaDB 10.11+ or MySQL 8.0+
-- **Composer Dependencies (`composer.json`):**
-  - `vlucas/phpdotenv` (`^5.6`) — `.env` configuration loader
-  - `endroid/qr-code` (`^5.0`) — Barcode & QR code asset label rendering
-  - `dompdf/dompdf` (`^3.0`) — PDF reports & IT Equipment Allocation Forms
-  - `phpoffice/phpspreadsheet` (`^5.11`) — Bulk Excel (`.xlsx`/`.xls`) & CSV ingestion
-  - `phpmailer/phpmailer` (`^7.2`) — Outgoing SMTP alerts & allocation e-signature dispatch
+* **Application Root:** `/var/www/nsg_asset`
+* **Public Web Document Root:** `/var/www/nsg_asset/public`
+* **Web Server:** Nginx + PHP-FPM (or PHP built-in CLI server for quick staging tests)
+* **PHP Runtime:** PHP 8.2 or 8.3 (`>=8.1` required by `composer.json`)
+* **Database Engine:** MariaDB 10.11+ or MySQL 8.0+
+* **Composer Dependencies (`composer.json`):**
+  * `vlucas/phpdotenv` (`^5.6`) — `.env` configuration loader
+  * `endroid/qr-code` (`^5.0`) — Barcode & QR code asset label rendering
+  * `dompdf/dompdf` (`^3.0`) — PDF reports & IT Equipment Allocation Forms
+  * `phpoffice/phpspreadsheet` (`^5.11`) — Bulk Excel (`.xlsx`/`.xls`) & CSV ingestion
+  * `phpmailer/phpmailer` (`^7.2`) — Outgoing SMTP alerts & allocation e-signature dispatch
 
 ---
 
@@ -89,7 +89,7 @@ composer --version
 
 ---
 
-## 4. Database Setup & Schema Provisioning
+## 4. Database Setup & Schema Import
 
 ### 4.1 Secure MariaDB
 
@@ -111,37 +111,12 @@ FLUSH PRIVILEGES;
 SQL
 ```
 
-### 4.3 Import Base Schema & Required Enhancement Tables
+### 4.3 Import Database Schema
+
+Once the application files are extracted in `/var/www/nsg_asset` (Section 5.1), import the complete database schema directly from the repository:
 
 ```bash
-# Import your base SQL dump
 mysql -u nsg_asset_user -p nsg_asset_management < /var/www/nsg_asset/database/schema.sql
-
-# Ensure legacy asset tag column and IT Equipment Allocation Form table exist
-mysql -u nsg_asset_user -p nsg_asset_management <<'SQL'
-ALTER TABLE `assets`
-    ADD COLUMN IF NOT EXISTS `previous_asset_tag` VARCHAR(60) NULL DEFAULT NULL AFTER `asset_tag`;
-
-CREATE TABLE IF NOT EXISTS `allocation_forms` (
-    `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    `token` VARCHAR(64) NOT NULL UNIQUE,
-    `employee_id` BIGINT UNSIGNED NOT NULL,
-    `form_type` ENUM('single', 'multi') NOT NULL DEFAULT 'single',
-    `issue_date` DATE NOT NULL,
-    `payload_json` LONGTEXT NOT NULL,
-    `status` ENUM('draft', 'sent', 'signed') NOT NULL DEFAULT 'draft',
-    `sent_to_email` VARCHAR(180) NULL,
-    `sent_at` DATETIME NULL,
-    `signed_by_name` VARCHAR(160) NULL,
-    `signed_at` DATETIME NULL,
-    `signed_ip` VARCHAR(45) NULL,
-    `signature_hash` VARCHAR(64) NULL,
-    `created_by` BIGINT UNSIGNED NOT NULL,
-    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX `idx_alloc_emp` (`employee_id`),
-    INDEX `idx_alloc_status` (`status`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-SQL
 ```
 
 ---
@@ -277,36 +252,73 @@ sudo chmod -R 775 /var/www/nsg_asset/public/uploads /var/www/nsg_asset/storage
 
 ---
 
-## 7. Running the PHP Server (Production vs. Quick CLI Test)
+## 7. PHP Configuration & Running the PHP Server
 
-### 7.1 Production Mode (Nginx + PHP-FPM Background Service)
+### 7.1 Production Mode (Clean `php.d` Override + PHP-FPM Service)
 
-In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx:
+In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead of manually editing lines inside the 1,900-line `php.ini` file, back up `php.ini` and drop a dedicated `.ini` override file so each directive is cleanly parsed on its own line:
 
-1. **Verify PHP-FPM pool user** in `/etc/php-fpm.d/www.conf` (RHEL 9) or `/etc/php/8.2/fpm/pool.d/www.conf` (Ubuntu) matches your directory owner (`nginx` or `apache` on RHEL 9; `www-data` on Ubuntu).
-2. **Tune PHP upload & memory limits** in `/etc/php.ini` (RHEL 9) or `/etc/php/8.2/fpm/php.ini` (Ubuntu):
+#### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9
 
-```ini
-upload_max_filesize = 16M
-post_max_size = 20M
-memory_limit = 256M
-max_execution_time = 60
-date.timezone = UTC
-```
+1. **Back up `/etc/php.ini` first:**
+   ```bash
+   sudo cp /etc/php.ini /etc/php.ini.bak
 
-3. **Start / Restart the PHP-FPM service:**
+   # Verification: Confirm /etc/php.ini.bak exists
+   ls -la /etc/php.ini*
+   ```
 
-```bash
-# AlmaLinux 9 / Rocky Linux 9 / RHEL 9
-sudo systemctl enable --now php-fpm
-sudo systemctl restart php-fpm
-sudo systemctl status php-fpm
+2. **Apply the 5 PHP settings cleanly via `/etc/php.d/99-nsg-asset.ini`:**
+   ```bash
+   sudo tee /etc/php.d/99-nsg-asset.ini > /dev/null <<'EOF'
+   upload_max_filesize = 16M
+   post_max_size = 20M
+   memory_limit = 256M
+   max_execution_time = 60
+   date.timezone = UTC
+   EOF
 
-# Ubuntu LTS (22.04 / 24.04)
-sudo systemctl enable --now php8.2-fpm
-sudo systemctl restart php8.2-fpm
-sudo systemctl status php8.2-fpm
-```
+   # Verification: Confirm all five settings appear on separate lines
+   cat /etc/php.d/99-nsg-asset.ini
+   ```
+   *(If you prefer Dhaka local time instead of UTC, change `UTC` to `Asia/Dhaka`.)*
+
+3. **Verify PHP-FPM pool user** in `/etc/php-fpm.d/www.conf` matches your directory owner (`nginx` or `apache`), then **restart PHP-FPM and your web server** (PHP-FPM caches `php.ini` in memory until restarted):
+   ```bash
+   sudo systemctl enable --now php-fpm
+   sudo systemctl restart php-fpm
+   sudo systemctl restart httpd 2>/dev/null || sudo systemctl restart nginx
+   sudo systemctl status php-fpm
+   ```
+
+#### Option B: Ubuntu LTS (22.04 / 24.04)
+
+1. **Back up `/etc/php/8.2/fpm/php.ini` and create a clean override in `conf.d`:**
+   ```bash
+   sudo cp /etc/php/8.2/fpm/php.ini /etc/php/8.2/fpm/php.ini.bak
+
+   sudo tee /etc/php/8.2/fpm/conf.d/99-nsg-asset.ini > /dev/null <<'EOF'
+   upload_max_filesize = 16M
+   post_max_size = 20M
+   memory_limit = 256M
+   max_execution_time = 60
+   date.timezone = UTC
+   EOF
+
+   # Link the same override for PHP CLI scripts
+   sudo ln -sf /etc/php/8.2/fpm/conf.d/99-nsg-asset.ini /etc/php/8.2/cli/conf.d/99-nsg-asset.ini
+
+   # Verification: Confirm all five settings appear on separate lines
+   cat /etc/php/8.2/fpm/conf.d/99-nsg-asset.ini
+   ```
+
+2. **Restart PHP-FPM and Nginx:**
+   ```bash
+   sudo systemctl enable --now php8.2-fpm
+   sudo systemctl restart php8.2-fpm
+   sudo systemctl restart nginx
+   sudo systemctl status php8.2-fpm
+   ```
 
 ### 7.2 Quick CLI / Staging Verification Server (`php -S`)
 
@@ -324,7 +336,9 @@ Open `http://<SERVER_IP>:8000/` in your browser, then stop the test server with 
 ## 8. HTTPS & Live Camera Scanner Configuration (Universal IP or Domain)
 
 ### Why HTTPS is Required for the Live Camera Scanner
+
 Modern browsers (`Chrome`, `Firefox`, `Edge`, `Safari`) strictly block `navigator.mediaDevices.getUserMedia()` (webcam/phone camera access) on plain `http://` LAN IPs, displaying:
+
 > *"Camera access is only supported in secure context like https or localhost."*
 
 Enabling HTTPS on Nginx allows any phone, tablet, or workstation on your network or the internet to use the **Live Camera Barcode & QR Scanner** (`/?page=scan`) with zero restrictions.
