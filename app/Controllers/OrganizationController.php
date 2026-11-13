@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Router;
+use PDO;
 use RuntimeException;
 use Throwable;
 
@@ -20,6 +21,87 @@ use Throwable;
 final class OrganizationController extends BaseController
 {
     /**
+     * Derive a clean 2-4 letter department code from a department name
+     * (e.g., "Information Technology" -> "IT", "Human Resources" -> "HR", "Finance" -> "FIN").
+     */
+    private static function buildDepartmentCode(?string $deptName): string
+    {
+        $clean = trim((string)$deptName);
+        if ($clean === '') {
+            return 'GEN';
+        }
+
+        // Split into alphanumeric words
+        $words = preg_split('/[^A-Za-z0-9]+/', $clean, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        if (count($words) >= 2) {
+            $acronym = '';
+            foreach ($words as $w) {
+                $acronym .= strtoupper($w[0]);
+                if (strlen($acronym) >= 4) {
+                    break;
+                }
+            }
+            return $acronym !== '' ? $acronym : 'GEN';
+        }
+
+        $single = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $clean) ?? '');
+        return $single !== '' ? substr($single, 0, 3) : 'GEN';
+    }
+
+    /**
+     * Generate the next sequential Employee ID matching NSG-{BRANCH}-{DEPT}-{NNN}.
+     */
+    private static function generateEmployeeCode(PDO $pdo, ?int $branchId, ?int $departmentId): string
+    {
+        $branchCode = 'HQ';
+        if ($branchId !== null && $branchId > 0) {
+            $bStmt = $pdo->prepare('SELECT code FROM branches WHERE id = ? LIMIT 1');
+            $bStmt->execute([$branchId]);
+            $foundBranch = trim((string)$bStmt->fetchColumn());
+            if ($foundBranch !== '') {
+                $branchCode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $foundBranch) ?? 'HQ');
+            }
+        }
+
+        $deptCode = 'GEN';
+        if ($departmentId !== null && $departmentId > 0) {
+            $dStmt = $pdo->prepare('SELECT name FROM departments WHERE id = ? LIMIT 1');
+            $dStmt->execute([$departmentId]);
+            $foundDept = (string)$dStmt->fetchColumn();
+            $deptCode = self::buildDepartmentCode($foundDept);
+        }
+
+        $prefix = "NSG-{$branchCode}-{$deptCode}-";
+
+        // Find highest existing numeric suffix for this Branch + Department prefix
+        $seqStmt = $pdo->prepare('SELECT employee_code FROM employees WHERE employee_code LIKE ?');
+        $seqStmt->execute([$prefix . '%']);
+        $existingCodes = $seqStmt->fetchAll(PDO::FETCH_COLUMN);
+
+        $maxSeq = 0;
+        foreach ($existingCodes as $existing) {
+            $suffix = substr((string)$existing, strlen($prefix));
+            if (ctype_digit($suffix)) {
+                $num = (int)$suffix;
+                if ($num > $maxSeq) {
+                    $maxSeq = $num;
+                }
+            }
+        }
+
+        $nextSeq = $maxSeq + 1;
+        do {
+            $candidate = $prefix . str_pad((string)$nextSeq, 3, '0', STR_PAD_LEFT);
+            $chk = $pdo->prepare('SELECT 1 FROM employees WHERE employee_code = ? LIMIT 1');
+            $chk->execute([$candidate]);
+            if (!$chk->fetchColumn()) {
+                return $candidate;
+            }
+            $nextSeq++;
+        } while (true);
+    }
+
+    /**
      * Register a new employee in the corporate directory (?page=employee-create).
      */
     public static function createEmployee(): void
@@ -27,7 +109,7 @@ final class OrganizationController extends BaseController
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
         $pdo      = self::db();
-        $code     = trim((string)($_POST['employee_code'] ?? ''));
+        $rawCode  = strtoupper(trim((string)($_POST['employee_code'] ?? '')));
         $name     = trim((string)($_POST['name'] ?? ''));
         $email    = trim((string)($_POST['email'] ?? ''));
         $phone    = trim((string)($_POST['phone'] ?? ''));
@@ -35,13 +117,35 @@ final class OrganizationController extends BaseController
         $branchId = (int)($_POST['branch_id'] ?? 0) ?: null;
         $jobTitle = trim((string)($_POST['job_title'] ?? ''));
 
-        if ($code === '' || $name === '') {
-            flash('danger', 'Employee ID code and name are required.');
+        if ($name === '') {
+            flash('danger', 'Employee full name is required.');
+            redirect(url('employees'));
+            return;
+        }
+
+        if ($branchId === null || $deptId === null) {
+            flash('danger', 'Primary Office / Branch and Department are required to generate the Employee ID.');
             redirect(url('employees'));
             return;
         }
 
         try {
+            // Auto-generate server-side if left blank, or use custom override if provided
+            $code = $rawCode !== '' ? $rawCode : self::generateEmployeeCode($pdo, $branchId, $deptId);
+
+            // If user submitted the live preview code and another admin just took it, bump to next sequence
+            if ($rawCode !== '') {
+                $dupCheck = $pdo->prepare('SELECT 1 FROM employees WHERE employee_code = ? LIMIT 1');
+                $dupCheck->execute([$code]);
+                if ($dupCheck->fetchColumn()) {
+                    if (preg_match('/^NSG-[A-Z0-9]+-[A-Z0-9]+-\d+$/', $code)) {
+                        $code = self::generateEmployeeCode($pdo, $branchId, $deptId);
+                    } else {
+                        throw new RuntimeException("Employee ID [{$code}] already exists.");
+                    }
+                }
+            }
+
             $stmt = $pdo->prepare('
                 INSERT INTO employees(employee_code, name, email, phone, department_id, branch_id, job_title, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, "active")
@@ -58,7 +162,7 @@ final class OrganizationController extends BaseController
 
             $id = (int)$pdo->lastInsertId();
             audit('create', 'employee', $id, ['employee_code' => $code, 'name' => $name]);
-            flash('success', "Employee [{$name}] registered.");
+            flash('success', "Employee [{$name}] registered with ID [{$code}].");
         } catch (Throwable $e) {
             flash('danger', 'Failed to add employee: ' . $e->getMessage());
         }
@@ -309,6 +413,25 @@ final class OrganizationController extends BaseController
         $branches    = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
         $departments = $pdo->query('SELECT id, name FROM departments WHERE is_active = 1 ORDER BY name')->fetchAll();
 
+        // Attach derived department short codes for live UI preview
+        foreach ($departments as &$dept) {
+            $dept['short_code'] = self::buildDepartmentCode($dept['name']);
+        }
+        unset($dept);
+
+        // Precompute existing max sequences per "NSG-{BRANCH}-{DEPT}-" prefix
+        $allCodes = $pdo->query('SELECT employee_code FROM employees')->fetchAll(PDO::FETCH_COLUMN);
+        $prefixMax = [];
+        foreach ($allCodes as $ec) {
+            if (preg_match('/^(NSG-[A-Z0-9]+-[A-Z0-9]+-)(\d+)$/', (string)$ec, $m)) {
+                $pfx = $m[1];
+                $num = (int)$m[2];
+                if (!isset($prefixMax[$pfx]) || $num > $prefixMax[$pfx]) {
+                    $prefixMax[$pfx] = $num;
+                }
+            }
+        }
+
         $search = trim((string)($_GET['q'] ?? ''));
         $where  = '1=1';
         $params = [];
@@ -330,7 +453,7 @@ final class OrganizationController extends BaseController
         $stmt->execute($params);
         $employees = $stmt->fetchAll();
 
-        Router::layout('Employee Directory & Offboarding', function () use ($employees, $branches, $departments, $search) { ?>
+        Router::layout('Employee Directory & Offboarding', function () use ($employees, $branches, $departments, $search, $prefixMax) { ?>
             <div class="row g-4">
                 <div class="col-lg-4">
                     <div class="card shadow-sm">
@@ -339,8 +462,12 @@ final class OrganizationController extends BaseController
                             <form method="post" action="<?= url('employee-create') ?>">
                                 <?= csrf_field() ?>
                                 <div class="mb-3">
-                                    <label class="form-label">Employee ID / Code</label>
-                                    <input class="form-control" name="employee_code" placeholder="e.g. NSG-EMP-104" required>
+                                    <label class="form-label d-flex justify-content-between align-items-center">
+                                        <span>Employee ID / Code</span>
+                                        <span class="badge text-bg-light border text-secondary fw-normal">Auto-Generated</span>
+                                    </label>
+                                    <input class="form-control font-monospace bg-light" id="empCodeInput" name="employee_code" placeholder="Select Branch & Department..." readonly>
+                                    <div class="form-text">Format: <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code> (e.g., <code>NSG-DHK-IT-001</code>)</div>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">Full Name</label>
@@ -360,19 +487,19 @@ final class OrganizationController extends BaseController
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">Primary Office / Branch</label>
-                                    <select class="form-select" name="branch_id">
-                                        <option value="">Select Branch...</option>
+                                    <select class="form-select" id="empBranchSelect" name="branch_id" required>
+                                        <option value="" data-code="">Select Branch...</option>
                                         <?php foreach ($branches as $b): ?>
-                                            <option value="<?= $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
+                                            <option value="<?= $b['id'] ?>" data-code="<?= e(strtoupper($b['code'])) ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">Department</label>
-                                    <select class="form-select" name="department_id">
-                                        <option value="">Select Department...</option>
+                                    <select class="form-select" id="empDeptSelect" name="department_id" required>
+                                        <option value="" data-code="">Select Department...</option>
                                         <?php foreach ($departments as $d): ?>
-                                            <option value="<?= $d['id'] ?>"><?= e($d['name']) ?></option>
+                                            <option value="<?= $d['id'] ?>" data-code="<?= e($d['short_code']) ?>"><?= e($d['name']) ?> (<?= e($d['short_code']) ?>)</option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
@@ -443,6 +570,33 @@ final class OrganizationController extends BaseController
                     </div>
                 </div>
             </div>
+            <script>
+                (function() {
+                    const branchSelect = document.getElementById('empBranchSelect');
+                    const deptSelect = document.getElementById('empDeptSelect');
+                    const codeInput = document.getElementById('empCodeInput');
+                    const prefixMax = <?= json_encode($prefixMax, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+
+                    function updateEmployeeCodePreview() {
+                        const bOpt = branchSelect.options[branchSelect.selectedIndex];
+                        const dOpt = deptSelect.options[deptSelect.selectedIndex];
+                        const bCode = bOpt ? (bOpt.dataset.code || '') : '';
+                        const dCode = dOpt ? (dOpt.dataset.code || '') : '';
+
+                        if (!bCode || !dCode) {
+                            codeInput.value = '';
+                            return;
+                        }
+
+                        const prefix = 'NSG-' + bCode + '-' + dCode + '-';
+                        const nextNum = (prefixMax[prefix] || 0) + 1;
+                        codeInput.value = prefix + String(nextNum).padStart(3, '0');
+                    }
+
+                    branchSelect.addEventListener('change', updateEmployeeCodePreview);
+                    deptSelect.addEventListener('change', updateEmployeeCodePreview);
+                })();
+            </script>
         <?php });
     }
 
@@ -652,7 +806,7 @@ final class OrganizationController extends BaseController
                                 <div class="mb-3">
                                     <label class="form-label">Branch Code (3-4 Letters)</label>
                                     <input class="form-control text-uppercase" name="code" placeholder="e.g. DHK, NYC, MNL" maxlength="8" required>
-                                    <div class="form-text">Used for global Asset ID prefixes (e.g., NSG-DHK-...).</div>
+                                    <div class="form-text">Used for global Asset &amp; Employee ID prefixes (e.g., NSG-DHK-...).</div>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">Branch Name</label>
@@ -853,14 +1007,14 @@ final class OrganizationController extends BaseController
                 <div class="col-lg-8">
                     <div class="card shadow-sm">
                         <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                            <span>System Operators & Administrators</span>
+                            <span>System Operators &amp; Administrators</span>
                             <span class="badge bg-secondary"><?= count($users) ?> Accounts</span>
                         </div>
                         <div class="table-responsive">
                             <table class="table table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
-                                        <th>Name & Email</th>
+                                        <th>Name &amp; Email</th>
                                         <th>Role</th>
                                         <th>Status</th>
                                         <th>Actions</th>

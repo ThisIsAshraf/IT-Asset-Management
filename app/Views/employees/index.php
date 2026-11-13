@@ -5,7 +5,9 @@
  * @var array $departments
  * @var array $employees
  * @var string $search
+ * @var array<string, int> $prefixMax
  */
+$prefixMax = $prefixMax ?? [];
 ?>
 <div class="row g-4">
     <div class="col-lg-4">
@@ -15,8 +17,12 @@
                 <form method="post" action="<?= url('employee-create') ?>">
                     <?= csrf_field() ?>
                     <div class="mb-3">
-                        <label class="form-label">Employee ID / Code</label>
-                        <input class="form-control" name="employee_code" placeholder="e.g. NSG-EMP-104" required>
+                        <label class="form-label d-flex justify-content-between align-items-center">
+                            <span>Employee ID / Code</span>
+                            <span class="badge text-bg-light border text-secondary fw-normal">Auto-Generated</span>
+                        </label>
+                        <input class="form-control font-monospace bg-light" id="empCodeInput" name="employee_code" placeholder="Select Branch & Department..." readonly>
+                        <div class="form-text">Format: <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code> (e.g., <code>NSG-DHK-IT-001</code>)</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Full Name</label>
@@ -36,19 +42,34 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Primary Office / Branch</label>
-                        <select class="form-select" name="branch_id">
-                            <option value="">Select Branch...</option>
+                        <select class="form-select" id="empBranchSelect" name="branch_id" required>
+                            <option value="" data-code="">Select Branch...</option>
                             <?php foreach ($branches as $b): ?>
-                                <option value="<?= $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
+                                <option value="<?= $b['id'] ?>" data-code="<?= e(strtoupper($b['code'])) ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
                             <?php endforeach; ?>
                         </select>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Department</label>
-                        <select class="form-select" name="department_id">
-                            <option value="">Select Department...</option>
+                        <select class="form-select" id="empDeptSelect" name="department_id" required>
+                            <option value="" data-code="">Select Department...</option>
                             <?php foreach ($departments as $d): ?>
-                                <option value="<?= $d['id'] ?>"><?= e($d['name']) ?></option>
+                                <?php
+                                $words = preg_split('/[^A-Za-z0-9]+/', trim((string)$d['name']), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                                if (count($words) >= 2) {
+                                    $dCode = '';
+                                    foreach ($words as $w) {
+                                        $dCode .= strtoupper($w[0]);
+                                        if (strlen($dCode) >= 4) {
+                                            break;
+                                        }
+                                    }
+                                } else {
+                                    $dCode = substr(strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)$d['name']) ?? 'GEN'), 0, 3);
+                                }
+                                $dCode = $d['short_code'] ?? ($dCode !== '' ? $dCode : 'GEN');
+                                ?>
+                                <option value="<?= $d['id'] ?>" data-code="<?= e($dCode) ?>"><?= e($d['name']) ?> (<?= e($dCode) ?>)</option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -119,3 +140,30 @@
         </div>
     </div>
 </div>
+<script>
+    (function() {
+        const branchSelect = document.getElementById('empBranchSelect');
+        const deptSelect = document.getElementById('empDeptSelect');
+        const codeInput = document.getElementById('empCodeInput');
+        const prefixMax = <?= json_encode($prefixMax, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+
+        function updateEmployeeCodePreview() {
+            const bOpt = branchSelect.options[branchSelect.selectedIndex];
+            const dOpt = deptSelect.options[deptSelect.selectedIndex];
+            const bCode = bOpt ? (bOpt.dataset.code || '') : '';
+            const dCode = dOpt ? (dOpt.dataset.code || '') : '';
+
+            if (!bCode || !dCode) {
+                codeInput.value = '';
+                return;
+            }
+
+            const prefix = 'NSG-' + bCode + '-' + dCode + '-';
+            const nextNum = (prefixMax[prefix] || 0) + 1;
+            codeInput.value = prefix + String(nextNum).padStart(3, '0');
+        }
+
+        branchSelect.addEventListener('change', updateEmployeeCodePreview);
+        deptSelect.addEventListener('change', updateEmployeeCodePreview);
+    })();
+</script>
