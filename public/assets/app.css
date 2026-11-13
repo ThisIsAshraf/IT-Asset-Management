@@ -21,26 +21,43 @@ body {
 .table td {
   vertical-align: middle;
 }
+.table-responsive {
+  -webkit-overflow-scrolling: touch;
+}
 .label-sheet {
   background: white;
   padding: 20px;
   display: inline-block;
+  max-width: 100%;
 }
 .asset-label {
   width: 260px;
+  max-width: 100%;
   min-height: 230px;
   border: 1px dashed #777;
   padding: 14px;
   text-align: center;
   background: #fff;
 }
-.asset-label img {
+.asset-label img,
+.asset-label svg {
   display: block;
   margin: 8px auto;
+  max-width: 100%;
+  height: auto;
 }
 .form-label {
   font-weight: 600;
   font-size: 0.9rem;
+}
+
+/* Restore standard button sizing on md+ viewports when paired with btn-sm */
+@media (min-width: 768px) {
+  .btn-md-normal {
+    padding: 0.375rem 0.75rem;
+    font-size: 1rem;
+    border-radius: var(--bs-border-radius);
+  }
 }
 
 /* Bulk Sticker Grid Sheet */
@@ -61,11 +78,17 @@ body {
 }
 
 @media print {
+  .app-sidebar,
+  .top-navbar,
+  .sidebar-backdrop,
   nav,
   main > div:first-child,
   .no-print,
   button {
     display: none !important;
+  }
+  .app-content {
+    padding: 0 !important;
   }
   body {
     background: #fff;

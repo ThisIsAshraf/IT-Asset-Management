@@ -13,41 +13,55 @@
  * @var array $assetAuditLogs
  */
 ?>
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3 mb-3">
     <div>
-        <h3 class="fw-bold mb-0"><?= e($a['name']) ?></h3>
-        <div class="text-secondary"><?= e($a['asset_tag']) ?> · <?= e($a['category']) ?></div>
+        <h3 class="fw-bold mb-1 fs-4 fs-md-3 text-break"><?= e($a['name']) ?></h3>
+        <div class="text-secondary small">
+            <span class="font-monospace fw-semibold text-dark"><?= e($a['asset_tag']) ?></span> · <?= e($a['category']) ?>
+        </div>
     </div>
-    <div class="d-flex gap-2">
-        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editAssetModal">
+    <div class="d-flex flex-wrap gap-2 w-100 w-lg-auto">
+        <button class="btn btn-sm btn-md-normal btn-outline-secondary flex-fill flex-sm-grow-0" data-bs-toggle="modal" data-bs-target="#editAssetModal">
             <i class="bi bi-pencil-square me-1"></i> Edit Asset
         </button>
+        <button class="btn btn-sm btn-md-normal btn-primary flex-fill flex-sm-grow-0" data-bs-toggle="modal" data-bs-target="#transferModal">
+            <i class="bi bi-arrow-left-right me-1"></i> Transfer Asset
+        </button>
+        <button class="btn btn-sm btn-md-normal btn-outline-success flex-fill flex-sm-grow-0" data-bs-toggle="modal" data-bs-target="#warrantyModal">
+            + Add Warranty
+        </button>
+        <a class="btn btn-sm btn-md-normal btn-outline-primary flex-fill flex-sm-grow-0" href="<?= url('label', ['id' => $a['id']]) ?>">
+            <i class="bi bi-qr-code me-1"></i> Print Asset Label
+        </a>
         <?php if ($a['status'] !== 'retired' && $a['status'] !== 'missing'): ?>
-            <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#disposeModal">Decommission / Dispose</button>
+            <button class="btn btn-sm btn-md-normal btn-outline-danger flex-fill flex-sm-grow-0" data-bs-toggle="modal" data-bs-target="#disposeModal">
+                Decommission / Dispose
+            </button>
         <?php endif; ?>
-        <button class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#warrantyModal">+ Add Warranty</button>
-        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#transferModal">Transfer Asset</button>
-        <a class="btn btn-outline-primary" href="<?= url('label', ['id' => $a['id']]) ?>">Print Asset Label</a>
     </div>
 </div>
 
 <div class="card shadow-sm mb-4">
     <div class="card-body">
         <div class="row g-3">
-            <div class="col-md-4">
+            <div class="col-12 col-sm-6 col-md-4">
                 <div class="text-secondary small">Asset Tag (Permanent)</div>
-                <strong class="font-monospace fs-5"><?= e($a['asset_tag']) ?></strong>
+                <strong class="font-monospace fs-5 text-break"><?= e($a['asset_tag']) ?></strong>
                 <?php if (!empty($a['previous_asset_tag'])): ?>
                     <div class="small text-secondary mt-1">
                         Previous Tag: <span class="badge text-bg-light border font-monospace"><?= e($a['previous_asset_tag']) ?></span>
                     </div>
                 <?php endif; ?>
             </div>
-            <div class="col-md-4">
+            <div class="col-6 col-md-4">
                 <div class="text-secondary small">Status</div>
                 <div><?= status_badge($a['status']) ?></div>
             </div>
-            <div class="col-md-4">
+            <div class="col-6 col-md-4">
+                <div class="text-secondary small">Condition</div>
+                <div class="text-capitalize fw-medium"><?= e($a['condition_status']) ?></div>
+            </div>
+            <div class="col-12 col-sm-6 col-md-4">
                 <div class="text-secondary small">Current Custody</div>
                 <div>
                     <?php if (!empty($a['employee'])): ?>
@@ -57,25 +71,25 @@
                     <?php endif; ?>
                 </div>
             </div>
-            <div class="col-md-4">
+            <div class="col-6 col-md-4">
                 <div class="text-secondary small">Manufacturer / Model</div>
-                <div><?= e($a['manufacturer'] ?? '—') ?> <?= e($a['model'] ?? '') ?></div>
+                <div class="text-break"><?= e($a['manufacturer'] ?? '—') ?> <?= e($a['model'] ?? '') ?></div>
             </div>
-            <div class="col-md-4">
+            <div class="col-6 col-md-4">
                 <div class="text-secondary small">Serial Number</div>
-                <div class="font-monospace"><?= e($a['serial_number'] ?? 'N/A') ?></div>
+                <div class="font-monospace text-break"><?= e($a['serial_number'] ?? 'N/A') ?></div>
             </div>
-            <div class="col-md-4">
+            <div class="col-12 col-sm-6 col-md-4">
                 <div class="text-secondary small">Current Office / Branch</div>
                 <span class="badge text-bg-dark font-monospace"><?= e($a['branch_code']) ?></span> <?= e($a['branch']) ?>
             </div>
-            <div class="col-md-4">
+            <div class="col-6 col-md-4">
                 <div class="text-secondary small">Unit Cost</div>
                 <div><?= \App\Controllers\AssetController::formatCurrencyDisplay($a['unit_cost'] !== null ? (float)$a['unit_cost'] : null, $a['currency'] ?? 'USD') ?></div>
             </div>
-            <div class="col-md-4">
+            <div class="col-6 col-md-4">
                 <div class="text-secondary small">Procurement / PO</div>
-                <div>
+                <div class="text-break">
                     <?php if (!empty($a['po_number'])): ?>
                         <span class="font-monospace fw-semibold"><?= e($a['po_number']) ?></span> (<?= e($a['vendor_name'] ?? 'Vendor') ?>)
                     <?php else: ?>
@@ -83,14 +97,10 @@
                     <?php endif; ?>
                 </div>
             </div>
-            <div class="col-md-4">
-                <div class="text-secondary small">Condition</div>
-                <div class="text-capitalize"><?= e($a['condition_status']) ?></div>
-            </div>
             <?php if (!empty($a['notes'])): ?>
                 <div class="col-12">
                     <div class="text-secondary small">Notes</div>
-                    <div><?= nl2br(e($a['notes'])) ?></div>
+                    <div class="text-break"><?= nl2br(e($a['notes'])) ?></div>
                 </div>
             <?php endif; ?>
         </div>
@@ -99,27 +109,27 @@
 
 <?php if ($deprec['initial_cost'] > 0.0): ?>
     <div class="card shadow-sm mb-4">
-        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-            <span>Straight-Line Depreciation & Valuation</span>
+        <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span>Straight-Line Depreciation &amp; Valuation</span>
             <span class="badge bg-secondary"><?= $deprec['useful_months'] ?> Months Lifespan</span>
         </div>
         <div class="card-body">
             <div class="row g-3 mb-3">
-                <div class="col-md-3">
+                <div class="col-6 col-md-3">
                     <div class="text-secondary small">Initial Asset Cost</div>
-                    <div class="fs-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['initial_cost'], 2) ?></div>
+                    <div class="fs-6 fs-md-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['initial_cost'], 2) ?></div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-6 col-md-3">
                     <div class="text-secondary small">Current Book Value</div>
-                    <div class="fs-5 fw-bold text-success"><?= e($a['currency']) ?> <?= number_format($deprec['current_value'], 2) ?></div>
+                    <div class="fs-6 fs-md-5 fw-bold text-success"><?= e($a['currency']) ?> <?= number_format($deprec['current_value'], 2) ?></div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-6 col-md-3">
                     <div class="text-secondary small">Accumulated Depreciation</div>
-                    <div class="fs-5 fw-bold text-danger"><?= e($a['currency']) ?> <?= number_format($deprec['accumulated'], 2) ?></div>
+                    <div class="fs-6 fs-md-5 fw-bold text-danger"><?= e($a['currency']) ?> <?= number_format($deprec['accumulated'], 2) ?></div>
                 </div>
-                <div class="col-md-3">
-                    <div class="text-secondary small">Monthly Depreciation Rate</div>
-                    <div class="fs-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['monthly_rate'], 2) ?>/mo</div>
+                <div class="col-6 col-md-3">
+                    <div class="text-secondary small">Monthly Rate</div>
+                    <div class="fs-6 fs-md-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['monthly_rate'], 2) ?>/mo</div>
                 </div>
             </div>
             <div class="text-secondary small mb-1">
@@ -139,25 +149,25 @@
         </div>
         <div class="card-body">
             <div class="row g-3">
-                <div class="col-md-3">
+                <div class="col-6 col-md-3">
                     <div class="text-secondary small">Disposal Date</div>
                     <div class="fw-semibold"><?= e($disposal['disposal_date']) ?></div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-6 col-md-3">
                     <div class="text-secondary small">Method</div>
                     <span class="badge text-bg-danger text-uppercase"><?= e(str_replace('_', ' ', $disposal['disposal_method'])) ?></span>
                 </div>
-                <div class="col-md-3">
+                <div class="col-6 col-md-3">
                     <div class="text-secondary small">Salvage / Recovered Value</div>
                     <div class="fw-bold"><?= e($disposal['currency']) ?> <?= number_format((float)$disposal['salvage_value'], 2) ?></div>
                 </div>
-                <div class="col-md-3">
+                <div class="col-6 col-md-3">
                     <div class="text-secondary small">Authorized By</div>
                     <div><?= e($disposal['user_name']) ?></div>
                 </div>
                 <div class="col-12">
                     <div class="text-secondary small">Reason / Authorization Notes</div>
-                    <div class="p-2 border rounded bg-light"><?= nl2br(e($disposal['reason'])) ?></div>
+                    <div class="p-2 border rounded bg-light text-break"><?= nl2br(e($disposal['reason'])) ?></div>
                 </div>
             </div>
         </div>
@@ -170,9 +180,9 @@
         <div class="card-body">
             <div class="row g-3">
                 <?php foreach ($specs as $sp): ?>
-                    <div class="col-md-3">
+                    <div class="col-6 col-md-3">
                         <div class="text-secondary small"><?= e($sp['field_label']) ?></div>
-                        <div class="fw-semibold"><?= e($sp['field_value'] ?? '—') ?></div>
+                        <div class="fw-semibold text-break"><?= e($sp['field_value'] ?? '—') ?></div>
                     </div>
                 <?php endforeach; ?>
             </div>
@@ -181,7 +191,7 @@
 <?php endif; ?>
 
 <div class="card shadow-sm mb-4">
-    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+    <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span>Warranty Coverage</span>
         <button class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#warrantyModal">+ Add Warranty</button>
     </div>
@@ -207,8 +217,8 @@
                     <tr>
                         <td class="fw-semibold"><?= e($w['provider'] ?? 'OEM') ?></td>
                         <td class="font-monospace small"><?= e($w['policy_number'] ?? '—') ?></td>
-                        <td><?= e($w['start_date'] ?? '—') ?></td>
-                        <td><?= e($w['expiry_date']) ?></td>
+                        <td class="text-nowrap"><?= e($w['start_date'] ?? '—') ?></td>
+                        <td class="text-nowrap"><?= e($w['expiry_date']) ?></td>
                         <td class="small"><?= e($w['notes'] ?? '—') ?></td>
                         <td>
                             <?php
@@ -231,7 +241,7 @@
 </div>
 
 <div class="modal fade" id="disposeModal" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header bg-danger text-white">
                 <h5 class="modal-title fw-bold">Decommission / Dispose Asset</h5>
@@ -262,7 +272,7 @@
                         </div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Reason & Authorization Notes</label>
+                        <label class="form-label">Reason &amp; Authorization Notes</label>
                         <textarea class="form-control" name="reason" rows="3" placeholder="Provide formal business justification and approval details..." required></textarea>
                     </div>
                 </div>
@@ -276,7 +286,7 @@
 </div>
 
 <div class="modal fade" id="warrantyModal" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title fw-bold">Add Warranty: <?= e($a['asset_tag']) ?></h5>
@@ -304,7 +314,7 @@
                         <input class="form-control" type="date" name="expiry_date" required>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Coverage Terms & Notes</label>
+                        <label class="form-label">Coverage Terms &amp; Notes</label>
                         <textarea class="form-control" name="notes" rows="2"></textarea>
                     </div>
                 </div>
@@ -318,7 +328,7 @@
 </div>
 
 <div class="modal fade" id="transferModal" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title fw-bold">Transfer Asset: <?= e($a['asset_tag']) ?></h5>
@@ -365,15 +375,15 @@
 </div>
 
 <div class="card shadow-sm mb-4">
-    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-        <span>Transfer & Relocation History</span>
+    <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span>Transfer &amp; Relocation History</span>
         <span class="badge bg-secondary"><?= count($transfers) ?> Moves</span>
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
-                    <th>Date & Time</th>
+                    <th>Date &amp; Time</th>
                     <th>Route (From → To)</th>
                     <th>Custody (From → To)</th>
                     <th>Reason / Notes</th>
@@ -388,8 +398,8 @@
                 <?php endif; ?>
                 <?php foreach ($transfers as $tr): ?>
                     <tr>
-                        <td><?= e($tr['transfer_date']) ?></td>
-                        <td>
+                        <td class="text-nowrap small"><?= e($tr['transfer_date']) ?></td>
+                        <td class="text-nowrap">
                             <span class="badge text-bg-light border font-monospace"><?= e($tr['from_branch_code']) ?></span>
                             →
                             <span class="badge text-bg-dark font-monospace"><?= e($tr['to_branch_code']) ?></span>
@@ -400,7 +410,7 @@
                             <strong><?= e($tr['to_emp_name'] ?? 'In Stock') ?></strong>
                         </td>
                         <td><?= e($tr['reason'] ?? '—') ?></td>
-                        <td><?= e($tr['user_name']) ?></td>
+                        <td class="text-nowrap"><?= e($tr['user_name']) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -410,7 +420,7 @@
 
 <!-- Asset Audit Event History -->
 <div class="card shadow-sm mb-4">
-    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+    <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span>Audit Trail Log</span>
         <span class="badge bg-secondary"><?= count($assetAuditLogs ?? []) ?> Logged Events</span>
     </div>
@@ -433,11 +443,11 @@
                 <?php endif; ?>
                 <?php foreach (($assetAuditLogs ?? []) as $log): ?>
                     <tr>
-                        <td class="font-monospace text-secondary small"><?= e($log['created_at']) ?></td>
+                        <td class="font-monospace text-secondary small text-nowrap"><?= e($log['created_at']) ?></td>
                         <td><span class="badge text-bg-light border text-capitalize"><?= e(str_replace('_', ' ', $log['action'])) ?></span></td>
-                        <td><?= e($log['user_name'] ?? 'System') ?></td>
+                        <td class="text-nowrap"><?= e($log['user_name'] ?? 'System') ?></td>
                         <td class="font-monospace small"><?= e($log['ip_address'] ?? '—') ?></td>
-                        <td><code><?= e($log['details'] ?? '—') ?></code></td>
+                        <td class="text-break" style="min-width: 220px;"><code><?= e($log['details'] ?? '—') ?></code></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -446,7 +456,7 @@
 </div>
 
 <div class="row g-4">
-    <div class="col-lg-4">
+    <div class="col-12 col-lg-4">
         <div class="card shadow-sm">
             <div class="card-header bg-white fw-bold">Attach Photo or Invoice</div>
             <div class="card-body">
@@ -464,7 +474,7 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Select File (JPG, PNG, WebP, PDF)</label>
-                        <input class="form-control" type="file" name="attachment" accept=".jpg,.jpeg,.png,.webp,.pdf" required>
+                        <input class="form-control" type="file" name="attachment" accept=".jpg,.jpeg,.png,.webp,.pdf" capture="environment" required>
                         <div class="form-text">Max file size: <?= (int)($_ENV['UPLOAD_MAX_MB'] ?? 8) ?>MB</div>
                     </div>
                     <button class="btn btn-primary w-100">Upload Attachment</button>
@@ -472,10 +482,10 @@
             </div>
         </div>
     </div>
-    <div class="col-lg-8">
+    <div class="col-12 col-lg-8">
         <div class="card shadow-sm">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                <span>Uploaded Files & Photos</span>
+            <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span>Uploaded Files &amp; Photos</span>
                 <span class="badge bg-secondary"><?= count($attachments) ?> Files</span>
             </div>
             <div class="card-body">
@@ -484,7 +494,7 @@
                 <?php else: ?>
                     <div class="row g-3">
                         <?php foreach ($attachments as $att): ?>
-                            <div class="col-md-6 col-xl-4">
+                            <div class="col-12 col-sm-6 col-xl-4">
                                 <div class="card h-100 border">
                                     <?php if (str_starts_with($att['mime_type'], 'image/')): ?>
                                         <a href="<?= url('attachment', ['id' => $att['id']]) ?>" target="_blank">
@@ -526,7 +536,7 @@ $editCats      = \App\Database::pdo()->query('SELECT id, name, code FROM asset_c
 $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
 ?>
 <div class="modal fade" id="editAssetModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title fw-bold">Edit Asset: <?= e($a['asset_tag']) ?></h5>
@@ -538,18 +548,18 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                     <input type="hidden" name="asset_id" value="<?= (int)$a['id'] ?>">
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-12">
+                        <div class="col-12">
                             <label class="form-label fw-semibold">Previous / Legacy Asset Tag <span class="text-secondary fw-normal small">(Optional)</span></label>
                             <input class="form-control font-monospace" name="previous_asset_tag" value="<?= e($a['previous_asset_tag'] ?? '') ?>" placeholder="e.g. OLD-IT-0421">
                         </div>
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-6">
+                        <div class="col-12 col-md-6">
                             <label class="form-label fw-semibold">Asset Name</label>
                             <input class="form-control" name="name" value="<?= e($a['name']) ?>" required>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-6 col-md-3">
                             <label class="form-label fw-semibold">Office / Branch</label>
                             <select class="form-select" name="branch_id" required>
                                 <?php foreach ($branches as $b): ?>
@@ -559,7 +569,7 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-6 col-md-3">
                             <label class="form-label fw-semibold">Category</label>
                             <select class="form-select" name="category_id" required>
                                 <?php foreach ($editCats as $c): ?>
@@ -572,26 +582,26 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-4">
+                        <div class="col-6 col-md-4">
                             <label class="form-label fw-semibold">Manufacturer</label>
                             <input class="form-control" name="manufacturer" value="<?= e($a['manufacturer'] ?? '') ?>">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-6 col-md-4">
                             <label class="form-label fw-semibold">Model</label>
                             <input class="form-control" name="model" value="<?= e($a['model'] ?? '') ?>">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-12 col-md-4">
                             <label class="form-label fw-semibold">Serial Number</label>
                             <input class="form-control font-monospace" name="serial_number" value="<?= e($a['serial_number'] ?? '') ?>">
                         </div>
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-md-4">
+                        <div class="col-4">
                             <label class="form-label fw-semibold">Unit Cost</label>
                             <input class="form-control" type="number" step="0.01" name="unit_cost" value="<?= e($a['unit_cost'] ?? '') ?>">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-4">
                             <label class="form-label fw-semibold">Currency</label>
                             <select class="form-select" name="currency">
                                 <?php foreach (array_keys($currencyRates) as $currCode): ?>
@@ -601,7 +611,7 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-4">
                             <label class="form-label fw-semibold">Condition</label>
                             <select class="form-select" name="condition_status">
                                 <option value="new" <?= ($a['condition_status'] ?? '') === 'new' ? 'selected' : '' ?>>New</option>

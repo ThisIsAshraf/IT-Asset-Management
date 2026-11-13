@@ -4,16 +4,16 @@
  * Master Application Layout Template
  *
  * Expected variables passed from Router::layout():
- * @var string   $title
- * @var callable $contentRenderer
+ * @var string     $title
+ * @var callable   $contentRenderer
  * @var array|null $user
- * @var bool     $isLoggedIn
- * @var string   $activePage
- * @var string   $appName
- * @var string   $appLogo
- * @var string   $sidebarBg
- * @var string   $sidebarText
- * @var string   $sidebarActive
+ * @var bool       $isLoggedIn
+ * @var string     $activePage
+ * @var string     $appName
+ * @var string     $appLogo
+ * @var string     $sidebarBg
+ * @var string     $sidebarText
+ * @var string     $sidebarActive
  */
 ?>
 <!DOCTYPE html>
@@ -25,6 +25,7 @@
     <title><?= e($title) ?> — <?= e($appName) ?></title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="assets/app.css">
     <style>
         :root {
             --sb-bg: <?= e($sidebarBg) ?>;
@@ -35,6 +36,7 @@
         body {
             background-color: #f8fafc;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overflow-x: hidden;
         }
 
         .app-wrapper {
@@ -50,6 +52,7 @@
             flex-direction: column;
             flex-shrink: 0;
             border-right: 1px solid rgba(0, 0, 0, 0.1);
+            transition: transform 0.25s ease-in-out;
         }
 
         .sidebar-brand {
@@ -57,6 +60,7 @@
             border-bottom: 1px solid rgba(255, 255, 255, 0.08);
             display: flex;
             align-items: center;
+            justify-content: space-between;
             gap: 0.75rem;
             color: #fff;
             text-decoration: none;
@@ -115,41 +119,88 @@
             display: flex;
             flex-direction: column;
             min-width: 0;
+            width: 100%;
         }
 
         .top-navbar {
-            height: 64px;
+            min-height: 64px;
             background: #ffffff;
             border-bottom: 1px solid #e2e8f0;
-            padding: 0 1.75rem;
+            padding: 0.65rem 1.75rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 0.75rem;
+            position: sticky;
+            top: 0;
+            z-index: 1020;
         }
 
         .app-content {
             padding: 1.75rem;
             flex-grow: 1;
         }
+
+        .sidebar-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.5);
+            z-index: 1035;
+        }
+
+        .sidebar-backdrop.show {
+            display: block;
+        }
+
+        @media (max-width: 991.98px) {
+            .app-sidebar {
+                position: fixed;
+                top: 0;
+                bottom: 0;
+                left: 0;
+                z-index: 1040;
+                transform: translateX(-100%);
+                max-width: 82vw;
+            }
+
+            .app-sidebar.open {
+                transform: translateX(0);
+            }
+
+            .top-navbar {
+                padding: 0.65rem 1rem;
+            }
+
+            .app-content {
+                padding: 1rem;
+            }
+        }
     </style>
 </head>
 
 <body>
     <?php if ($isLoggedIn): ?>
+        <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
         <div class="app-wrapper">
-            <!-- Vertical Left Sidebar -->
-            <aside class="app-sidebar">
-                <a href="<?= url('dashboard') ?>" class="sidebar-brand">
-                    <?php
-                    $logoFsPath = ROOT_PATH . '/public/' . ltrim($appLogo ?? '', '/');
-                    if (!empty($appLogo) && file_exists($logoFsPath)):
-                    ?>
-                        <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 38px; max-width: 170px; object-fit: contain;">
-                    <?php else: ?>
-                        <i class="bi bi-cpu fs-4 text-primary"></i>
-                        <span class="fw-bold tracking-tight"><?= e($appName) ?></span>
-                    <?php endif; ?>
-                </a>
+            <!-- Vertical Left Sidebar / Mobile Drawer -->
+            <aside class="app-sidebar" id="appSidebar">
+                <div class="sidebar-brand">
+                    <a href="<?= url('dashboard') ?>" class="d-flex align-items-center gap-2 text-white text-decoration-none">
+                        <?php
+                        $logoFsPath = ROOT_PATH . '/public/' . ltrim($appLogo ?? '', '/');
+                        if (!empty($appLogo) && file_exists($logoFsPath)):
+                        ?>
+                            <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 38px; max-width: 170px; object-fit: contain;">
+                        <?php else: ?>
+                            <i class="bi bi-cpu fs-4 text-primary"></i>
+                            <span class="fw-bold tracking-tight"><?= e($appName) ?></span>
+                        <?php endif; ?>
+                    </a>
+                    <button type="button" class="btn btn-sm text-white d-lg-none p-1" id="sidebarCloseBtn" aria-label="Close navigation">
+                        <i class="bi bi-x-lg fs-5"></i>
+                    </button>
+                </div>
 
                 <div class="sidebar-menu">
                     <div class="menu-header">Overview</div>
@@ -232,15 +283,18 @@
             <!-- Main Content Area -->
             <div class="app-main">
                 <header class="top-navbar">
-                    <div class="d-flex align-items-center gap-2">
-                        <h5 class="mb-0 fw-bold text-dark"><?= e($title) ?></h5>
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <button type="button" class="btn btn-sm btn-outline-secondary d-lg-none flex-shrink-0" id="sidebarToggleBtn" aria-label="Open navigation">
+                            <i class="bi bi-list fs-5"></i>
+                        </button>
+                        <h5 class="mb-0 fw-bold text-dark text-truncate"><?= e($title) ?></h5>
                     </div>
-                    <div class="d-flex align-items-center gap-3">
-                        <span class="badge bg-light text-dark border px-2 py-1">
+                    <div class="d-flex align-items-center gap-2 gap-sm-3 flex-shrink-0">
+                        <span class="badge bg-light text-dark border px-2 py-1 d-none d-sm-inline-flex align-items-center">
                             <i class="bi bi-person-circle me-1"></i> <?= e($user['name']) ?> (<?= e($user['role_name'] ?? 'Admin') ?>)
                         </span>
                         <a href="<?= url('logout') ?>" class="btn btn-sm btn-outline-danger">
-                            <i class="bi bi-box-arrow-right"></i> Logout
+                            <i class="bi bi-box-arrow-right"></i> <span class="d-none d-md-inline">Logout</span>
                         </a>
                     </div>
                 </header>
@@ -264,12 +318,38 @@
             </div>
         </div>
     <?php else: ?>
-        <div class="container py-5">
+        <div class="container py-4 py-md-5 px-3">
             <?php $contentRenderer(); ?>
         </div>
     <?php endif; ?>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        (function() {
+            const sidebar = document.getElementById('appSidebar');
+            const backdrop = document.getElementById('sidebarBackdrop');
+            const toggleBtn = document.getElementById('sidebarToggleBtn');
+            const closeBtn = document.getElementById('sidebarCloseBtn');
+
+            if (!sidebar) return;
+
+            function openSidebar() {
+                sidebar.classList.add('open');
+                if (backdrop) backdrop.classList.add('show');
+                document.body.style.overflow = 'hidden';
+            }
+
+            function closeSidebar() {
+                sidebar.classList.remove('open');
+                if (backdrop) backdrop.classList.remove('show');
+                document.body.style.overflow = '';
+            }
+
+            if (toggleBtn) toggleBtn.addEventListener('click', openSidebar);
+            if (closeBtn) closeBtn.addEventListener('click', closeSidebar);
+            if (backdrop) backdrop.addEventListener('click', closeSidebar);
+        })();
+    </script>
 </body>
 
 </html>
