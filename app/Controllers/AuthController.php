@@ -119,7 +119,7 @@ final class AuthController extends BaseController
                     <div>
                         <div class="d-flex align-items-center gap-3 mb-5">
                             <?php if ($hasLogo): ?>
-                                <img src="/nsg_asset/public/<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 48px; max-width: 200px; object-fit: contain;">
+                                <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 48px; max-width: 200px; object-fit: contain;">
                             <?php else: ?>
                                 <i class="bi bi-cpu fs-2 text-primary"></i>
                                 <span class="fs-4 fw-bold tracking-tight text-white"><?= e($appName) ?></span>
@@ -150,7 +150,7 @@ final class AuthController extends BaseController
                     <div class="auth-box">
                         <div class="d-lg-none text-center mb-4">
                             <?php if ($hasLogo): ?>
-                                <img src="/nsg_asset/public/<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 44px; max-width: 180px; object-fit: contain;">
+                                <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 44px; max-width: 180px; object-fit: contain;">
                             <?php else: ?>
                                 <h4 class="fw-bold text-dark"><?= e($appName) ?></h4>
                             <?php endif; ?>

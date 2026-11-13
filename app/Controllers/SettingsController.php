@@ -144,7 +144,7 @@ final class SettingsController extends BaseController
                                         if (!empty($logoVal) && file_exists($logoDiskPath)):
                                         ?>
                                             <div class="p-2 border rounded bg-light">
-                                                <img src="/nsg_asset/public/<?= e(ltrim($logoVal, '/')) ?>" alt="Logo" style="max-height: 48px; max-width: 160px; object-fit: contain;">
+                                                <img src="<?= e(ltrim($logoVal, '/')) ?>" alt="Logo" style="max-height: 48px; max-width: 160px; object-fit: contain;">
                                             </div>
                                             <div class="form-check">
                                                 <input class="form-check-input" type="checkbox" name="remove_logo" id="rmLogo" value="1">

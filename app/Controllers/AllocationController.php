@@ -435,7 +435,7 @@ final class AllocationController extends BaseController
                 $recipient = $payload['employee_email'];
                 $scheme    = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
                 $host      = $_SERVER['HTTP_HOST'] ?? 'localhost';
-                $script    = $_SERVER['SCRIPT_NAME'] ?? '/nsg_asset/public/index.php';
+                $script    = $_SERVER['SCRIPT_NAME'] ?? 'index.php';
                 $signUrl   = "{$scheme}://{$host}{$script}?page=sign-allocation&token=" . urlencode((string)$record['token']);
 
                 AllocationFormService::sendToEmployee($record, $recipient, $signUrl);

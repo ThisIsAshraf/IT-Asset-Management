@@ -495,3 +495,18 @@ Add the following daily 02:00 UTC backup job (retaining 30 days of compressed SQ
 ```cron
 0 2 * * * mysqldump -u nsg_asset_user -p'CHANGE_THIS_STRONG_PASSWORD' nsg_asset_management | gzip > /var/backups/nsg_asset/nsg_asset_$(date +\%F).sql.gz && find /var/backups/nsg_asset -type f -name "*.sql.gz" -mtime +30 -delete
 ```
+---
+
+## 11. Production Hardening & Troubleshooting Notes
+
+### 11.1 Logo Path Resolution Across Subfolder (XAMPP) & Root (Nginx) Deployments
+- Always store `app_logo` in `system_settings` as a clean relative path (e.g., `uploads/logo_<hash>.png`) without a leading `/` or `/nsg_asset/public/` prefix.
+- View templates (`app/Views/layout.php`, `app/Controllers/AuthController.php`) render `<?= e(ltrim($appLogo, '/')) ?>` so logos load identically whether hosted at `http://localhost/nsg_asset/public/` or `https://<SERVER_IP>/`.
+
+### 11.2 Resolving Browser "Unencrypted Connection" & Camera Scanner Warnings
+- Submitting login credentials or accessing `navigator.mediaDevices.getUserMedia()` over plain `http://` triggers browser security warnings and blocks camera barcode scanning.
+- Ensure Nginx listens on `443 ssl` with a SAN certificate (`subjectAltName=IP:<SERVER_IP>`) as shown in Sections 8–9, and set `APP_URL=https://<SERVER_IP>` in `.env`.
+- If Nginx logs `conflicting server name "_" on 0.0.0.0:80`, remove or comment out the default `server { listen 80 default_server; ... }` block inside `/etc/nginx/nginx.conf` so `/etc/nginx/conf.d/nsg_asset.conf` handles all HTTP-to-HTTPS redirects cleanly.
+
+### 11.3 Employee ID Auto-Generation Matrix
+- Employee codes follow the deterministic format `NSG-{BRANCH_CODE}-{DEPT_CODE}-{SEQ}` (e.g., `NSG-DHK-IT-001`), derived from the active branch's `code` and the department name's uppercase initials/prefix with 3-digit zero-padded sequence increments per branch-department pair.
