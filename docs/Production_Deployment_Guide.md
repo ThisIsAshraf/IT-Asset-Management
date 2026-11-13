@@ -1,6 +1,6 @@
 # NSG IT Asset Management System — Production Deployment Guide
 
-This guide covers complete production deployment instructions for **AlmaLinux 9 / Rocky Linux 9 / RHEL 9** and **Ubuntu LTS (22.04 / 24.04)** using Nginx, PHP-FPM, MariaDB, and Composer.
+This guide covers complete production deployment instructions for **AlmaLinux 9 / Rocky Linux 9 / RHEL 9** and **Ubuntu LTS (22.04 / 24.04)** using Nginx, PHP-FPM, MariaDB, and Composer. It supports both **public domain deployments (Let's Encrypt SSL)** and **universal internal LAN / IP deployments (Self-Signed SSL)** with zero hostname or IP restrictions.
 
 ---
 
@@ -28,12 +28,12 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 # 1. Update OS and enable EPEL + Remi repositories
 sudo dnf update -y
 sudo dnf install -y epel-release
-sudo dnf install -y [https://rpms.remirepo.net/enterprise/remi-release-9.rpm](https://rpms.remirepo.net/enterprise/remi-release-9.rpm)
+sudo dnf install -y https://rpms.remirepo.net/enterprise/remi-release-9.rpm
 sudo dnf module reset php -y
 sudo dnf module enable php:remi-8.2 -y
 
-# 2. Install Nginx, MariaDB, CLI tools, and required PHP extensions
-sudo dnf install -y nginx mariadb-server mariadb git unzip zip tar curl policycoreutils-python-utils
+# 2. Install Nginx, MariaDB, CLI tools (including unzip & openssl), and required PHP extensions
+sudo dnf install -y nginx mariadb-server mariadb git unzip zip tar curl openssl policycoreutils-python-utils
 sudo dnf install -y php-fpm php-cli php-mysqlnd php-pdo php-mbstring php-xml \
                     php-gd php-zip php-intl php-bcmath php-curl php-opcache php-json
 
@@ -52,7 +52,7 @@ sudo systemctl enable --now nginx
 ```bash
 # 1. Update package index and add Ondrej PHP PPA (ensures PHP 8.2/8.3 availability)
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y software-properties-common curl git unzip zip tar
+sudo apt install -y software-properties-common curl git unzip zip tar openssl
 sudo add-apt-repository ppa:ondrej/php -y
 sudo apt update
 
@@ -79,7 +79,7 @@ Install Composer on both RHEL-family and Ubuntu servers so PHP dependencies and 
 
 ```bash
 cd /tmp
-curl -sS [https://getcomposer.org/installer](https://getcomposer.org/installer) -o composer-setup.php
+curl -sS https://getcomposer.org/installer -o composer-setup.php
 sudo php composer-setup.php --install-dir=/usr/local/bin --filename=composer
 rm -f composer-setup.php
 
@@ -146,26 +146,52 @@ SQL
 
 ---
 
-## 5. Application Deployment & PHP Composer Commands
+## 5. Application Deployment, Archive Extraction & Composer
 
-### 5.1 Deploy Source Code & Configure `.env`
+### 5.1 Create Target Directory & Extract Release Archive
+
+Upload `IT-Asset-Management-main.zip` (or your release archive) into `/var/www/nsg_asset/`, extract it, and move all files—**including hidden dotfiles like `.env.example` and `.htaccess`**—directly into `/var/www/nsg_asset/`:
 
 ```bash
 sudo mkdir -p /var/www/nsg_asset
-# Clone repository or extract release archive into /var/www/nsg_asset
-# git clone <YOUR_REPO_URL> /var/www/nsg_asset
+cd /var/www/nsg_asset
 
+# 1. Ensure unzip is installed and extract the archive
+# (On RHEL/AlmaLinux/Rocky 9: sudo dnf install -y unzip | On Ubuntu: sudo apt install -y unzip)
+unzip IT-Asset-Management-main.zip
+
+# Verification: Confirm you see the extracted folder 'IT-Asset-Management-main' alongside the .zip
+ls -la
+
+# 2. Move all files (including hidden dotfiles via dotglob) directly into /var/www/nsg_asset/
+shopt -s dotglob
+mv IT-Asset-Management-main/* .
+shopt -u dotglob
+
+# 3. Clean up the empty extracted subfolder and archive file
+rmdir IT-Asset-Management-main
+rm -f IT-Asset-Management-main.zip
+
+# Verification: Confirm composer.json, public, app, .env.example, etc. sit directly in /var/www/nsg_asset/
+ls -la /var/www/nsg_asset
+```
+
+*(Alternative if deploying directly via Git: `git clone <YOUR_REPO_URL> /var/www/nsg_asset`)*
+
+### 5.2 Configure `.env` (Universal IP or Domain)
+
+```bash
 cd /var/www/nsg_asset
 cp .env.example .env
 nano .env
 ```
 
-Set your production environment variables inside `/var/www/nsg_asset/.env`:
+Set your environment variables inside `/var/www/nsg_asset/.env`. Set `APP_URL` to match the exact URL/IP users access in their browser (for example, `https://<YOUR_SERVER_IP>` for LAN deployments or `https://assets.yourdomain.com` for public domains—do **not** append `/public` when Nginx's `root` points to `/var/www/nsg_asset/public`):
 
 ```env
 APP_ENV=production
 APP_DEBUG=false
-APP_URL=[https://assets.yourdomain.com](https://assets.yourdomain.com)
+APP_URL=https://YOUR_SERVER_IP_OR_DOMAIN
 
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -176,14 +202,14 @@ DB_PASSWORD=CHANGE_THIS_STRONG_PASSWORD
 UPLOAD_MAX_MB=10
 ```
 
-### 5.2 Install PHP Composer Packages & Generate Autoloader
+### 5.3 Install PHP Composer Packages & Build Optimized Autoloader
 
 Run these commands inside `/var/www/nsg_asset`:
 
 ```bash
 cd /var/www/nsg_asset
 
-# Option 1 (Recommended when composer.json / composer.lock already exist in repo):
+# Option 1 (Recommended when composer.json / composer.lock exist in the project):
 composer install --no-dev --optimize-autoloader --no-interaction
 
 # Option 2 (If installing/updating all 5 required packages explicitly from scratch):
@@ -212,17 +238,22 @@ mkdir -p /var/www/nsg_asset/storage/logs
 
 ---
 
-## 6. File Ownership, Permissions & SELinux
+## 6. Web Server Ownership, Permissions & SELinux
 
-### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9 (`nginx` user + SELinux)
+Set proper ownership and permissions so your web server and PHP-FPM user can read application code and write to upload/storage directories:
+
+### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9 (`nginx` or `apache` user + SELinux)
+
+> **Important:** Match the ownership user to the `user = ...` setting in `/etc/php-fpm.d/www.conf` (default on RHEL 9 is `apache` unless changed to `nginx` for Nginx).
 
 ```bash
-# Set ownership to nginx user/group
+# If using Nginx with PHP-FPM configured for nginx:
 sudo chown -R nginx:nginx /var/www/nsg_asset
-sudo find /var/www/nsg_asset -type d -exec chmod 755 {} \;
-sudo find /var/www/nsg_asset -type f -exec chmod 644 {} \;
+# (Or if PHP-FPM / httpd runs under the default RHEL 'apache' user:)
+# sudo chown -R apache:apache /var/www/nsg_asset
 
-# Grant write access to upload & storage directories
+sudo chmod -R 755 /var/www/nsg_asset
+sudo find /var/www/nsg_asset -type f -exec chmod 644 {} \;
 sudo chmod -R 775 /var/www/nsg_asset/public/uploads /var/www/nsg_asset/storage
 
 # Configure SELinux file contexts and allow PHP-FPM outbound SMTP + DB connections
@@ -239,7 +270,7 @@ sudo setsebool -P httpd_can_sendmail 1
 
 ```bash
 sudo chown -R www-data:www-data /var/www/nsg_asset
-sudo find /var/www/nsg_asset -type d -exec chmod 755 {} \;
+sudo chmod -R 755 /var/www/nsg_asset
 sudo find /var/www/nsg_asset -type f -exec chmod 644 {} \;
 sudo chmod -R 775 /var/www/nsg_asset/public/uploads /var/www/nsg_asset/storage
 ```
@@ -250,9 +281,10 @@ sudo chmod -R 775 /var/www/nsg_asset/public/uploads /var/www/nsg_asset/storage
 
 ### 7.1 Production Mode (Nginx + PHP-FPM Background Service)
 
-In production, PHP does **not** run via an interactive terminal command—it runs as the managed **PHP-FPM daemon** behind Nginx:
+In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx:
 
-1. **Tune PHP-FPM upload & memory settings** in `/etc/php.ini` (RHEL 9) or `/etc/php/8.2/fpm/php.ini` (Ubuntu):
+1. **Verify PHP-FPM pool user** in `/etc/php-fpm.d/www.conf` (RHEL 9) or `/etc/php/8.2/fpm/pool.d/www.conf` (Ubuntu) matches your directory owner (`nginx` or `apache` on RHEL 9; `www-data` on Ubuntu).
+2. **Tune PHP upload & memory limits** in `/etc/php.ini` (RHEL 9) or `/etc/php/8.2/fpm/php.ini` (Ubuntu):
 
 ```ini
 upload_max_filesize = 16M
@@ -262,7 +294,7 @@ max_execution_time = 60
 date.timezone = UTC
 ```
 
-2. **Start / Restart the PHP-FPM server:**
+3. **Start / Restart the PHP-FPM service:**
 
 ```bash
 # AlmaLinux 9 / Rocky Linux 9 / RHEL 9
@@ -289,16 +321,71 @@ Open `http://<SERVER_IP>:8000/` in your browser, then stop the test server with 
 
 ---
 
-## 8. Nginx Virtual Host Configuration
+## 8. HTTPS & Live Camera Scanner Configuration (Universal IP or Domain)
 
-Create `/etc/nginx/conf.d/nsg_asset.conf` (RHEL 9) or `/etc/nginx/sites-available/nsg_asset` (Ubuntu):
+### Why HTTPS is Required for the Live Camera Scanner
+Modern browsers (`Chrome`, `Firefox`, `Edge`, `Safari`) strictly block `navigator.mediaDevices.getUserMedia()` (webcam/phone camera access) on plain `http://` LAN IPs, displaying:
+> *"Camera access is only supported in secure context like https or localhost."*
+
+Enabling HTTPS on Nginx allows any phone, tablet, or workstation on your network or the internet to use the **Live Camera Barcode & QR Scanner** (`/?page=scan`) with zero restrictions.
+
+### Option A: Universal Self-Signed SSL Certificate (Works for Any Server IP or Internal Hostname)
+
+Replace `<YOUR_SERVER_IP>` below with your server's actual LAN/WAN IP address (or omit `-addext` if using an internal hostname):
+
+```bash
+sudo mkdir -p /etc/nginx/ssl
+
+sudo openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+  -keyout /etc/nginx/ssl/nsg_asset.key \
+  -out /etc/nginx/ssl/nsg_asset.crt \
+  -subj "/CN=nsg-asset-server" \
+  -addext "subjectAltName=IP:<YOUR_SERVER_IP>"
+
+sudo chmod 600 /etc/nginx/ssl/nsg_asset.key
+```
+
+> *(Optional Alternative for Single-PC Browser Testing over HTTP)*: In Chrome/Edge, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<YOUR_SERVER_IP>`, set to **Enabled**, and relaunch. Hardware USB/Bluetooth barcode wedge scanners work over plain `http://` immediately via the **Manual Tag / Serial Lookup** box.
+
+### Option B: Public Domain SSL Certificate via Let's Encrypt (Certbot)
+
+If your server has a public DNS domain name (e.g., `assets.yourdomain.com`), use Certbot after configuring Nginx in Section 9:
+
+```bash
+# AlmaLinux 9 / Rocky Linux 9 / RHEL 9
+sudo dnf install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d assets.yourdomain.com
+
+# Ubuntu LTS
+sudo apt install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d assets.yourdomain.com
+```
+
+---
+
+## 9. Universal Nginx Virtual Host Configuration (No IP/Domain Restriction)
+
+Create `/etc/nginx/conf.d/nsg_asset.conf` (RHEL 9) or `/etc/nginx/sites-available/nsg_asset` (Ubuntu). Using `default_server` and `server_name _;` ensures Nginx accepts requests from **any IP address or domain name** without restriction and automatically upgrades HTTP traffic to HTTPS:
 
 ```nginx
+# Redirect all plain HTTP traffic to HTTPS (enables browser Camera Scanner everywhere)
 server {
-    listen 80;
-    server_name assets.yourdomain.com;
+    listen 80 default_server;
+    server_name _;
+    return 301 https://$host$request_uri;
+}
+
+# Universal HTTPS Virtual Host (accepts any IP or Domain)
+server {
+    listen 443 ssl default_server;
+    server_name _;
     root /var/www/nsg_asset/public;
     index index.php;
+
+    ssl_certificate /etc/nginx/ssl/nsg_asset.crt;
+    ssl_certificate_key /etc/nginx/ssl/nsg_asset.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
 
     client_max_body_size 20M;
 
@@ -316,8 +403,9 @@ server {
     location ~ \.php$ {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param HTTPS on;
 
-        # Use RHEL 9 / AlmaLinux 9 / Rocky 9 socket:
+        # RHEL 9 / AlmaLinux 9 / Rocky 9 socket:
         fastcgi_pass unix:/run/php-fpm/www.sock;
 
         # On Ubuntu 22.04 / 24.04, comment out the line above and uncomment below:
@@ -338,45 +426,27 @@ server {
 }
 ```
 
-Enable the site on Ubuntu and reload Nginx on both OS families:
+Enable the site on Ubuntu, open firewall ports (`80` and `443`), and reload Nginx:
 
 ```bash
 # Ubuntu only: symlink sites-available -> sites-enabled
 sudo ln -sf /etc/nginx/sites-available/nsg_asset /etc/nginx/sites-enabled/nsg_asset
 sudo rm -f /etc/nginx/sites-enabled/default
 
-# Test Nginx syntax and reload server
-sudo nginx -t && sudo systemctl reload nginx
-```
-
----
-
-## 9. Firewall & SSL/TLS (HTTPS)
-
-### Open HTTP/HTTPS Firewall Ports
-
-```bash
-# AlmaLinux 9 / Rocky Linux 9 / RHEL 9 (firewalld)
+# Open HTTP & HTTPS Firewall Ports
+# AlmaLinux 9 / Rocky Linux 9 / RHEL 9 (firewalld):
 sudo firewall-cmd --permanent --add-service=http
 sudo firewall-cmd --permanent --add-service=https
 sudo firewall-cmd --reload
 
-# Ubuntu LTS (UFW)
-sudo ufw allow 'Nginx Full'
-sudo ufw reload
+# Ubuntu LTS (UFW):
+# sudo ufw allow 'Nginx Full' && sudo ufw reload
+
+# Test Nginx syntax and reload server
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
-### Provision Free Let's Encrypt SSL Certificate (Certbot)
-
-```bash
-# AlmaLinux 9 / Rocky Linux 9 / RHEL 9
-sudo dnf install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d assets.yourdomain.com
-
-# Ubuntu LTS
-sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d assets.yourdomain.com
-```
+> **First-Time Browser Access (Self-Signed SSL):** Open `https://<YOUR_SERVER_IP>/` in your browser, click **Advanced → Accept the Risk and Continue** (or **Proceed**) once, and all features—including the **Live Camera Scanner**—will operate normally.
 
 ---
 
@@ -396,7 +466,7 @@ php scripts/clear_db_except_users.php
 
 ### 10.2 Post-Deployment Checklist
 
-1. Log in at `https://assets.yourdomain.com/` and **immediately change the default Super Admin password** under **Users**.
+1. Log in at `https://<YOUR_SERVER_IP_OR_DOMAIN>/` and **immediately change the default Super Admin password** under **Users**.
 2. Open **Settings** (`/?page=settings`) to upload your company logo, select your **Base Currency** and exchange rates, configure **SMTP Mail Settings** (and run **Send Live Test Email**), and verify your **IT Equipment Allocation Form** colors and declaration text.
 
 ### 10.3 Automated Daily Database Backup (Cron)
