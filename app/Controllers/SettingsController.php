@@ -107,6 +107,8 @@ final class SettingsController extends BaseController
             'app_timezone'                 => 'Asia/Dhaka',
             'app_date_format'              => 'Y-m-d',
             'app_time_format'              => 'h:i:s A',
+            'default_label_style'          => 'hybrid',
+            'label_footer_text'            => 'Property of Noor Staffing Group',
         ];
 
         $ins = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
@@ -537,6 +539,49 @@ final class SettingsController extends BaseController
                         </div>
                     </form>
 
+                    <!-- 4B. Default Asset & Product Label Style -->
+                    <form method="post" action="<?= url('settings-save') ?>" id="labelStyleSection">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="section" value="labels">
+                        <div class="card shadow-sm mb-4">
+                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <div>
+                                    <h6 class="mb-0 fw-bold">Label &amp; Sticker Style Defaults</h6>
+                                    <small class="text-secondary">Choose the default sticker template used when printing asset tags or custom product labels.</small>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-primary px-3">
+                                    <i class="bi bi-check2 me-1"></i> Save Label Style
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <?php $curStyle = $settings['default_label_style'] ?? 'hybrid'; ?>
+                                <div class="row g-3 mb-3">
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">Default Sticker Template</label>
+                                        <select class="form-select" name="default_label_style">
+                                            <option value="classic" <?= $curStyle === 'classic' ? 'selected' : '' ?>>1. Classic Enterprise Header (Tag + Barcode + QR)</option>
+                                            <option value="hybrid" <?= $curStyle === 'hybrid' ? 'selected' : '' ?>>2. Dual Hybrid Tag (Bold Header + Left QR + Bottom Barcode)</option>
+                                            <option value="square_qr" <?= $curStyle === 'square_qr' ? 'selected' : '' ?>>3. Square QR Property Tag (Centered QR + Property Of)</option>
+                                            <option value="industrial" <?= $curStyle === 'industrial' ? 'selected' : '' ?>>4. Industrial High-Contrast (Black Banner + Barcode + Do Not Remove)</option>
+                                            <option value="minimal_logo" <?= $curStyle === 'minimal_logo' ? 'selected' : '' ?>>5. Minimal Logo + QR (Company Logo Left + QR Right)</option>
+                                            <option value="double_border" <?= $curStyle === 'double_border' ? 'selected' : '' ?>>6. Double-Border Spec Card (Framed Item / Date / Division + QR)</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">Default Footer / Warning Text</label>
+                                        <input class="form-control" name="label_footer_text" value="<?= e($settings['label_footer_text'] ?? 'Property of Noor Staffing Group') ?>" placeholder="e.g. Property of NSG — Do not remove">
+                                    </div>
+                                </div>
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 pt-2 border-top">
+                                    <span class="small text-secondary">Need to print stickers for non-asset products, cables, or boxes?</span>
+                                    <a href="<?= url('custom-labels') ?>" class="btn btn-sm btn-outline-primary">
+                                        <i class="bi bi-upc-scan me-1"></i> Open Custom Product Label Studio
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+
                     <!-- 5. Outgoing SMTP Configuration -->
                     <form method="post" action="<?= url('settings-save') ?>" id="smtpSection">
                         <?= csrf_field() ?>
@@ -921,6 +966,21 @@ final class SettingsController extends BaseController
             }
             if ($section === 'clearance') {
                 flash('success', 'Offboarding IT Clearance Certificate design saved.');
+            }
+        }
+
+        // Section 4B: Label & Sticker Style Defaults
+        if ($section === 'labels' || $section === 'all') {
+            $allowedStyles = ['classic', 'hybrid', 'square_qr', 'industrial', 'minimal_logo', 'double_border'];
+            $style = trim((string)($_POST['default_label_style'] ?? 'hybrid'));
+            if (!in_array($style, $allowedStyles, true)) {
+                $style = 'hybrid';
+            }
+            $stmt->execute(['default_label_style', $style]);
+            $stmt->execute(['label_footer_text', trim((string)($_POST['label_footer_text'] ?? ''))]);
+
+            if ($section === 'labels') {
+                flash('success', 'Default label & sticker style saved.');
             }
         }
 

@@ -93,6 +93,16 @@ final class Router
             return;
         }
 
+        if ($page === 'custom-labels') {
+            \App\Controllers\LabelController::customBuilder();
+            return;
+        }
+
+        if ($page === 'custom-label-print') {
+            \App\Controllers\LabelController::customPrint();
+            return;
+        }
+
         if ($page === 'clearance-print') {
             \App\Controllers\AssignmentController::clearancePrint();
             return;

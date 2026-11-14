@@ -230,6 +230,9 @@
                     <a href="<?= url('scan') ?>" class="menu-item <?= $activePage === 'scan' ? 'active' : '' ?>">
                         <i class="bi bi-upc-scan"></i> Scan Barcode
                     </a>
+                    <a href="<?= url('custom-labels') ?>" class="menu-item <?= $activePage === 'custom-labels' ? 'active' : '' ?>">
+                        <i class="bi bi-printer"></i> Custom Label Studio
+                    </a>
 
                     <div class="menu-header">Procurement &amp; Care</div>
                     <a href="<?= url('purchases') ?>" class="menu-item <?= $activePage === 'purchases' ? 'active' : '' ?>">
