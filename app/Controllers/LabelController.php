@@ -16,11 +16,8 @@ use Throwable;
  * 
  * Unified Label & Sticker Studio supporting:
  * 1. Single Device Label Mode (?page=label&id=X) — print 1 or N copies of a specific asset.
- * 2. Filtered Batch Sheet Mode (?page=label-sheet) — print labels for all filtered assets via Exports::buildFilterQuery().
- * 3. Dual Output Modes:
- *    - Dedicated Thermal Label Printer (exact custom mm roll size, zero margin overflow, 1 sticker = 1 exact page)
- *    - Standard A4 Sticker Sheet (210x297mm grid with configurable columns, label mm dimensions, gaps, and page margins)
- * 4. Independent toggles for QR Code, 1D Code-128B Barcode, and Serial Number visibility.
+ * 2. Filtered & Selective Batch Sheet Mode (?page=label-sheet) — print selected assets or filtered results.
+ * 3. Dual Output Modes (Thermal Label Roll & A4 Sticker Sheet) + QR / 1D Barcode / Serial toggles.
  */
 final class LabelController extends BaseController
 {
@@ -52,17 +49,19 @@ final class LabelController extends BaseController
         $assets = array_fill(0, $copies, $asset);
 
         self::renderStudio($assets, [
-            'route'     => 'label',
-            'asset_id'  => $id,
-            'mode'      => $mode,
-            'copies'    => $copies,
-            'is_batch'  => false,
-            'filter_qs' => '',
+            'route'        => 'label',
+            'asset_id'     => $id,
+            'mode'         => $mode,
+            'copies'       => $copies,
+            'is_batch'     => false,
+            'filter_qs'    => '',
+            'all_assets'   => [],
+            'selected_ids' => [$id],
         ]);
     }
 
     /**
-     * Entry point for ?page=label-sheet (Filtered multi-asset A4 / roll sticker sheet).
+     * Entry point for ?page=label-sheet (Filtered or selected multi-asset A4 / roll sticker sheet).
      */
     public static function sheet(): void
     {
@@ -70,11 +69,21 @@ final class LabelController extends BaseController
         require_once ROOT_PATH . '/app/Exports.php';
         $pdo = self::db();
 
-        // Preserve existing filtered query behavior from App\Exports
+        // Fetch full asset catalog for the interactive bulk-selection checklist
+        $allAssets = $pdo->query('
+            SELECT a.id, a.asset_tag, a.name, a.serial_number, a.status, b.code AS branch_code
+            FROM assets a
+            LEFT JOIN branches b ON b.id = a.branch_id
+            ORDER BY a.asset_tag ASC
+        ')->fetchAll(PDO::FETCH_ASSOC);
+
+        // Fetch active matching assets (respects asset_ids, report_type, branch_id, category_id, status, q)
         [$sql, $params] = Exports::buildFilterQuery();
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         $assets = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $selectedIds = array_map(static fn(array $r): int => (int)$r['id'], $assets);
 
         // Preserve any active filter query parameters when reloading preview settings
         $filterParams = $_GET;
@@ -89,19 +98,22 @@ final class LabelController extends BaseController
             $filterParams['qr'],
             $filterParams['bc'],
             $filterParams['sn'],
-            $filterParams['copies']
+            $filterParams['copies'],
+            $filterParams['asset_ids']
         );
         $filterQs = http_build_query($filterParams);
 
         $mode = $_GET['mode'] ?? 'a4';
 
         self::renderStudio($assets, [
-            'route'     => 'label-sheet',
-            'asset_id'  => 0,
-            'mode'      => $mode,
-            'copies'    => 1,
-            'is_batch'  => true,
-            'filter_qs' => $filterQs,
+            'route'        => 'label-sheet',
+            'asset_id'     => 0,
+            'mode'         => $mode,
+            'copies'       => 1,
+            'is_batch'     => true,
+            'filter_qs'    => $filterQs,
+            'all_assets'   => $allAssets,
+            'selected_ids' => $selectedIds,
         ]);
     }
 
@@ -116,7 +128,7 @@ final class LabelController extends BaseController
 
         try {
             $payload = APP_URL . '/?page=asset&id=' . $assetId;
-            $result = Builder::create()
+            $result  = Builder::create()
                 ->writer(new PngWriter())
                 ->data($payload)
                 ->size($size)
@@ -134,11 +146,13 @@ final class LabelController extends BaseController
      */
     private static function renderStudio(array $assets, array $ctx): void
     {
-        $mode     = ($ctx['mode'] === 'thermal') ? 'thermal' : 'a4';
-        $isBatch  = (bool)$ctx['is_batch'];
-        $assetId  = (int)$ctx['asset_id'];
-        $copies   = (int)$ctx['copies'];
-        $filterQs = (string)$ctx['filter_qs'];
+        $mode        = ($ctx['mode'] === 'thermal') ? 'thermal' : 'a4';
+        $isBatch     = (bool)$ctx['is_batch'];
+        $assetId     = (int)$ctx['asset_id'];
+        $copies      = (int)$ctx['copies'];
+        $filterQs    = (string)$ctx['filter_qs'];
+        $allAssets   = $ctx['all_assets'] ?? [];
+        $selectedIds = $ctx['selected_ids'] ?? [];
 
         // Configurable dimensions & toggles
         $defaultW    = ($mode === 'thermal') ? 50 : 64;
@@ -185,12 +199,9 @@ final class LabelController extends BaseController
             ];
         }
 
-        // Dynamic @page rule:
-        // Thermal printers MUST use margin: 0 so browser print engines do not split a 30mm sticker across 2-3 pages
         $pageSizeCss   = ($mode === 'thermal') ? "{$widthMm}mm {$heightMm}mm" : "A4 portrait";
         $pageMarginCss = ($mode === 'thermal') ? "0mm" : "{$marginMm}mm";
 
-        // Dynamic font scaling so asset tag never wraps onto two lines on narrow stickers
         $tagFontSize = ($widthMm <= 55 && $showQr) ? '7.2pt' : (($widthMm <= 65) ? '8.5pt' : '9.5pt');
         $qrSizeMm    = max(9, min(22, $heightMm - 11));
 ?>
@@ -199,6 +210,7 @@ final class LabelController extends BaseController
 
         <head>
             <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <title>Label Print Studio &middot; <?= e($companyName) ?></title>
             <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
             <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
@@ -216,12 +228,11 @@ final class LabelController extends BaseController
                     background-color: #e2e8f0;
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
                     margin: 0;
-                    padding: 20px;
+                    padding: 16px;
                 }
 
-                /* Control Panel (Hidden when printing) */
                 .studio-panel {
-                    max-width: 960px;
+                    max-width: 980px;
                     margin: 0 auto 24px auto;
                     background: #ffffff;
                     border-radius: 10px;
@@ -232,12 +243,10 @@ final class LabelController extends BaseController
                 .preview-wrapper {
                     display: flex;
                     justify-content: center;
+                    overflow-x: auto;
                 }
 
-                <?php if ($mode === 'a4'): ?>
-
-                /* Standard A4 Sheet (210mm x 297mm) */
-                .print-sheet {
+                <?php if ($mode === 'a4'): ?>.print-sheet {
                     width: 210mm;
                     min-height: 297mm;
                     background: #ffffff;
@@ -250,20 +259,14 @@ final class LabelController extends BaseController
                     align-content: start;
                 }
 
-                <?php else: ?>
-
-                /* Thermal Roll Printer Screen Preview */
-                .print-sheet {
+                <?php else: ?>.print-sheet {
                     display: flex;
                     flex-direction: column;
                     align-items: center;
                     gap: 10px;
                 }
 
-                <?php endif; ?>
-
-                /* Individual Sticker Box */
-                .sticker-box {
+                <?php endif; ?>.sticker-box {
                     width: <?= $widthMm ?>mm;
                     height: <?= $heightMm ?>mm;
                     background: #ffffff;
@@ -376,7 +379,6 @@ final class LabelController extends BaseController
                     line-height: 1.1;
                 }
 
-                /* Strict Print Media Rules — prevents blank trailing pages & overflow */
                 @media print {
 
                     html,
@@ -394,6 +396,7 @@ final class LabelController extends BaseController
                         display: block !important;
                         margin: 0 !important;
                         padding: 0 !important;
+                        overflow: visible !important;
                     }
 
                     <?php if ($mode === 'thermal'): ?>.print-sheet {
@@ -446,24 +449,27 @@ final class LabelController extends BaseController
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-3 mb-3 border-bottom">
                     <div>
                         <h5 class="fw-bold mb-0">
-                            <i class="bi bi-upc-scan me-2 text-primary"></i>Asset Label & Sticker Studio
+                            <i class="bi bi-upc-scan me-2 text-primary"></i>Asset Label &amp; Sticker Studio
                             <span class="badge bg-secondary ms-1"><?= count($items) ?> Label<?= count($items) === 1 ? '' : 's' ?></span>
                         </h5>
                         <small class="text-secondary">
                             Configure exact millimeter dimensions for Thermal Label Printers or A4 Sticker Sheets.
                             <?php if ($mode === 'thermal'): ?>
-                                <span class="text-primary fw-semibold">(Tip: In browser Print dialog, set Margins to "None" for thermal rolls.)</span>
+                                <span class="text-primary fw-semibold">(Tip: Set Margins to "None" in browser print settings.)</span>
                             <?php endif; ?>
                         </small>
                     </div>
-                    <div class="d-flex gap-2">
-                        <?php if ($assetId > 0): ?>
+                    <div class="d-flex flex-wrap gap-2">
+                        <?php if ($isBatch): ?>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#assetSelectorPanel" aria-expanded="false">
+                                <i class="bi bi-check2-square me-1"></i> Select Assets (<?= count($selectedIds) ?>/<?= count($allAssets) ?>)
+                            </button>
+                            <a href="<?= url('reports') ?>" class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-arrow-left me-1"></i> Back to Reports
+                            </a>
+                        <?php elseif ($assetId > 0): ?>
                             <a href="<?= url('asset', ['id' => $assetId]) ?>" class="btn btn-sm btn-outline-secondary">
                                 <i class="bi bi-arrow-left me-1"></i> Back to Asset
-                            </a>
-                        <?php else: ?>
-                            <a href="<?= url('assets') ?>" class="btn btn-sm btn-outline-secondary">
-                                <i class="bi bi-arrow-left me-1"></i> Back to Assets
                             </a>
                         <?php endif; ?>
                         <button type="button" class="btn btn-sm btn-primary fw-semibold px-3" onclick="window.print()">
@@ -477,8 +483,11 @@ final class LabelController extends BaseController
                     <?php if ($assetId > 0): ?>
                         <input type="hidden" name="id" value="<?= $assetId ?>">
                     <?php endif; ?>
+                    <?php if ($isBatch): ?>
+                        <input type="hidden" name="asset_ids" id="inpAssetIds" value="<?= e(implode(',', $selectedIds)) ?>">
+                    <?php endif; ?>
                     <?php
-                    if ($filterQs !== '') {
+                    if ($filterQs !== '' && empty($_GET['asset_ids'])) {
                         parse_str($filterQs, $parsedFilters);
                         foreach ($parsedFilters as $fk => $fv) {
                             if (is_scalar($fv)) {
@@ -488,8 +497,38 @@ final class LabelController extends BaseController
                     }
                     ?>
 
+                    <?php if ($isBatch && !empty($allAssets)): ?>
+                        <!-- Collapsible Bulk Asset Selector -->
+                        <div class="collapse mb-3" id="assetSelectorPanel">
+                            <div class="border rounded p-3 bg-light">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <div class="fw-bold small">Choose Which Assets to Print in Bulk</div>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <input type="text" class="form-control form-control-sm" id="studioAssetSearch" placeholder="Filter tag or name..." style="width: 190px;" oninput="filterStudioAssets(this.value)">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleAllStudioAssets(true)">Select All</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleAllStudioAssets(false)">Clear All</button>
+                                        <button type="button" class="btn btn-sm btn-primary" onclick="applySelectedAssets()">Apply Selection</button>
+                                    </div>
+                                </div>
+                                <div class="row g-2" style="max-height: 220px; overflow-y: auto;">
+                                    <?php foreach ($allAssets as $aa): ?>
+                                        <?php $checked = in_array((int)$aa['id'], $selectedIds, true); ?>
+                                        <div class="col-12 col-md-6 col-lg-4 studio-asset-item" data-search="<?= e(strtolower($aa['asset_tag'] . ' ' . $aa['name'] . ' ' . ($aa['serial_number'] ?? ''))) ?>">
+                                            <label class="d-flex align-items-center gap-2 p-2 bg-white border rounded small mb-0" style="cursor: pointer;">
+                                                <input type="checkbox" class="form-check-input mt-0 studio-asset-cb" value="<?= (int)$aa['id'] ?>" <?= $checked ? 'checked' : '' ?>>
+                                                <span class="text-truncate">
+                                                    <strong class="font-monospace"><?= e($aa['asset_tag']) ?></strong> — <?= e($aa['name']) ?>
+                                                </span>
+                                            </label>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+
                     <div class="row g-2 align-items-end mb-3">
-                        <div class="col-md-3">
+                        <div class="col-12 col-md-3">
                             <label class="form-label small fw-bold mb-1">Printer / Paper Type</label>
                             <select name="mode" class="form-select form-select-sm" onchange="applyPreset(this.value)">
                                 <option value="thermal" <?= $mode === 'thermal' ? 'selected' : '' ?>>Thermal Label Printer (Roll)</option>
@@ -549,13 +588,13 @@ final class LabelController extends BaseController
                             </div>
                         </div>
 
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
                             <span class="small text-secondary">Presets:</span>
                             <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('thermal', 50, 30, 1, 0, 0)">50×30mm Roll</button>
                             <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('thermal', 60, 40, 1, 0, 0)">60×40mm Roll</button>
                             <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('a4', 64, 34, 3, 2.5, 8)">A4 (3×8 = 24)</button>
                             <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('a4', 48, 25, 4, 2, 8)">A4 (4×10 = 40)</button>
-                            <button type="submit" class="btn btn-sm btn-dark ms-2">
+                            <button type="submit" class="btn btn-sm btn-dark ms-1">
                                 <i class="bi bi-arrow-clockwise me-1"></i> Update Preview
                             </button>
                         </div>
@@ -566,7 +605,7 @@ final class LabelController extends BaseController
             <!-- Live Print Preview -->
             <div class="preview-wrapper">
                 <?php if (empty($items)): ?>
-                    <div class="alert alert-warning">No assets matched your filter for label printing.</div>
+                    <div class="alert alert-warning">No assets selected for label printing. Click <strong>Select Assets</strong> above to choose items.</div>
                 <?php else: ?>
                     <div class="print-sheet">
                         <?php foreach ($items as $item): ?>
@@ -604,6 +643,7 @@ final class LabelController extends BaseController
                 <?php endif; ?>
             </div>
 
+            <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
             <script>
                 function applyPreset(mode) {
                     if (mode === 'thermal') {
@@ -622,6 +662,30 @@ final class LabelController extends BaseController
                     document.getElementById('inpGap').value = gap;
                     document.getElementById('inpMargin').value = margin;
                     form.submit();
+                }
+
+                function filterStudioAssets(term) {
+                    const q = term.trim().toLowerCase();
+                    document.querySelectorAll('.studio-asset-item').forEach(el => {
+                        el.style.display = (!q || el.dataset.search.includes(q)) ? '' : 'none';
+                    });
+                }
+
+                function toggleAllStudioAssets(state) {
+                    document.querySelectorAll('.studio-asset-item').forEach(el => {
+                        if (el.style.display !== 'none') {
+                            const cb = el.querySelector('.studio-asset-cb');
+                            if (cb) cb.checked = state;
+                        }
+                    });
+                }
+
+                function applySelectedAssets() {
+                    const ids = [];
+                    document.querySelectorAll('.studio-asset-cb:checked').forEach(cb => ids.push(cb.value));
+                    const inp = document.getElementById('inpAssetIds');
+                    if (inp) inp.value = ids.join(',');
+                    document.getElementById('labelConfigForm').submit();
                 }
             </script>
         </body>
