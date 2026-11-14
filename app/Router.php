@@ -289,6 +289,11 @@ final class Router
             return;
         }
 
+        if ($page === 'employee-update') {
+            \App\Controllers\OrganizationController::updateEmployee();
+            return;
+        }
+
         if ($page === 'employee-status') {
             \App\Controllers\OrganizationController::updateEmployeeStatus();
             return;

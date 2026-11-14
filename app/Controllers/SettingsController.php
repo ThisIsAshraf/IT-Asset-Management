@@ -13,10 +13,12 @@ use Throwable;
  *
  * Manages global system configuration, white-label branding, login screen customization,
  * selectable base currency & dynamic exchange rates, Allocation Form styling/templates,
- * and outgoing SMTP mail dispatch.
+ * Offboarding Clearance Certificate customization, and outgoing SMTP mail dispatch.
  */
 final class SettingsController extends BaseController
 {
+    public const DEFAULT_CLEARANCE_STATEMENT = 'This document certifies that the aforementioned employee has surrendered all assigned corporate IT equipment, mobile devices, computing hardware, and accessories listed below. The equipment has been physically verified and logged into company inventory.';
+
     private const DEFAULT_RATES = [
         'USD' => 1.00,
         'BDT' => 120.00,
@@ -66,32 +68,42 @@ final class SettingsController extends BaseController
         ");
 
         $defaults = [
-            'app_name'                    => 'NSG IT Assets',
-            'app_logo'                    => '',
-            'sidebar_bg'                  => '#1e293b',
-            'sidebar_text'                => '#e2e8f0',
-            'sidebar_active'              => '#0284c7',
-            'smtp_host'                   => 'smtp.gmail.com',
-            'smtp_port'                   => '587',
-            'smtp_encryption'             => 'tls',
-            'smtp_username'               => '',
-            'smtp_password'               => '',
-            'smtp_from_email'             => 'it-alerts@noorstaffing.com',
-            'smtp_from_name'              => 'NSG Asset Desk',
-            'login_headline'              => 'Enterprise Asset Intelligence',
-            'login_subtitle'              => 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.',
-            'login_footer'                => 'Authorized Personnel Only. All activities are monitored and audited.',
-            'base_currency'               => 'USD',
-            'currency_rates'              => json_encode(self::DEFAULT_RATES),
-            'allocation_heading_color'    => '#365F91',
-            'allocation_label_bg'         => '#E7E6E6',
-            'allocation_logo_height'      => '56',
-            'allocation_logo_width'       => '190',
-            'allocation_default_issuer'   => '',
-            'allocation_footer_note'      => '',
-            'allocation_form_declaration' => \App\AllocationFormService::DEFAULT_DECLARATION,
-            'allocation_email_subject'    => \App\AllocationFormService::DEFAULT_EMAIL_SUBJECT,
-            'allocation_email_body'       => \App\AllocationFormService::DEFAULT_EMAIL_BODY,
+            'app_name'                     => 'NSG IT Assets',
+            'app_logo'                     => '',
+            'sidebar_bg'                   => '#1e293b',
+            'sidebar_text'                 => '#e2e8f0',
+            'sidebar_active'               => '#0284c7',
+            'smtp_host'                    => 'smtp.gmail.com',
+            'smtp_port'                    => '587',
+            'smtp_encryption'              => 'tls',
+            'smtp_username'                => '',
+            'smtp_password'                => '',
+            'smtp_from_email'              => 'it-alerts@noorstaffing.com',
+            'smtp_from_name'               => 'NSG Asset Desk',
+            'login_headline'               => 'Enterprise Asset Intelligence',
+            'login_subtitle'               => 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.',
+            'login_footer'                 => 'Authorized Personnel Only. All activities are monitored and audited.',
+            'base_currency'                => 'USD',
+            'currency_rates'               => json_encode(self::DEFAULT_RATES),
+            'allocation_heading_color'     => '#365F91',
+            'allocation_label_bg'          => '#E7E6E6',
+            'allocation_logo_height'       => '56',
+            'allocation_logo_width'        => '190',
+            'allocation_default_issuer'    => '',
+            'allocation_footer_note'       => '',
+            'allocation_form_declaration'  => \App\AllocationFormService::DEFAULT_DECLARATION,
+            'allocation_email_subject'     => \App\AllocationFormService::DEFAULT_EMAIL_SUBJECT,
+            'allocation_email_body'        => \App\AllocationFormService::DEFAULT_EMAIL_BODY,
+            'clearance_show_logo'          => '1',
+            'clearance_logo_height'        => '56',
+            'clearance_company_header'     => 'NOOR STAFFING GROUP',
+            'clearance_cert_title'         => 'IT ASSET CLEARANCE & HANDOVER CERTIFICATE',
+            'clearance_accent_color'       => '#1e293b',
+            'clearance_table_header_bg'    => '#f1f5f9',
+            'clearance_statement'          => self::DEFAULT_CLEARANCE_STATEMENT,
+            'clearance_left_sig_label'     => 'IT Administrator Signature',
+            'clearance_right_sig_label'    => 'Employee Signature',
+            'clearance_footer_note'        => 'This certificate confirms full hardware clearance upon separation or role transition.',
         ];
 
         $ins = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
@@ -105,14 +117,18 @@ final class SettingsController extends BaseController
 
         \App\Router::layout('System & Appearance Settings', function () use ($settings, $baseCurrency, $currencyRates) { ?>
             <div class="row g-4">
-                <div class="col-lg-7">
-                    <form method="post" action="<?= url('settings-save') ?>" enctype="multipart/form-data">
-                        <?= csrf_field() ?>
+                <div class="col-12 col-lg-7">
 
-                        <!-- 1. Branding & Theme -->
+                    <!-- 1. Branding & Theme -->
+                    <form method="post" action="<?= url('settings-save') ?>" enctype="multipart/form-data" id="brandingSection">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="section" value="branding">
                         <div class="card shadow-sm mb-4">
-                            <div class="card-header bg-white py-3">
-                                <h6 class="mb-0 fw-bold">Branding & Sidebar Theme</h6>
+                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <h6 class="mb-0 fw-bold">Branding &amp; Sidebar Theme</h6>
+                                <button type="submit" class="btn btn-sm btn-primary px-3">
+                                    <i class="bi bi-check2 me-1"></i> Save Branding
+                                </button>
                             </div>
                             <div class="card-body">
                                 <div class="mb-3">
@@ -137,7 +153,7 @@ final class SettingsController extends BaseController
 
                                 <div class="mb-3">
                                     <label class="form-label fw-semibold">Current Logo</label>
-                                    <div class="d-flex align-items-center gap-3">
+                                    <div class="d-flex flex-wrap align-items-center gap-3">
                                         <?php
                                         $logoVal      = $settings['app_logo'] ?? '';
                                         $logoDiskPath = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($logoVal, '/\\');
@@ -162,47 +178,58 @@ final class SettingsController extends BaseController
                                 </div>
 
                                 <div class="row g-3 pt-2">
-                                    <div class="col-md-4">
+                                    <div class="col-12 col-md-4">
                                         <label class="form-label fw-semibold">Sidebar Background</label>
                                         <div class="input-group">
-                                            <input type="color" class="form-control form-control-color" name="sidebar_bg" value="<?= e($settings['sidebar_bg'] ?? '#1e293b') ?>">
-                                            <input type="text" class="form-control font-monospace" value="<?= e($settings['sidebar_bg'] ?? '#1e293b') ?>" readonly>
+                                            <input type="color" class="form-control form-control-color" name="sidebar_bg" value="<?= e($settings['sidebar_bg'] ?? '#1e293b') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                            <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['sidebar_bg'] ?? '#1e293b')) ?>" readonly>
                                         </div>
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label fw-semibold">Text & Icon Color</label>
+                                    <div class="col-12 col-md-4">
+                                        <label class="form-label fw-semibold">Text &amp; Icon Color</label>
                                         <div class="input-group">
-                                            <input type="color" class="form-control form-control-color" name="sidebar_text" value="<?= e($settings['sidebar_text'] ?? '#e2e8f0') ?>">
-                                            <input type="text" class="form-control font-monospace" value="<?= e($settings['sidebar_text'] ?? '#e2e8f0') ?>" readonly>
+                                            <input type="color" class="form-control form-control-color" name="sidebar_text" value="<?= e($settings['sidebar_text'] ?? '#e2e8f0') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                            <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['sidebar_text'] ?? '#e2e8f0')) ?>" readonly>
                                         </div>
                                     </div>
-                                    <div class="col-md-4">
+                                    <div class="col-12 col-md-4">
                                         <label class="form-label fw-semibold">Active Link Highlight</label>
                                         <div class="input-group">
-                                            <input type="color" class="form-control form-control-color" name="sidebar_active" value="<?= e($settings['sidebar_active'] ?? '#0284c7') ?>">
-                                            <input type="text" class="form-control font-monospace" value="<?= e($settings['sidebar_active'] ?? '#0284c7') ?>" readonly>
+                                            <input type="color" class="form-control form-control-color" name="sidebar_active" value="<?= e($settings['sidebar_active'] ?? '#0284c7') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                            <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['sidebar_active'] ?? '#0284c7')) ?>" readonly>
                                         </div>
                                     </div>
+                                </div>
+
+                                <div class="mt-3 pt-3 border-top text-end">
+                                    <button type="submit" class="btn btn-primary px-4">Save Branding &amp; Theme</button>
                                 </div>
                             </div>
                         </div>
+                    </form>
 
-                        <!-- 2. Base Currency & Multi-Currency Conversion Rate Manager -->
+                    <!-- 2. Base Currency & Multi-Currency Conversion Rate Manager -->
+                    <form method="post" action="<?= url('settings-save') ?>" id="currencySection">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="section" value="currency">
                         <div class="card shadow-sm mb-4">
                             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                                 <div>
-                                    <h6 class="mb-0 fw-bold">Base Currency & Exchange Rates</h6>
+                                    <h6 class="mb-0 fw-bold">Base Currency &amp; Exchange Rates</h6>
                                     <small class="text-secondary">Select your primary accounting Base Currency and define rates relative to <strong>1 <span class="base-curr-label"><?= e($baseCurrency) ?></span></strong>.</small>
                                 </div>
-                                <div class="d-flex align-items-center gap-2">
-                                    <label class="small fw-semibold text-nowrap mb-0" for="baseCurrencySelect">Base Currency:</label>
-                                    <select class="form-select form-select-sm font-monospace fw-bold" name="base_currency" id="baseCurrencySelect" onchange="handleBaseCurrencyChange(this.value)" style="width: 100px;">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <label class="small fw-semibold text-nowrap mb-0" for="baseCurrencySelect">Base:</label>
+                                    <select class="form-select form-select-sm font-monospace fw-bold" name="base_currency" id="baseCurrencySelect" onchange="handleBaseCurrencyChange(this.value)" style="width: 92px;">
                                         <?php foreach (array_keys($currencyRates) as $iso): ?>
                                             <option value="<?= e($iso) ?>" <?= $iso === $baseCurrency ? 'selected' : '' ?>><?= e($iso) ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                     <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" onclick="addCurrencyRow()">
-                                        <i class="bi bi-plus-lg me-1"></i> Add Currency
+                                        <i class="bi bi-plus-lg me-1"></i> Add
+                                    </button>
+                                    <button type="submit" class="btn btn-sm btn-primary text-nowrap">
+                                        <i class="bi bi-check2 me-1"></i> Save Rates
                                     </button>
                                 </div>
                             </div>
@@ -211,8 +238,8 @@ final class SettingsController extends BaseController
                                     <table class="table table-hover align-middle mb-0">
                                         <thead class="table-light">
                                             <tr>
-                                                <th style="width: 35%;">Currency Code (ISO)</th>
-                                                <th style="width: 50%;">Exchange Rate (1 <span class="base-curr-label"><?= e($baseCurrency) ?></span> = ?)</th>
+                                                <th style="width: 30%;">Code (ISO)</th>
+                                                <th style="width: 55%;">Rate (1 <span class="base-curr-label"><?= e($baseCurrency) ?></span> = ?)</th>
                                                 <th style="width: 15%;" class="text-end">Action</th>
                                             </tr>
                                         </thead>
@@ -247,7 +274,7 @@ final class SettingsController extends BaseController
                                                     </td>
                                                     <td class="text-end action-cell">
                                                         <?php if ($isBase): ?>
-                                                            <span class="badge text-bg-primary">Base Currency</span>
+                                                            <span class="badge text-bg-primary">Base</span>
                                                         <?php else: ?>
                                                             <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeCurrencyRow(this)" title="Remove Currency">
                                                                 <i class="bi bi-trash"></i>
@@ -261,23 +288,32 @@ final class SettingsController extends BaseController
                                 </div>
                             </div>
                         </div>
+                    </form>
 
-                        <!-- 3. IT Equipment Allocation Form Design, Signatory & Email Templates -->
-                        <div class="card shadow-sm mb-4" id="allocationTemplateSection">
-                            <div class="card-header bg-white py-3">
-                                <h6 class="mb-0 fw-bold">IT Equipment Allocation Form Design & Email Template</h6>
-                                <small class="text-secondary">Customize PDF colors, logo dimensions, default "Assigned By" signatory, declaration text, and outgoing email.</small>
+                    <!-- 3. IT Equipment Allocation Form Design, Signatory & Email Templates -->
+                    <form method="post" action="<?= url('settings-save') ?>" id="allocationTemplateSection">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="section" value="allocation">
+                        <div class="card shadow-sm mb-4">
+                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <div>
+                                    <h6 class="mb-0 fw-bold">IT Equipment Allocation Form Design &amp; Email Template</h6>
+                                    <small class="text-secondary">Customize PDF colors, logo dimensions, default "Assigned By" signatory, declaration text, and outgoing email.</small>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-primary px-3">
+                                    <i class="bi bi-check2 me-1"></i> Save Allocation Template
+                                </button>
                             </div>
                             <div class="card-body">
                                 <div class="row g-3 mb-3">
-                                    <div class="col-md-6">
-                                        <label class="form-label fw-semibold">PDF Title & Section Heading Color</label>
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">PDF Title &amp; Section Heading Color</label>
                                         <div class="input-group">
                                             <input type="color" class="form-control form-control-color" name="allocation_heading_color" value="<?= e($settings['allocation_heading_color'] ?? '#365F91') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
                                             <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['allocation_heading_color'] ?? '#365F91')) ?>" readonly>
                                         </div>
                                     </div>
-                                    <div class="col-md-6">
+                                    <div class="col-12 col-md-6">
                                         <label class="form-label fw-semibold">Table Label Cell Background Color</label>
                                         <div class="input-group">
                                             <input type="color" class="form-control form-control-color" name="allocation_label_bg" value="<?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
@@ -287,15 +323,15 @@ final class SettingsController extends BaseController
                                 </div>
 
                                 <div class="row g-3 mb-3">
-                                    <div class="col-md-3">
-                                        <label class="form-label fw-semibold">PDF Logo Height (px)</label>
+                                    <div class="col-6 col-md-3">
+                                        <label class="form-label fw-semibold">Logo Height (px)</label>
                                         <input type="number" min="24" max="140" class="form-control" name="allocation_logo_height" value="<?= e($settings['allocation_logo_height'] ?? '56') ?>" required>
                                     </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label fw-semibold">PDF Logo Width (px)</label>
+                                    <div class="col-6 col-md-3">
+                                        <label class="form-label fw-semibold">Logo Width (px)</label>
                                         <input type="number" min="60" max="320" class="form-control" name="allocation_logo_width" value="<?= e($settings['allocation_logo_width'] ?? '190') ?>" required>
                                     </div>
-                                    <div class="col-md-6">
+                                    <div class="col-12 col-md-6">
                                         <label class="form-label fw-semibold">Default "Assigned By" Signatory</label>
                                         <input class="form-control" name="allocation_default_issuer" value="<?= e($settings['allocation_default_issuer'] ?? '') ?>" placeholder="Leave blank for manual signature, or enter name">
                                         <div class="form-text">Auto-fills the "Assigned By" signature line (can also be edited per form).</div>
@@ -321,37 +357,133 @@ final class SettingsController extends BaseController
                                     <textarea class="form-control font-monospace small" name="allocation_email_body" rows="5"><?= e($settings['allocation_email_body'] ?? \App\AllocationFormService::DEFAULT_EMAIL_BODY) ?></textarea>
                                     <div class="form-text">Available placeholders: <code>{{employee_name}}</code>, <code>{{asset_summary}}</code>, <code>{{sign_url}}</code>, <code>{{date}}</code>, <code>{{company_name}}</code></div>
                                 </div>
+
+                                <div class="mt-3 pt-3 border-top text-end">
+                                    <button type="submit" class="btn btn-primary px-4">Save Allocation Template</button>
+                                </div>
                             </div>
                         </div>
+                    </form>
 
-                        <!-- 4. Outgoing SMTP Configuration -->
+                    <!-- 4. Offboarding IT Clearance Certificate Customization -->
+                    <form method="post" action="<?= url('settings-save') ?>" id="clearanceTemplateSection">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="section" value="clearance">
                         <div class="card shadow-sm mb-4">
-                            <div class="card-header bg-white py-3">
+                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <div>
+                                    <h6 class="mb-0 fw-bold">Offboarding IT Clearance Certificate Design</h6>
+                                    <small class="text-secondary">Customize company logo display, certificate title, colors, legal statement, and signature labels.</small>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-primary px-3">
+                                    <i class="bi bi-check2 me-1"></i> Save Certificate Design
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <div class="row g-3 mb-3 align-items-center">
+                                    <div class="col-12 col-md-6">
+                                        <div class="form-check form-switch">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="clearanceShowLogo" name="clearance_show_logo" value="1" <?= ($settings['clearance_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>>
+                                            <label class="form-check-label fw-semibold" for="clearanceShowLogo">Display Company Logo on Certificate</label>
+                                        </div>
+                                        <div class="form-text">Uses the uploaded logo from Branding &amp; Theme above.</div>
+                                    </div>
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">Certificate Logo Height (px)</label>
+                                        <input type="number" min="24" max="140" class="form-control" name="clearance_logo_height" value="<?= e($settings['clearance_logo_height'] ?? '56') ?>" required>
+                                    </div>
+                                </div>
+
+                                <div class="row g-3 mb-3">
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">Organization Header Name</label>
+                                        <input class="form-control" name="clearance_company_header" value="<?= e($settings['clearance_company_header'] ?? 'NOOR STAFFING GROUP') ?>" required>
+                                    </div>
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">Certificate Subtitle / Document Title</label>
+                                        <input class="form-control" name="clearance_cert_title" value="<?= e($settings['clearance_cert_title'] ?? 'IT ASSET CLEARANCE & HANDOVER CERTIFICATE') ?>" required>
+                                    </div>
+                                </div>
+
+                                <div class="row g-3 mb-3">
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">Border &amp; Primary Heading Color</label>
+                                        <div class="input-group">
+                                            <input type="color" class="form-control form-control-color" name="clearance_accent_color" value="<?= e($settings['clearance_accent_color'] ?? '#1e293b') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                            <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['clearance_accent_color'] ?? '#1e293b')) ?>" readonly>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">Table Header Background Color</label>
+                                        <div class="input-group">
+                                            <input type="color" class="form-control form-control-color" name="clearance_table_header_bg" value="<?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                            <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['clearance_table_header_bg'] ?? '#f1f5f9')) ?>" readonly>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold">Certification &amp; Handover Statement</label>
+                                    <textarea class="form-control" name="clearance_statement" rows="3" required><?= e($settings['clearance_statement'] ?? self::DEFAULT_CLEARANCE_STATEMENT) ?></textarea>
+                                </div>
+
+                                <div class="row g-3 mb-3">
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">Left Signatory Label</label>
+                                        <input class="form-control" name="clearance_left_sig_label" value="<?= e($settings['clearance_left_sig_label'] ?? 'IT Administrator Signature') ?>" required>
+                                    </div>
+                                    <div class="col-12 col-md-6">
+                                        <label class="form-label fw-semibold">Right Signatory Label</label>
+                                        <input class="form-control" name="clearance_right_sig_label" value="<?= e($settings['clearance_right_sig_label'] ?? 'Employee Signature') ?>" required>
+                                    </div>
+                                </div>
+
+                                <div class="mb-2">
+                                    <label class="form-label fw-semibold">Optional Certificate Footer Note</label>
+                                    <input class="form-control" name="clearance_footer_note" value="<?= e($settings['clearance_footer_note'] ?? '') ?>" placeholder="e.g. Official HR & IT Offboarding Record">
+                                </div>
+
+                                <div class="mt-3 pt-3 border-top text-end">
+                                    <button type="submit" class="btn btn-primary px-4">Save Certificate Design</button>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+
+                    <!-- 5. Outgoing SMTP Configuration -->
+                    <form method="post" action="<?= url('settings-save') ?>" id="smtpSection">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="section" value="smtp">
+                        <div class="card shadow-sm mb-4">
+                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                                 <h6 class="mb-0 fw-bold">Outgoing SMTP Mail Configuration</h6>
+                                <button type="submit" class="btn btn-sm btn-primary px-3">
+                                    <i class="bi bi-check2 me-1"></i> Save SMTP
+                                </button>
                             </div>
                             <div class="card-body">
                                 <div class="row g-3 mb-3">
-                                    <div class="col-md-8">
+                                    <div class="col-8">
                                         <label class="form-label fw-semibold">SMTP Host</label>
                                         <input class="form-control font-monospace" name="smtp_host" value="<?= e($settings['smtp_host'] ?? '') ?>" placeholder="smtp.gmail.com" required>
                                     </div>
-                                    <div class="col-md-4">
+                                    <div class="col-4">
                                         <label class="form-label fw-semibold">Port</label>
                                         <input class="form-control font-monospace" type="number" name="smtp_port" value="<?= e($settings['smtp_port'] ?? '587') ?>" placeholder="587" required>
                                     </div>
                                 </div>
                                 <div class="row g-3 mb-3">
-                                    <div class="col-md-6">
+                                    <div class="col-12 col-md-6">
                                         <label class="form-label fw-semibold">SMTP Username</label>
                                         <input class="form-control" name="smtp_username" value="<?= e($settings['smtp_username'] ?? '') ?>" placeholder="user@gmail.com">
                                     </div>
-                                    <div class="col-md-6">
+                                    <div class="col-12 col-md-6">
                                         <label class="form-label fw-semibold">SMTP Password / App Password</label>
                                         <input class="form-control" type="password" name="smtp_password" value="" placeholder="Leave blank to keep existing password">
                                     </div>
                                 </div>
-                                <div class="row g-3 mb-3">
-                                    <div class="col-md-4">
+                                <div class="row g-3 mb-2">
+                                    <div class="col-12 col-md-4">
                                         <label class="form-label fw-semibold">Encryption</label>
                                         <select class="form-select" name="smtp_encryption">
                                             <option value="tls" <?= ($settings['smtp_encryption'] ?? '') === 'tls' ? 'selected' : '' ?>>TLS (Port 587)</option>
@@ -359,24 +491,54 @@ final class SettingsController extends BaseController
                                             <option value="none" <?= ($settings['smtp_encryption'] ?? '') === 'none' ? 'selected' : '' ?>>None (Port 25)</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-4">
+                                    <div class="col-12 col-md-4">
                                         <label class="form-label fw-semibold">From Email Address</label>
                                         <input class="form-control" type="email" name="smtp_from_email" value="<?= e($settings['smtp_from_email'] ?? '') ?>" placeholder="alerts@noorstaffing.com" required>
                                     </div>
-                                    <div class="col-md-4">
+                                    <div class="col-12 col-md-4">
                                         <label class="form-label fw-semibold">From Display Name</label>
                                         <input class="form-control" name="smtp_from_name" value="<?= e($settings['smtp_from_name'] ?? '') ?>" placeholder="NSG Asset Management">
                                     </div>
                                 </div>
+
+                                <div class="mt-3 pt-3 border-top text-end">
+                                    <button type="submit" class="btn btn-primary px-4">Save SMTP Configuration</button>
+                                </div>
                             </div>
                         </div>
-
-                        <button class="btn btn-primary px-4">Save All Settings</button>
                     </form>
                 </div>
 
-                <!-- Live SMTP Dispatch Test -->
-                <div class="col-lg-5">
+                <!-- Right Column: Quick Jump & Live SMTP Dispatch Test -->
+                <div class="col-12 col-lg-5">
+                    <div class="card shadow-sm mb-4">
+                        <div class="card-header bg-white py-3">
+                            <h6 class="mb-0 fw-bold">Quick Section Jump</h6>
+                        </div>
+                        <div class="list-group list-group-flush small">
+                            <a href="#brandingSection" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-palette me-2 text-primary"></i> Branding &amp; Sidebar Theme</span>
+                                <i class="bi bi-chevron-right text-secondary"></i>
+                            </a>
+                            <a href="#currencySection" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-currency-exchange me-2 text-success"></i> Base Currency &amp; Exchange Rates</span>
+                                <i class="bi bi-chevron-right text-secondary"></i>
+                            </a>
+                            <a href="#allocationTemplateSection" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-file-earmark-check me-2 text-info"></i> IT Equipment Allocation Form</span>
+                                <i class="bi bi-chevron-right text-secondary"></i>
+                            </a>
+                            <a href="#clearanceTemplateSection" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-award me-2 text-warning"></i> Offboarding Clearance Certificate</span>
+                                <i class="bi bi-chevron-right text-secondary"></i>
+                            </a>
+                            <a href="#smtpSection" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-envelope-at me-2 text-danger"></i> Outgoing SMTP Mail Server</span>
+                                <i class="bi bi-chevron-right text-secondary"></i>
+                            </a>
+                        </div>
+                    </div>
+
                     <div class="card shadow-sm">
                         <div class="card-header bg-white py-3">
                             <h6 class="mb-0 fw-bold">Send Live Test Email</h6>
@@ -475,7 +637,7 @@ final class SettingsController extends BaseController
                                 span.textContent = 'Base';
                                 rateInput.parentElement.appendChild(span);
                             }
-                            actionCell.innerHTML = '<span class="badge text-bg-primary">Base Currency</span>';
+                            actionCell.innerHTML = '<span class="badge text-bg-primary">Base</span>';
                         } else {
                             codeInput.readOnly = false;
                             codeInput.classList.remove('fw-bold', 'bg-light');
@@ -497,138 +659,197 @@ final class SettingsController extends BaseController
     public static function save(): void
     {
         self::requireRoles(['Super Admin']);
-        $pdo = self::db();
+        $pdo     = self::db();
+        $section = trim((string)($_POST['section'] ?? 'all'));
+        $stmt    = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+        $uid     = self::userId();
 
-        $keys = [
-            'app_name',
-            'sidebar_bg',
-            'sidebar_text',
-            'sidebar_active',
-            'smtp_host',
-            'smtp_port',
-            'smtp_encryption',
-            'smtp_username',
-            'smtp_password',
-            'smtp_from_email',
-            'smtp_from_name',
-            'login_headline',
-            'login_subtitle',
-            'login_footer',
-            'allocation_heading_color',
-            'allocation_label_bg',
-            'allocation_logo_height',
-            'allocation_logo_width',
-            'allocation_default_issuer',
-            'allocation_footer_note',
-            'allocation_form_declaration',
-            'allocation_email_subject',
-            'allocation_email_body',
-        ];
-
-        $stmt = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-
-        foreach ($keys as $k) {
-            $val = trim((string)($_POST[$k] ?? ''));
-            if ($k === 'smtp_password' && $val === '') {
-                continue;
+        // Section 1: Branding & Theme
+        if ($section === 'branding' || $section === 'all') {
+            $brandingKeys = [
+                'app_name',
+                'sidebar_bg',
+                'sidebar_text',
+                'sidebar_active',
+                'login_headline',
+                'login_subtitle',
+                'login_footer',
+            ];
+            foreach ($brandingKeys as $k) {
+                $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
             }
-            $stmt->execute([$k, $val]);
-        }
 
-        // Process Base Currency & Dynamic Exchange Rates
-        $baseCurrency = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)($_POST['base_currency'] ?? 'USD'))));
-        if ($baseCurrency === '') {
-            $baseCurrency = 'USD';
-        }
+            $currLogoStmt = $pdo->prepare("SELECT `value` FROM system_settings WHERE `key` = 'app_logo' LIMIT 1");
+            $currLogoStmt->execute();
+            $existingLogo = (string)$currLogoStmt->fetchColumn();
 
-        $codes   = $_POST['currency_codes'] ?? [];
-        $rates   = $_POST['currency_rates'] ?? [];
-        $rateMap = [$baseCurrency => 1.00];
+            $hasUploadAttempt = isset($_FILES['app_logo']) && ($_FILES['app_logo']['error'] !== UPLOAD_ERR_NO_FILE);
+            $logoHandled      = false;
 
-        if (is_array($codes) && is_array($rates)) {
-            foreach ($codes as $idx => $rawCode) {
-                $iso     = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)$rawCode)));
-                $rateVal = isset($rates[$idx]) && is_numeric($rates[$idx]) ? (float)$rates[$idx] : 0.0;
+            if ($hasUploadAttempt) {
+                $file = $_FILES['app_logo'];
+                if ($file['error'] === UPLOAD_ERR_OK) {
+                    $ext         = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+                    $allowedExts = ['png', 'jpg', 'jpeg', 'svg', 'webp'];
 
-                if ($iso !== '' && $iso !== $baseCurrency && $rateVal > 0) {
-                    $rateMap[$iso] = $rateVal;
-                }
-            }
-        }
-
-        $stmt->execute(['base_currency', $baseCurrency]);
-        $stmt->execute(['currency_rates', json_encode($rateMap)]);
-
-        // Logo upload / removal handling
-        $currLogoStmt = $pdo->prepare("SELECT `value` FROM system_settings WHERE `key` = 'app_logo' LIMIT 1");
-        $currLogoStmt->execute();
-        $existingLogo = (string)$currLogoStmt->fetchColumn();
-
-        $hasUploadAttempt = isset($_FILES['app_logo']) && ($_FILES['app_logo']['error'] !== UPLOAD_ERR_NO_FILE);
-        $logoHandled      = false;
-
-        if ($hasUploadAttempt) {
-            $file = $_FILES['app_logo'];
-            if ($file['error'] === UPLOAD_ERR_OK) {
-                $ext         = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-                $allowedExts = ['png', 'jpg', 'jpeg', 'svg', 'webp'];
-
-                if (in_array($ext, $allowedExts, true)) {
-                    $uploadDir = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'uploads';
-                    if (!is_dir($uploadDir)) {
-                        mkdir($uploadDir, 0775, true);
-                    }
-
-                    $filename = 'logo_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-                    $destPath = $uploadDir . DIRECTORY_SEPARATOR . $filename;
-
-                    if (move_uploaded_file($file['tmp_name'], $destPath)) {
-                        if (!empty($existingLogo)) {
-                            $oldFile = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($existingLogo, '/\\');
-                            if (file_exists($oldFile) && is_file($oldFile)) {
-                                @unlink($oldFile);
-                            }
+                    if (in_array($ext, $allowedExts, true)) {
+                        $uploadDir = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'uploads';
+                        if (!is_dir($uploadDir)) {
+                            mkdir($uploadDir, 0775, true);
                         }
 
-                        $stmt->execute(['app_logo', 'uploads/' . $filename]);
-                        flash('success', 'Logo uploaded and settings saved successfully.');
-                        $logoHandled = true;
+                        $filename = 'logo_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                        $destPath = $uploadDir . DIRECTORY_SEPARATOR . $filename;
+
+                        if (move_uploaded_file($file['tmp_name'], $destPath)) {
+                            if (!empty($existingLogo)) {
+                                $oldFile = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($existingLogo, '/\\');
+                                if (file_exists($oldFile) && is_file($oldFile)) {
+                                    @unlink($oldFile);
+                                }
+                            }
+                            $stmt->execute(['app_logo', 'uploads/' . $filename]);
+                            flash('success', 'Logo uploaded and Branding settings saved.');
+                            $logoHandled = true;
+                        } else {
+                            flash('danger', 'Failed to save uploaded file. Check permissions on public/uploads.');
+                            $logoHandled = true;
+                        }
                     } else {
-                        flash('danger', 'Failed to save uploaded file. Check permissions on public/uploads.');
+                        flash('danger', 'Invalid file type. Allowed formats: PNG, JPG, JPEG, SVG, WebP.');
                         $logoHandled = true;
                     }
                 } else {
-                    flash('danger', 'Invalid file type. Allowed formats: PNG, JPG, JPEG, SVG, WebP.');
+                    flash('danger', 'File upload error code: ' . $file['error']);
                     $logoHandled = true;
                 }
-            } else {
-                flash('danger', 'File upload error code: ' . $file['error']);
+            }
+
+            if (!$logoHandled && !empty($_POST['remove_logo'])) {
+                if (!empty($existingLogo)) {
+                    $oldFile = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($existingLogo, '/\\');
+                    if (file_exists($oldFile) && is_file($oldFile)) {
+                        @unlink($oldFile);
+                    }
+                }
+                $stmt->execute(['app_logo', '']);
+                flash('success', 'Logo removed and Branding settings updated.');
                 $logoHandled = true;
             }
+
+            if (!$logoHandled && $section === 'branding') {
+                flash('success', 'Branding & Sidebar Theme settings saved.');
+            }
         }
 
-        if (!$logoHandled && !empty($_POST['remove_logo'])) {
-            if (!empty($existingLogo)) {
-                $oldFile = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($existingLogo, '/\\');
-                if (file_exists($oldFile) && is_file($oldFile)) {
-                    @unlink($oldFile);
+        // Section 2: Base Currency & Exchange Rates
+        if ($section === 'currency' || $section === 'all') {
+            $baseCurrency = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)($_POST['base_currency'] ?? 'USD'))));
+            if ($baseCurrency === '') {
+                $baseCurrency = 'USD';
+            }
+
+            $codes   = $_POST['currency_codes'] ?? [];
+            $rates   = $_POST['currency_rates'] ?? [];
+            $rateMap = [$baseCurrency => 1.00];
+
+            if (is_array($codes) && is_array($rates)) {
+                foreach ($codes as $idx => $rawCode) {
+                    $iso     = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)$rawCode)));
+                    $rateVal = isset($rates[$idx]) && is_numeric($rates[$idx]) ? (float)$rates[$idx] : 0.0;
+
+                    if ($iso !== '' && $iso !== $baseCurrency && $rateVal > 0) {
+                        $rateMap[$iso] = $rateVal;
+                    }
                 }
             }
-            $stmt->execute(['app_logo', '']);
-            flash('success', 'Logo removed and settings updated.');
-            $logoHandled = true;
+
+            $stmt->execute(['base_currency', $baseCurrency]);
+            $stmt->execute(['currency_rates', json_encode($rateMap)]);
+
+            if ($section === 'currency') {
+                flash('success', "Currency settings saved (Base Currency: {$baseCurrency}).");
+            }
         }
 
-        if (!$logoHandled) {
-            flash('success', "System settings updated (Base Currency: {$baseCurrency}).");
+        // Section 3: IT Equipment Allocation Form Design & Email Template
+        if ($section === 'allocation' || $section === 'all') {
+            $allocKeys = [
+                'allocation_heading_color',
+                'allocation_label_bg',
+                'allocation_logo_height',
+                'allocation_logo_width',
+                'allocation_default_issuer',
+                'allocation_footer_note',
+                'allocation_form_declaration',
+                'allocation_email_subject',
+                'allocation_email_body',
+            ];
+            foreach ($allocKeys as $k) {
+                $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
+            }
+            if ($section === 'allocation') {
+                flash('success', 'IT Equipment Allocation Form & Email Template saved.');
+            }
         }
 
-        $uid = self::userId();
+        // Section 4: Offboarding IT Clearance Certificate Design
+        if ($section === 'clearance' || $section === 'all') {
+            $stmt->execute(['clearance_show_logo', !empty($_POST['clearance_show_logo']) ? '1' : '0']);
+            $clearanceKeys = [
+                'clearance_logo_height',
+                'clearance_company_header',
+                'clearance_cert_title',
+                'clearance_accent_color',
+                'clearance_table_header_bg',
+                'clearance_statement',
+                'clearance_left_sig_label',
+                'clearance_right_sig_label',
+                'clearance_footer_note',
+            ];
+            foreach ($clearanceKeys as $k) {
+                $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
+            }
+            if ($section === 'clearance') {
+                flash('success', 'Offboarding IT Clearance Certificate design saved.');
+            }
+        }
+
+        // Section 5: Outgoing SMTP Configuration
+        if ($section === 'smtp' || $section === 'all') {
+            $smtpKeys = [
+                'smtp_host',
+                'smtp_port',
+                'smtp_encryption',
+                'smtp_username',
+                'smtp_password',
+                'smtp_from_email',
+                'smtp_from_name',
+            ];
+            foreach ($smtpKeys as $k) {
+                $val = trim((string)($_POST[$k] ?? ''));
+                if ($k === 'smtp_password' && $val === '') {
+                    continue;
+                }
+                $stmt->execute([$k, $val]);
+            }
+            if ($section === 'smtp') {
+                flash('success', 'Outgoing SMTP Mail configuration saved.');
+            }
+        }
+
         if (function_exists('audit')) {
-            audit('update_settings', 'system', 1, ['updated_by' => $uid, 'base_currency' => $baseCurrency]);
+            audit('update_settings', 'system', 1, ['updated_by' => $uid, 'section' => $section]);
         }
 
-        redirect(url('settings'));
+        $anchorMap = [
+            'branding'   => '#brandingSection',
+            'currency'   => '#currencySection',
+            'allocation' => '#allocationTemplateSection',
+            'clearance'  => '#clearanceTemplateSection',
+            'smtp'       => '#smtpSection',
+        ];
+        redirect(url('settings') . ($anchorMap[$section] ?? ''));
     }
 
     public static function sendTestMail(): void
@@ -663,6 +884,7 @@ final class SettingsController extends BaseController
 
         try {
             $mail = new PHPMailer(true);
+            $mail->CharSet = 'UTF-8';
             $mail->isSMTP();
             $mail->Host     = $host;
             $mail->SMTPAuth = true;
@@ -691,7 +913,7 @@ final class SettingsController extends BaseController
             $mail->addAddress($to);
 
             $mail->isHTML(false);
-            $mail->Subject = 'Test Message — ' . setting('app_name', 'NSG IT Assets');
+            $mail->Subject = 'Test Message - ' . setting('app_name', 'NSG IT Assets');
             $mail->Body    = "Hello,\r\n\r\n"
                 . "This is a confirmed test message sent from the NSG IT Asset Management System.\r\n"
                 . "Your outgoing SMTP mail configuration is fully functional!\r\n\r\n"

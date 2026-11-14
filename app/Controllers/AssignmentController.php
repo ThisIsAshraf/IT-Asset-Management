@@ -155,26 +155,69 @@ final class AssignmentController extends BaseController
         $hStmt->execute([$id]);
         $returns = $hStmt->fetchAll();
 
-        $companyName = strtoupper(setting('app_name', 'NOOR STAFFING GROUP'));
+        $showLogo      = setting('clearance_show_logo', '1') === '1';
+        $logoHeight    = max(24, min(140, (int)setting('clearance_logo_height', '56')));
+        $appLogo       = trim((string)setting('app_logo', ''));
+        $logoDiskPath  = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($appLogo, '/\\');
+        $hasLogoFile   = ($showLogo && $appLogo !== '' && file_exists($logoDiskPath));
+
+        $companyHeader = trim((string)setting('clearance_company_header', '')) ?: strtoupper((string)setting('app_name', 'NOOR STAFFING GROUP'));
+        $certTitle     = trim((string)setting('clearance_cert_title', 'IT ASSET CLEARANCE & HANDOVER CERTIFICATE'));
+        $accentColor   = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)setting('clearance_accent_color', '#1e293b'))
+            ? (string)setting('clearance_accent_color', '#1e293b')
+            : '#1e293b';
+        $tableHeaderBg = preg_match('/^#[0-9A-Fa-f]{6}$/', (string)setting('clearance_table_header_bg', '#f1f5f9'))
+            ? (string)setting('clearance_table_header_bg', '#f1f5f9')
+            : '#f1f5f9';
+        $statement     = trim((string)setting('clearance_statement', SettingsController::DEFAULT_CLEARANCE_STATEMENT));
+        $leftSigLabel  = trim((string)setting('clearance_left_sig_label', 'IT Administrator Signature'));
+        $rightSigLabel = trim((string)setting('clearance_right_sig_label', 'Employee Signature'));
+        $footerNote    = trim((string)setting('clearance_footer_note', ''));
 ?>
         <!doctype html>
         <html lang="en">
 
         <head>
             <meta charset="utf-8">
-            <title>IT Clearance Certificate — <?= e($emp['name']) ?></title>
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title><?= e($certTitle) ?> — <?= e($emp['name']) ?></title>
             <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
             <style>
                 body {
-                    background: #fff;
+                    background: #f8fafc;
                     color: #111;
                     font-family: Helvetica, Arial, sans-serif;
-                    padding: 40px;
+                    padding: 20px;
+                }
+
+                .cert-shell {
+                    max-width: 880px;
+                    margin: 0 auto;
                 }
 
                 .border-box {
-                    border: 2px solid #222;
-                    padding: 30px;
+                    background: #fff;
+                    border: 2px solid <?= e($accentColor) ?>;
+                    padding: 28px;
+                }
+
+                .cert-title-main {
+                    color: <?= e($accentColor) ?>;
+                }
+
+                .cert-table thead th {
+                    background-color: <?= e($tableHeaderBg) ?> !important;
+                    color: #111;
+                }
+
+                @media (max-width: 576px) {
+                    body {
+                        padding: 10px;
+                    }
+
+                    .border-box {
+                        padding: 16px;
+                    }
                 }
 
                 @media print {
@@ -183,80 +226,109 @@ final class AssignmentController extends BaseController
                     }
 
                     body {
+                        background: #fff;
                         padding: 0;
+                    }
+
+                    .cert-shell {
+                        max-width: 100%;
+                    }
+
+                    .border-box {
+                        padding: 24px;
+                        -webkit-print-color-adjust: exact;
+                        print-color-adjust: exact;
                     }
                 }
             </style>
         </head>
 
         <body>
-            <div class="no-print mb-4 d-flex justify-content-between">
-                <button class="btn btn-primary" onclick="window.print()">Print Certificate</button>
-                <button class="btn btn-outline-secondary" onclick="window.close()">Close</button>
-            </div>
-
-            <div class="border-box">
-                <div class="text-center mb-4">
-                    <h2 class="fw-bold mb-1"><?= e($companyName) ?></h2>
-                    <h5 class="text-secondary text-uppercase tracking-wide">IT Asset Clearance & Handover Certificate</h5>
-                </div>
-
-                <div class="row g-3 mb-4">
-                    <div class="col-6">
-                        <div><strong>Employee Name:</strong> <?= e($emp['name']) ?></div>
-                        <div><strong>Employee Code:</strong> <span class="font-monospace"><?= e($emp['employee_code']) ?></span></div>
-                        <div><strong>Designation:</strong> <?= e($emp['job_title'] ?? 'Staff') ?></div>
-                    </div>
-                    <div class="col-6 text-end">
-                        <div><strong>Branch:</strong> <?= e($emp['branch_name']) ?> (<?= e($emp['branch_code']) ?>)</div>
-                        <div><strong>Department:</strong> <?= e($emp['department_name'] ?? '—') ?></div>
-                        <div><strong>Clearance Date:</strong> <?= date('F d, Y') ?></div>
-                    </div>
-                </div>
-
-                <p>
-                    This document certifies that the aforementioned employee has surrendered all assigned corporate IT equipment, mobile devices, computing hardware, and accessories listed below. The equipment has been physically verified and logged into company inventory.
-                </p>
-
-                <table class="table table-bordered mb-4">
-                    <thead>
-                        <tr class="table-light">
-                            <th>Asset ID</th>
-                            <th>Description</th>
-                            <th>Serial Number</th>
-                            <th>Return Date</th>
-                            <th>Condition</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php if (empty($returns)): ?>
-                            <tr>
-                                <td colspan="5" class="text-center text-secondary">No recorded company devices were assigned to this employee.</td>
-                            </tr>
+            <div class="cert-shell">
+                <div class="no-print mb-3 d-flex flex-wrap gap-2 justify-content-between align-items-center">
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-primary" onclick="window.print()">Print Certificate</button>
+                        <?php if (($_SESSION['user']['role'] ?? '') === 'Super Admin'): ?>
+                            <a class="btn btn-outline-secondary" href="<?= url('settings') ?>#clearanceTemplateSection">Customize Template</a>
                         <?php endif; ?>
-                        <?php foreach ($returns as $r): ?>
-                            <tr>
-                                <td class="font-monospace fw-bold"><?= e($r['asset_tag']) ?></td>
-                                <td><?= e($r['asset_name']) ?> (<?= e($r['category_name']) ?>)</td>
-                                <td class="font-monospace"><?= e($r['serial_number'] ?? '—') ?></td>
-                                <td><?= e($r['returned_at'] ?? 'Handed over') ?></td>
-                                <td><?= ucfirst(e($r['condition_in'] ?? 'Good')) ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
+                    </div>
+                    <button class="btn btn-outline-secondary" onclick="window.close()">Close</button>
+                </div>
 
-                <div class="row mt-5 pt-4">
-                    <div class="col-6 text-center">
-                        <div style="border-bottom: 1px solid #000; width: 80%; margin: 0 auto 8px auto;"></div>
-                        <strong>IT Administrator Signature</strong>
-                        <div class="small text-secondary"><?= e(Auth::user()['name'] ?? '') ?></div>
+                <div class="border-box">
+                    <div class="text-center mb-4 pb-3 border-bottom" style="border-color: <?= e($accentColor) ?> !important;">
+                        <?php if ($hasLogoFile): ?>
+                            <div class="mb-2">
+                                <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Company Logo" style="max-height: <?= $logoHeight ?>px; max-width: 240px; object-fit: contain;">
+                            </div>
+                        <?php endif; ?>
+                        <h2 class="fw-bold mb-1 cert-title-main"><?= e($companyHeader) ?></h2>
+                        <h5 class="text-secondary text-uppercase mb-0" style="letter-spacing: 0.05em; font-size: 1rem;"><?= e($certTitle) ?></h5>
                     </div>
-                    <div class="col-6 text-center">
-                        <div style="border-bottom: 1px solid #000; width: 80%; margin: 0 auto 8px auto;"></div>
-                        <strong>Employee Signature</strong>
-                        <div class="small text-secondary"><?= e($emp['name']) ?></div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-sm-6">
+                            <div><strong>Employee Name:</strong> <?= e($emp['name']) ?></div>
+                            <div><strong>Employee Code:</strong> <span class="font-monospace"><?= e($emp['employee_code']) ?></span></div>
+                            <div><strong>Designation:</strong> <?= e($emp['job_title'] ?? 'Staff') ?></div>
+                        </div>
+                        <div class="col-12 col-sm-6 text-sm-end">
+                            <div><strong>Branch:</strong> <?= e($emp['branch_name'] ?? '—') ?> (<?= e($emp['branch_code'] ?? '—') ?>)</div>
+                            <div><strong>Department:</strong> <?= e($emp['department_name'] ?? '—') ?></div>
+                            <div><strong>Clearance Date:</strong> <?= date('F d, Y') ?></div>
+                        </div>
                     </div>
+
+                    <p style="line-height: 1.6;"><?= nl2br(e($statement)) ?></p>
+
+                    <div class="table-responsive mb-4">
+                        <table class="table table-bordered cert-table mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Asset ID</th>
+                                    <th>Description</th>
+                                    <th>Serial Number</th>
+                                    <th>Return Date</th>
+                                    <th>Condition</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (empty($returns)): ?>
+                                    <tr>
+                                        <td colspan="5" class="text-center text-secondary">No recorded company devices were assigned to this employee.</td>
+                                    </tr>
+                                <?php endif; ?>
+                                <?php foreach ($returns as $r): ?>
+                                    <tr>
+                                        <td class="font-monospace fw-bold text-nowrap"><?= e($r['asset_tag']) ?></td>
+                                        <td><?= e($r['asset_name']) ?> (<?= e($r['category_name']) ?>)</td>
+                                        <td class="font-monospace"><?= e($r['serial_number'] ?? '—') ?></td>
+                                        <td class="text-nowrap"><?= e($r['returned_at'] ?? 'Handed over') ?></td>
+                                        <td><?= ucfirst(e($r['condition_in'] ?? 'Good')) ?></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="row g-4 mt-4 pt-4">
+                        <div class="col-12 col-sm-6 text-center">
+                            <div style="border-bottom: 1px solid #000; width: 80%; margin: 28px auto 8px auto;"></div>
+                            <strong><?= e($leftSigLabel) ?></strong>
+                            <div class="small text-secondary"><?= e(Auth::user()['name'] ?? '') ?></div>
+                        </div>
+                        <div class="col-12 col-sm-6 text-center">
+                            <div style="border-bottom: 1px solid #000; width: 80%; margin: 28px auto 8px auto;"></div>
+                            <strong><?= e($rightSigLabel) ?></strong>
+                            <div class="small text-secondary"><?= e($emp['name']) ?></div>
+                        </div>
+                    </div>
+
+                    <?php if ($footerNote !== ''): ?>
+                        <div class="mt-4 pt-3 border-top text-center small text-secondary">
+                            <?= e($footerNote) ?>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </body>
@@ -292,7 +364,7 @@ final class AssignmentController extends BaseController
                     <form method="post" action="<?= url('assign') ?>">
                         <?= csrf_field() ?>
                         <div class="row g-2">
-                            <div class="col-md-5">
+                            <div class="col-12 col-md-5">
                                 <select class="form-select" name="asset_id" required>
                                     <option value="">Select Available Asset...</option>
                                     <?php foreach ($assets as $a): ?>
@@ -300,7 +372,7 @@ final class AssignmentController extends BaseController
                                     <?php endforeach; ?>
                                 </select>
                             </div>
-                            <div class="col-md-4">
+                            <div class="col-12 col-md-4">
                                 <select class="form-select" name="employee_id" required>
                                     <option value="">Select Employee...</option>
                                     <?php foreach ($employees as $e): ?>
@@ -308,7 +380,7 @@ final class AssignmentController extends BaseController
                                     <?php endforeach; ?>
                                 </select>
                             </div>
-                            <div class="col-md-3">
+                            <div class="col-12 col-md-3">
                                 <button class="btn btn-primary w-100">Assign Device</button>
                             </div>
                         </div>
@@ -334,14 +406,14 @@ final class AssignmentController extends BaseController
                                 <tr>
                                     <td><a href="<?= url('asset', ['id' => $r['asset_id']]) ?>" class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></a> — <?= e($r['asset_name']) ?></td>
                                     <td><a href="<?= url('employee', ['id' => $r['employee_id']]) ?>"><?= e($r['employee']) ?></a></td>
-                                    <td><?= e($r['assigned_at']) ?></td>
+                                    <td class="text-nowrap"><?= e($r['assigned_at']) ?></td>
                                     <td><span class="badge text-bg-light border"><?= e($r['condition_out']) ?></span></td>
                                     <td>
-                                        <form method="post" action="<?= url('return-asset') ?>" class="d-flex gap-2">
+                                        <form method="post" action="<?= url('return-asset') ?>" class="d-flex flex-wrap gap-2">
                                             <?= csrf_field() ?>
                                             <input type="hidden" name="assignment_id" value="<?= $r['id'] ?>">
                                             <input type="hidden" name="asset_id" value="<?= $r['asset_id'] ?>">
-                                            <select name="condition_in" class="form-select form-select-sm">
+                                            <select name="condition_in" class="form-select form-select-sm" style="width: auto;">
                                                 <option value="good">Good</option>
                                                 <option value="fair">Fair</option>
                                                 <option value="damaged">Damaged</option>
@@ -358,11 +430,11 @@ final class AssignmentController extends BaseController
                     </table>
                 </div>
             </div>
-        <?php });
+            <?php });
     }
 
     /**
-     * Render the Employee IT Clearance & Offboarding screen (?page=clearance&id=X).
+     * Render the Employee IT Clearance & Offboarding screen (?page=clearance or ?page=clearance&id=X).
      */
     public static function clearanceView(): void
     {
@@ -370,6 +442,101 @@ final class AssignmentController extends BaseController
 
         $id  = (int)($_GET['id'] ?? 0);
         $pdo = self::db();
+
+        // If accessed from sidebar without ?id=X, render the IT Clearance Directory & Employee Selector
+        if ($id <= 0) {
+            $allEmployees = $pdo->query('
+                SELECT e.id, e.employee_code, e.name, e.job_title, e.status,
+                       d.name AS department_name, b.code AS branch_code,
+                       (SELECT COUNT(*) FROM asset_assignments WHERE employee_id = e.id AND returned_at IS NULL) AS active_assets
+                FROM employees e
+                LEFT JOIN departments d ON d.id = e.department_id
+                LEFT JOIN branches b ON b.id = e.branch_id
+                ORDER BY active_assets DESC, e.name ASC
+            ')->fetchAll();
+
+            Router::layout('IT Clearance & Offboarding', function () use ($allEmployees) { ?>
+                <div class="card shadow-sm mb-4">
+                    <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span>Select Employee for IT Clearance</span>
+                        <?php if (($_SESSION['user']['role'] ?? '') === 'Super Admin'): ?>
+                            <a href="<?= url('settings') ?>#clearanceTemplateSection" class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-sliders me-1"></i> Customize Certificate
+                            </a>
+                        <?php endif; ?>
+                    </div>
+                    <div class="card-body">
+                        <form method="get" class="row g-2 align-items-end">
+                            <input type="hidden" name="page" value="clearance">
+                            <div class="col-12 col-md-8">
+                                <label class="form-label small fw-semibold">Employee</label>
+                                <select class="form-select" name="id" required>
+                                    <option value="">Choose an employee...</option>
+                                    <?php foreach ($allEmployees as $empRow): ?>
+                                        <option value="<?= (int)$empRow['id'] ?>">
+                                            <?= e($empRow['name']) ?> (<?= e($empRow['employee_code']) ?>) — <?= (int)$empRow['active_assets'] ?> Active Device(s)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <button class="btn btn-primary w-100">Open Clearance Desk</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="card shadow-sm">
+                    <div class="card-header bg-white fw-bold">Employee Clearance Status Overview</div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Code</th>
+                                    <th>Employee</th>
+                                    <th>Branch</th>
+                                    <th>Custody</th>
+                                    <th>Clearance Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($allEmployees as $empRow): ?>
+                                    <?php $cleared = ((int)$empRow['active_assets'] === 0); ?>
+                                    <tr>
+                                        <td><span class="badge text-bg-light border font-monospace"><?= e($empRow['employee_code']) ?></span></td>
+                                        <td>
+                                            <div class="fw-bold"><?= e($empRow['name']) ?></div>
+                                            <div class="small text-secondary"><?= e($empRow['department_name'] ?? '—') ?></div>
+                                        </td>
+                                        <td><?= e($empRow['branch_code'] ?? '—') ?></td>
+                                        <td>
+                                            <?php if (!$cleared): ?>
+                                                <span class="badge text-bg-warning"><?= (int)$empRow['active_assets'] ?> Held</span>
+                                            <?php else: ?>
+                                                <span class="badge text-bg-light border text-secondary">0 Devices</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td>
+                                            <span class="badge text-bg-<?= $cleared ? 'success' : 'danger' ?>">
+                                                <?= $cleared ? 'Cleared' : 'Pending Return' ?>
+                                            </span>
+                                        </td>
+                                        <td class="text-nowrap">
+                                            <a href="<?= url('clearance', ['id' => $empRow['id']]) ?>" class="btn btn-sm btn-outline-primary">Manage</a>
+                                            <?php if ($cleared): ?>
+                                                <a href="<?= url('clearance-print', ['id' => $empRow['id']]) ?>" target="_blank" class="btn btn-sm btn-outline-success">Certificate</a>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+<?php });
+            return;
+        }
 
         $stmt = $pdo->prepare('
             SELECT e.*, d.name AS department_name, b.name AS branch_name, b.code AS branch_code
@@ -409,129 +576,8 @@ final class AssignmentController extends BaseController
 
         $isCleared = empty($activeAssets);
 
-        Router::layout('IT Clearance: ' . $emp['name'], function () use ($emp, $activeAssets, $historyAssets, $isCleared) { ?>
-            <div class="row g-4">
-                <div class="col-lg-4">
-                    <div class="card shadow-sm mb-4">
-                        <div class="card-body">
-                            <span class="badge text-bg-<?= $isCleared ? 'success' : 'danger' ?> float-end fs-6">
-                                <?= $isCleared ? 'CLEARED' : 'ASSETS OUTSTANDING' ?>
-                            </span>
-                            <h4 class="card-title fw-bold"><?= e($emp['name']) ?></h4>
-                            <div class="text-secondary mb-3"><?= e($emp['job_title'] ?? 'Staff') ?></div>
-                            <ul class="list-group list-group-flush small">
-                                <li class="list-group-item d-flex justify-content-between px-0">
-                                    <span>Employee Code</span>
-                                    <strong class="font-monospace"><?= e($emp['employee_code']) ?></strong>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between px-0">
-                                    <span>Branch</span>
-                                    <span><?= e($emp['branch_name'] ?? '—') ?> (<?= e($emp['branch_code'] ?? '—') ?>)</span>
-                                </li>
-                                <li class="list-group-item d-flex justify-content-between px-0">
-                                    <span>Department</span>
-                                    <span><?= e($emp['department_name'] ?? '—') ?></span>
-                                </li>
-                            </ul>
-
-                            <hr>
-                            <?php if ($isCleared): ?>
-                                <a class="btn btn-outline-success w-100" href="<?= url('clearance-print', ['id' => $emp['id']]) ?>" target="_blank">
-                                    Print Official Clearance Certificate
-                                </a>
-                            <?php else: ?>
-                                <button class="btn btn-secondary w-100" disabled>Clear All Devices First</button>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="col-lg-8">
-                    <div class="card shadow-sm mb-4">
-                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                            <span>Outstanding Devices In Custody (<?= count($activeAssets) ?>)</span>
-                            <?php if (!$isCleared): ?>
-                                <span class="badge text-bg-danger">Return Required</span>
-                            <?php endif; ?>
-                        </div>
-                        <div class="card-body">
-                            <?php if (empty($activeAssets)): ?>
-                                <div class="alert alert-success mb-0">
-                                    <strong>No outstanding assets!</strong> This employee has returned all company IT equipment and is cleared from an IT perspective.
-                                </div>
-                            <?php else: ?>
-                                <div class="table-responsive mb-3">
-                                    <table class="table table-hover align-middle mb-0">
-                                        <thead>
-                                            <tr>
-                                                <th>Asset ID</th>
-                                                <th>Device</th>
-                                                <th>Category</th>
-                                                <th>Serial Number</th>
-                                                <th>Assigned On</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            <?php foreach ($activeAssets as $a): ?>
-                                                <tr>
-                                                    <td><span class="font-monospace fw-bold"><?= e($a['asset_tag']) ?></span></td>
-                                                    <td><?= e($a['asset_name']) ?></td>
-                                                    <td><?= e($a['category_name']) ?></td>
-                                                    <td class="font-monospace small"><?= e($a['serial_number'] ?? 'N/A') ?></td>
-                                                    <td><?= e($a['assigned_at']) ?></td>
-                                                </tr>
-                                            <?php endforeach; ?>
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                <form method="post" action="<?= url('clearance-batch-return') ?>" onsubmit="return confirm('Confirm batch return of all remaining assets? This will mark the employee as offboarded.');">
-                                    <?= csrf_field() ?>
-                                    <input type="hidden" name="employee_id" value="<?= $emp['id'] ?>">
-                                    <div class="mb-3">
-                                        <label class="form-label small fw-bold">Clearance Handover Notes</label>
-                                        <textarea class="form-control form-control-sm" name="clearance_notes" rows="2" placeholder="e.g. Returned in good condition with charger and bag." required></textarea>
-                                    </div>
-                                    <button class="btn btn-danger w-100">Process Complete Equipment Handover</button>
-                                </form>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-
-                    <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold">Handover & Return History</div>
-                        <div class="table-responsive">
-                            <table class="table table-sm table-hover align-middle mb-0">
-                                <thead>
-                                    <tr>
-                                        <th>Asset Tag</th>
-                                        <th>Device</th>
-                                        <th>Returned Date</th>
-                                        <th>Condition</th>
-                                        <th>Notes</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if (empty($historyAssets)): ?>
-                                        <tr>
-                                            <td colspan="5" class="text-center text-secondary py-3">No historical returns.</td>
-                                        </tr>
-                                    <?php endif; ?>
-                                    <?php foreach ($historyAssets as $h): ?>
-                                        <tr>
-                                            <td><span class="font-monospace"><?= e($h['asset_tag']) ?></span></td>
-                                            <td><?= e($h['asset_name']) ?></td>
-                                            <td><?= e($h['returned_at']) ?></td>
-                                            <td><span class="badge text-bg-light border"><?= e($h['condition_in'] ?? '—') ?></span></td>
-                                            <td class="small text-secondary"><?= e($h['return_notes'] ?? '—') ?></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-<?php });
+        Router::layout('IT Clearance: ' . $emp['name'], function () use ($emp, $activeAssets, $historyAssets, $isCleared) {
+            require ROOT_PATH . '/app/Views/employees/clearance.php';
+        });
     }
 }

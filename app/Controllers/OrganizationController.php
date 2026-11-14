@@ -13,7 +13,7 @@ use Throwable;
  * OrganizationController
  * 
  * Manages corporate directory and access-control administration workflows:
- * - Employee directory registration (`createEmployee`)
+ * - Employee directory registration & editing (`createEmployee`, `updateEmployee`)
  * - Office / branch location setup & status toggling (`createBranch`, `toggleBranch`)
  * - Corporate department registration & status toggling (`createDepartment`, `toggleDepartment`)
  * - System user & RBAC account provisioning & status toggling (`createUser`, `toggleUser`)
@@ -31,7 +31,6 @@ final class OrganizationController extends BaseController
             return 'GEN';
         }
 
-        // Split into alphanumeric words
         $words = preg_split('/[^A-Za-z0-9]+/', $clean, -1, PREG_SPLIT_NO_EMPTY) ?: [];
         if (count($words) >= 2) {
             $acronym = '';
@@ -73,7 +72,6 @@ final class OrganizationController extends BaseController
 
         $prefix = "NSG-{$branchCode}-{$deptCode}-";
 
-        // Find highest existing numeric suffix for this Branch + Department prefix
         $seqStmt = $pdo->prepare('SELECT employee_code FROM employees WHERE employee_code LIKE ?');
         $seqStmt->execute([$prefix . '%']);
         $existingCodes = $seqStmt->fetchAll(PDO::FETCH_COLUMN);
@@ -130,10 +128,8 @@ final class OrganizationController extends BaseController
         }
 
         try {
-            // Auto-generate server-side if left blank, or use custom override if provided
             $code = $rawCode !== '' ? $rawCode : self::generateEmployeeCode($pdo, $branchId, $deptId);
 
-            // If user submitted the live preview code and another admin just took it, bump to next sequence
             if ($rawCode !== '') {
                 $dupCheck = $pdo->prepare('SELECT 1 FROM employees WHERE employee_code = ? LIMIT 1');
                 $dupCheck->execute([$code]);
@@ -167,6 +163,73 @@ final class OrganizationController extends BaseController
             flash('danger', 'Failed to add employee: ' . $e->getMessage());
         }
 
+        redirect(url('employees'));
+    }
+
+    /**
+     * Update an existing employee's directory record (?page=employee-update).
+     */
+    public static function updateEmployee(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $pdo        = self::db();
+        $id         = (int)($_POST['id'] ?? 0);
+        $code       = strtoupper(trim((string)($_POST['employee_code'] ?? '')));
+        $name       = trim((string)($_POST['name'] ?? ''));
+        $email      = trim((string)($_POST['email'] ?? ''));
+        $phone      = trim((string)($_POST['phone'] ?? ''));
+        $deptId     = (int)($_POST['department_id'] ?? 0) ?: null;
+        $branchId   = (int)($_POST['branch_id'] ?? 0) ?: null;
+        $jobTitle   = trim((string)($_POST['job_title'] ?? ''));
+        $status     = trim((string)($_POST['status'] ?? 'active'));
+        $returnTo   = trim((string)($_POST['return_to'] ?? 'employees'));
+
+        if ($id <= 0 || $name === '' || $code === '') {
+            flash('danger', 'Employee ID code and full name are required.');
+            redirect(url('employees'));
+            return;
+        }
+
+        if (!in_array($status, ['active', 'inactive', 'terminated'], true)) {
+            $status = 'active';
+        }
+
+        try {
+            $dup = $pdo->prepare('SELECT id FROM employees WHERE employee_code = ? AND id <> ? LIMIT 1');
+            $dup->execute([$code, $id]);
+            if ($dup->fetchColumn()) {
+                throw new RuntimeException("Employee code [{$code}] is already assigned to another employee.");
+            }
+
+            $stmt = $pdo->prepare('
+                UPDATE employees
+                SET employee_code = ?, name = ?, email = ?, phone = ?,
+                    department_id = ?, branch_id = ?, job_title = ?, status = ?, updated_at = NOW()
+                WHERE id = ?
+            ');
+            $stmt->execute([
+                $code,
+                $name,
+                $email !== '' ? $email : null,
+                $phone !== '' ? $phone : null,
+                $deptId,
+                $branchId,
+                $jobTitle !== '' ? $jobTitle : null,
+                $status,
+                $id,
+            ]);
+
+            audit('update', 'employee', $id, ['employee_code' => $code, 'name' => $name, 'status' => $status]);
+            flash('success', "Employee [{$name}] updated successfully.");
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to update employee: ' . $e->getMessage());
+        }
+
+        if ($returnTo === 'employee') {
+            redirect(url('employee', ['id' => $id]));
+            return;
+        }
         redirect(url('employees'));
     }
 
@@ -352,7 +415,6 @@ final class OrganizationController extends BaseController
 
     /**
      * Activate or deactivate a portal user account (?page=user-toggle).
-     * Prevents an administrator from disabling their own active session.
      */
     public static function toggleUser(): void
     {
@@ -413,14 +475,12 @@ final class OrganizationController extends BaseController
         $branches    = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
         $departments = $pdo->query('SELECT id, name FROM departments WHERE is_active = 1 ORDER BY name')->fetchAll();
 
-        // Attach derived department short codes for live UI preview
         foreach ($departments as &$dept) {
             $dept['short_code'] = self::buildDepartmentCode($dept['name']);
         }
         unset($dept);
 
-        // Precompute existing max sequences per "NSG-{BRANCH}-{DEPT}-" prefix
-        $allCodes = $pdo->query('SELECT employee_code FROM employees')->fetchAll(PDO::FETCH_COLUMN);
+        $allCodes  = $pdo->query('SELECT employee_code FROM employees')->fetchAll(PDO::FETCH_COLUMN);
         $prefixMax = [];
         foreach ($allCodes as $ec) {
             if (preg_match('/^(NSG-[A-Z0-9]+-[A-Z0-9]+-)(\d+)$/', (string)$ec, $m)) {
@@ -455,7 +515,7 @@ final class OrganizationController extends BaseController
 
         Router::layout('Employee Directory & Offboarding', function () use ($employees, $branches, $departments, $search, $prefixMax) { ?>
             <div class="row g-4">
-                <div class="col-lg-4">
+                <div class="col-12 col-lg-4">
                     <div class="card shadow-sm">
                         <div class="card-header bg-white fw-bold">Register New Employee</div>
                         <div class="card-body">
@@ -508,9 +568,9 @@ final class OrganizationController extends BaseController
                         </div>
                     </div>
                 </div>
-                <div class="col-lg-8">
+                <div class="col-12 col-lg-8">
                     <div class="card shadow-sm">
-                        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                        <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <span class="fw-bold">Employee Roster (<?= count($employees) ?>)</span>
                             <form class="d-flex gap-2">
                                 <input type="hidden" name="page" value="employees">
@@ -528,13 +588,13 @@ final class OrganizationController extends BaseController
                                         <th>Branch</th>
                                         <th>Assigned Devices</th>
                                         <th>Status</th>
-                                        <th>Clearance</th>
+                                        <th>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <?php foreach ($employees as $e): ?>
                                         <tr>
-                                            <td><span class="badge text-bg-light border font-monospace"><?= e($e['employee_code']) ?></span></td>
+                                            <td class="text-nowrap"><span class="badge text-bg-light border font-monospace"><?= e($e['employee_code']) ?></span></td>
                                             <td>
                                                 <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="fw-bold text-decoration-none"><?= e($e['name']) ?></a>
                                                 <div class="small text-secondary"><?= e($e['email'] ?? 'No email') ?></div>
@@ -544,7 +604,7 @@ final class OrganizationController extends BaseController
                                                 <div class="small text-secondary"><?= e($e['department_name'] ?? 'Unassigned') ?></div>
                                             </td>
                                             <td><?= e($e['branch_code'] ?? '—') ?></td>
-                                            <td>
+                                            <td class="text-nowrap">
                                                 <?php if ($e['active_assets'] > 0): ?>
                                                     <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="badge text-bg-primary text-decoration-none">
                                                         <?= $e['active_assets'] ?> Assigned
@@ -557,10 +617,27 @@ final class OrganizationController extends BaseController
                                                 <?php $stMap = ['active' => 'success', 'inactive' => 'secondary', 'terminated' => 'danger']; ?>
                                                 <span class="badge text-bg-<?= $stMap[$e['status']] ?? 'secondary' ?>"><?= ucfirst($e['status']) ?></span>
                                             </td>
-                                            <td>
-                                                <a class="btn btn-sm btn-outline-danger" href="<?= url('clearance', ['id' => $e['id']]) ?>">
-                                                    Offboarding
-                                                </a>
+                                            <td class="text-nowrap">
+                                                <div class="d-flex gap-1">
+                                                    <button type="button"
+                                                        class="btn btn-sm btn-outline-primary edit-emp-btn"
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#editEmployeeModal"
+                                                        data-id="<?= (int)$e['id'] ?>"
+                                                        data-code="<?= e($e['employee_code']) ?>"
+                                                        data-name="<?= e($e['name']) ?>"
+                                                        data-email="<?= e($e['email'] ?? '') ?>"
+                                                        data-phone="<?= e($e['phone'] ?? '') ?>"
+                                                        data-job="<?= e($e['job_title'] ?? '') ?>"
+                                                        data-branch="<?= (int)($e['branch_id'] ?? 0) ?>"
+                                                        data-dept="<?= (int)($e['department_id'] ?? 0) ?>"
+                                                        data-status="<?= e($e['status']) ?>">
+                                                        Edit
+                                                    </button>
+                                                    <a class="btn btn-sm btn-outline-danger" href="<?= url('clearance', ['id' => $e['id']]) ?>">
+                                                        Offboarding
+                                                    </a>
+                                                </div>
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>
@@ -570,6 +647,87 @@ final class OrganizationController extends BaseController
                     </div>
                 </div>
             </div>
+
+            <!-- Edit Employee Modal -->
+            <div class="modal fade" id="editEmployeeModal" tabindex="-1">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title fw-bold">Edit Employee Profile</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        </div>
+                        <form method="post" action="<?= url('employee-update') ?>">
+                            <div class="modal-body">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="id" id="editEmpId">
+                                <input type="hidden" name="return_to" value="employees">
+
+                                <div class="row g-3 mb-3">
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Employee ID / Code</label>
+                                        <input class="form-control font-monospace text-uppercase" name="employee_code" id="editEmpCode" required>
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Employment Status</label>
+                                        <select class="form-select" name="status" id="editEmpStatus">
+                                            <option value="active">Active</option>
+                                            <option value="inactive">Inactive</option>
+                                            <option value="terminated">Terminated</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label">Full Name</label>
+                                    <input class="form-control" name="name" id="editEmpName" required>
+                                </div>
+
+                                <div class="row g-3 mb-3">
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Email Address</label>
+                                        <input class="form-control" type="email" name="email" id="editEmpEmail">
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Phone Number</label>
+                                        <input class="form-control" name="phone" id="editEmpPhone">
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label">Job Title / Designation</label>
+                                    <input class="form-control" name="job_title" id="editEmpJob">
+                                </div>
+
+                                <div class="row g-3">
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Primary Office / Branch</label>
+                                        <select class="form-select" name="branch_id" id="editEmpBranch">
+                                            <option value="">Select Branch...</option>
+                                            <?php foreach ($branches as $b): ?>
+                                                <option value="<?= $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Department</label>
+                                        <select class="form-select" name="department_id" id="editEmpDept">
+                                            <option value="">Select Department...</option>
+                                            <?php foreach ($departments as $d): ?>
+                                                <option value="<?= $d['id'] ?>"><?= e($d['name']) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-primary">Save Changes</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
             <script>
                 (function() {
                     const branchSelect = document.getElementById('empBranchSelect');
@@ -595,6 +753,20 @@ final class OrganizationController extends BaseController
 
                     branchSelect.addEventListener('change', updateEmployeeCodePreview);
                     deptSelect.addEventListener('change', updateEmployeeCodePreview);
+
+                    document.querySelectorAll('.edit-emp-btn').forEach(btn => {
+                        btn.addEventListener('click', function() {
+                            document.getElementById('editEmpId').value = this.dataset.id || '';
+                            document.getElementById('editEmpCode').value = this.dataset.code || '';
+                            document.getElementById('editEmpName').value = this.dataset.name || '';
+                            document.getElementById('editEmpEmail').value = this.dataset.email || '';
+                            document.getElementById('editEmpPhone').value = this.dataset.phone || '';
+                            document.getElementById('editEmpJob').value = this.dataset.job || '';
+                            document.getElementById('editEmpBranch').value = this.dataset.branch && this.dataset.branch !== '0' ? this.dataset.branch : '';
+                            document.getElementById('editEmpDept').value = this.dataset.dept && this.dataset.dept !== '0' ? this.dataset.dept : '';
+                            document.getElementById('editEmpStatus').value = this.dataset.status || 'active';
+                        });
+                    });
                 })();
             </script>
         <?php });
@@ -626,6 +798,9 @@ final class OrganizationController extends BaseController
             return;
         }
 
+        $branches    = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
+        $departments = $pdo->query('SELECT id, name FROM departments WHERE is_active = 1 ORDER BY name')->fetchAll();
+
         $curStmt = $pdo->prepare('
             SELECT aa.*, a.asset_tag, a.name AS asset_name, a.status AS asset_status, c.name AS category_name
             FROM asset_assignments aa
@@ -648,13 +823,20 @@ final class OrganizationController extends BaseController
         $histStmt->execute([$id]);
         $historyAssets = $histStmt->fetchAll();
 
-        Router::layout('Profile: ' . $emp['name'], function () use ($emp, $activeAssets, $historyAssets) { ?>
+        Router::layout('Profile: ' . $emp['name'], function () use ($emp, $activeAssets, $historyAssets, $branches, $departments) { ?>
             <div class="row g-4">
-                <div class="col-lg-4">
+                <div class="col-12 col-lg-4">
                     <div class="card shadow-sm mb-4">
                         <div class="card-body">
-                            <h4 class="card-title fw-bold"><?= e($emp['name']) ?></h4>
-                            <div class="text-secondary mb-3"><?= e($emp['job_title'] ?? 'Staff') ?></div>
+                            <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div>
+                                    <h4 class="card-title fw-bold mb-1"><?= e($emp['name']) ?></h4>
+                                    <div class="text-secondary mb-3"><?= e($emp['job_title'] ?? 'Staff') ?></div>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" data-bs-toggle="modal" data-bs-target="#editProfileEmployeeModal">
+                                    <i class="bi bi-pencil-square me-1"></i> Edit
+                                </button>
+                            </div>
                             <ul class="list-group list-group-flush">
                                 <li class="list-group-item d-flex justify-content-between px-0">
                                     <span class="text-secondary">Employee Code</span>
@@ -670,7 +852,7 @@ final class OrganizationController extends BaseController
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between px-0">
                                     <span class="text-secondary">Email</span>
-                                    <span><?= e($emp['email'] ?? '—') ?></span>
+                                    <span class="text-break"><?= e($emp['email'] ?? '—') ?></span>
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between px-0">
                                     <span class="text-secondary">Phone</span>
@@ -689,9 +871,9 @@ final class OrganizationController extends BaseController
                         </div>
                     </div>
                 </div>
-                <div class="col-lg-8">
+                <div class="col-12 col-lg-8">
                     <div class="card shadow-sm mb-4">
-                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                        <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <span>Currently Assigned Devices (<?= count($activeAssets) ?>)</span>
                             <a class="btn btn-sm btn-primary" href="<?= url('assignments') ?>">Assign More</a>
                         </div>
@@ -715,10 +897,10 @@ final class OrganizationController extends BaseController
                                     <?php endif; ?>
                                     <?php foreach ($activeAssets as $a): ?>
                                         <tr>
-                                            <td><a href="<?= url('asset', ['id' => $a['asset_id']]) ?>" class="fw-bold font-monospace"><?= e($a['asset_tag']) ?></a></td>
+                                            <td class="text-nowrap"><a href="<?= url('asset', ['id' => $a['asset_id']]) ?>" class="fw-bold font-monospace"><?= e($a['asset_tag']) ?></a></td>
                                             <td><?= e($a['asset_name']) ?></td>
                                             <td><?= e($a['category_name']) ?></td>
-                                            <td><?= e($a['assigned_at']) ?></td>
+                                            <td class="text-nowrap"><?= e($a['assigned_at']) ?></td>
                                             <td><span class="badge text-bg-light border"><?= e($a['condition_out']) ?></span></td>
                                             <td>
                                                 <form method="post" action="<?= url('return-asset') ?>" class="d-flex gap-1">
@@ -762,17 +944,101 @@ final class OrganizationController extends BaseController
                                     <?php endif; ?>
                                     <?php foreach ($historyAssets as $h): ?>
                                         <tr>
-                                            <td><a href="<?= url('asset', ['id' => $h['asset_id']]) ?>" class="font-monospace"><?= e($h['asset_tag']) ?></a></td>
+                                            <td class="text-nowrap"><a href="<?= url('asset', ['id' => $h['asset_id']]) ?>" class="font-monospace"><?= e($h['asset_tag']) ?></a></td>
                                             <td><?= e($h['asset_name']) ?></td>
                                             <td><?= e($h['category_name']) ?></td>
-                                            <td><?= e($h['assigned_at']) ?></td>
-                                            <td><?= e($h['returned_at']) ?></td>
+                                            <td class="text-nowrap"><?= e($h['assigned_at']) ?></td>
+                                            <td class="text-nowrap"><?= e($h['returned_at']) ?></td>
                                             <td><span class="badge text-bg-light border"><?= e($h['condition_in'] ?? '—') ?></span></td>
                                         </tr>
                                     <?php endforeach; ?>
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Edit Employee Profile Modal -->
+            <div class="modal fade" id="editProfileEmployeeModal" tabindex="-1">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title fw-bold">Edit Employee: <?= e($emp['name']) ?></h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        </div>
+                        <form method="post" action="<?= url('employee-update') ?>">
+                            <div class="modal-body">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="id" value="<?= (int)$emp['id'] ?>">
+                                <input type="hidden" name="return_to" value="employee">
+
+                                <div class="row g-3 mb-3">
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Employee ID / Code</label>
+                                        <input class="form-control font-monospace text-uppercase" name="employee_code" value="<?= e($emp['employee_code']) ?>" required>
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Employment Status</label>
+                                        <select class="form-select" name="status">
+                                            <option value="active" <?= $emp['status'] === 'active' ? 'selected' : '' ?>>Active</option>
+                                            <option value="inactive" <?= $emp['status'] === 'inactive' ? 'selected' : '' ?>>Inactive</option>
+                                            <option value="terminated" <?= $emp['status'] === 'terminated' ? 'selected' : '' ?>>Terminated</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label">Full Name</label>
+                                    <input class="form-control" name="name" value="<?= e($emp['name']) ?>" required>
+                                </div>
+
+                                <div class="row g-3 mb-3">
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Email Address</label>
+                                        <input class="form-control" type="email" name="email" value="<?= e($emp['email'] ?? '') ?>">
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Phone Number</label>
+                                        <input class="form-control" name="phone" value="<?= e($emp['phone'] ?? '') ?>">
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label">Job Title / Designation</label>
+                                    <input class="form-control" name="job_title" value="<?= e($emp['job_title'] ?? '') ?>">
+                                </div>
+
+                                <div class="row g-3">
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Primary Office / Branch</label>
+                                        <select class="form-select" name="branch_id">
+                                            <option value="">Select Branch...</option>
+                                            <?php foreach ($branches as $b): ?>
+                                                <option value="<?= $b['id'] ?>" <?= (int)$b['id'] === (int)($emp['branch_id'] ?? 0) ? 'selected' : '' ?>>
+                                                    <?= e($b['name']) ?> (<?= e($b['code']) ?>)
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-sm-6">
+                                        <label class="form-label">Department</label>
+                                        <select class="form-select" name="department_id">
+                                            <option value="">Select Department...</option>
+                                            <?php foreach ($departments as $d): ?>
+                                                <option value="<?= $d['id'] ?>" <?= (int)$d['id'] === (int)($emp['department_id'] ?? 0) ? 'selected' : '' ?>>
+                                                    <?= e($d['name']) ?>
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-primary">Save Changes</button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             </div>
@@ -797,7 +1063,7 @@ final class OrganizationController extends BaseController
 
         Router::layout('Branch Management', function () use ($branches) { ?>
             <div class="row g-4">
-                <div class="col-lg-4">
+                <div class="col-12 col-lg-4">
                     <div class="card shadow-sm">
                         <div class="card-header bg-white fw-bold">Add New Branch</div>
                         <div class="card-body">
@@ -829,7 +1095,7 @@ final class OrganizationController extends BaseController
                         </div>
                     </div>
                 </div>
-                <div class="col-lg-8">
+                <div class="col-12 col-lg-8">
                     <div class="card shadow-sm">
                         <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
                             <span>Registered Office Locations</span>
@@ -895,7 +1161,7 @@ final class OrganizationController extends BaseController
 
         Router::layout('Department Management', function () use ($departments) { ?>
             <div class="row g-4">
-                <div class="col-lg-4">
+                <div class="col-12 col-lg-4">
                     <div class="card shadow-sm">
                         <div class="card-header bg-white fw-bold">Add Department</div>
                         <div class="card-body">
@@ -910,7 +1176,7 @@ final class OrganizationController extends BaseController
                         </div>
                     </div>
                 </div>
-                <div class="col-lg-8">
+                <div class="col-12 col-lg-8">
                     <div class="card shadow-sm">
                         <div class="card-header bg-white fw-bold">Company Departments</div>
                         <div class="table-responsive">
@@ -971,7 +1237,7 @@ final class OrganizationController extends BaseController
 
         Router::layout('User & Access Management', function () use ($users, $roles, $uid) { ?>
             <div class="row g-4">
-                <div class="col-lg-4">
+                <div class="col-12 col-lg-4">
                     <div class="card shadow-sm">
                         <div class="card-header bg-white fw-bold">Create User Account</div>
                         <div class="card-body">
@@ -1004,7 +1270,7 @@ final class OrganizationController extends BaseController
                     </div>
                 </div>
 
-                <div class="col-lg-8">
+                <div class="col-12 col-lg-8">
                     <div class="card shadow-sm">
                         <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
                             <span>System Operators &amp; Administrators</span>
@@ -1053,7 +1319,7 @@ final class OrganizationController extends BaseController
                                                 </div>
 
                                                 <div class="modal fade" id="pwModal<?= $u['id'] ?>" tabindex="-1">
-                                                    <div class="modal-dialog modal-sm">
+                                                    <div class="modal-dialog modal-sm modal-dialog-centered">
                                                         <div class="modal-content">
                                                             <div class="modal-header">
                                                                 <h6 class="modal-title fw-bold">Reset Password</h6>

@@ -221,6 +221,9 @@
                     <a href="<?= url('allocation-forms') ?>" class="menu-item <?= $activePage === 'allocation-forms' ? 'active' : '' ?>">
                         <i class="bi bi-file-earmark-check"></i> Allocation Forms
                     </a>
+                    <a href="<?= url('clearance') ?>" class="menu-item <?= $activePage === 'clearance' ? 'active' : '' ?>">
+                        <i class="bi bi-person-check"></i> IT Clearance
+                    </a>
                     <a href="<?= url('transfers') ?>" class="menu-item <?= $activePage === 'transfers' ? 'active' : '' ?>">
                         <i class="bi bi-truck"></i> Branch Transfers
                     </a>
@@ -228,21 +231,21 @@
                         <i class="bi bi-upc-scan"></i> Scan Barcode
                     </a>
 
-                    <div class="menu-header">Procurement & Care</div>
+                    <div class="menu-header">Procurement &amp; Care</div>
                     <a href="<?= url('purchases') ?>" class="menu-item <?= $activePage === 'purchases' ? 'active' : '' ?>">
-                        <i class="bi bi-cart3"></i> Procurement & POs
+                        <i class="bi bi-cart3"></i> Procurement &amp; POs
                     </a>
                     <a href="<?= url('warranties') ?>" class="menu-item <?= $activePage === 'warranties' ? 'active' : '' ?>">
                         <i class="bi bi-shield-check"></i> Warranties
                     </a>
                     <a href="<?= url('maintenance') ?>" class="menu-item <?= $activePage === 'maintenance' ? 'active' : '' ?>">
-                        <i class="bi bi-tools"></i> Maintenance & Repairs
+                        <i class="bi bi-tools"></i> Maintenance &amp; Repairs
                     </a>
                     <a href="<?= url('inventory') ?>" class="menu-item <?= $activePage === 'inventory' ? 'active' : '' ?>">
                         <i class="bi bi-clipboard-check"></i> Audit Sessions
                     </a>
 
-                    <div class="menu-header">Directory & Fleet</div>
+                    <div class="menu-header">Directory &amp; Fleet</div>
                     <a href="<?= url('employees') ?>" class="menu-item <?= $activePage === 'employees' ? 'active' : '' ?>">
                         <i class="bi bi-people"></i> Employees
                     </a>
@@ -253,15 +256,15 @@
                         <i class="bi bi-diagram-3"></i> Departments
                     </a>
                     <a href="<?= url('categories') ?>" class="menu-item <?= $activePage === 'categories' ? 'active' : '' ?>">
-                        <i class="bi bi-tags"></i> Categories & Specs
+                        <i class="bi bi-tags"></i> Categories &amp; Specs
                     </a>
                     <a href="<?= url('vendors') ?>" class="menu-item <?= $activePage === 'vendors' ? 'active' : '' ?>">
                         <i class="bi bi-shop"></i> Vendors
                     </a>
 
-                    <div class="menu-header">Data & Admin</div>
+                    <div class="menu-header">Data &amp; Admin</div>
                     <a href="<?= url('reports') ?>" class="menu-item <?= $activePage === 'reports' ? 'active' : '' ?>">
-                        <i class="bi bi-file-earmark-bar-graph"></i> Reports & Labels
+                        <i class="bi bi-file-earmark-bar-graph"></i> Reports &amp; Labels
                     </a>
                     <a href="<?= url('import') ?>" class="menu-item <?= $activePage === 'import' ? 'active' : '' ?>">
                         <i class="bi bi-file-earmark-spreadsheet"></i> Bulk Excel Import

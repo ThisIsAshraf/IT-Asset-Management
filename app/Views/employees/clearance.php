@@ -7,14 +7,27 @@
  * @var array $historyAssets
  */
 ?>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <a href="<?= url('clearance') ?>" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-arrow-left me-1"></i> All Employees Clearance
+    </a>
+    <?php if (($_SESSION['user']['role'] ?? '') === 'Super Admin'): ?>
+        <a href="<?= url('settings') ?>#clearanceTemplateSection" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-sliders me-1"></i> Customize Certificate
+        </a>
+    <?php endif; ?>
+</div>
+
 <div class="row g-4">
-    <div class="col-lg-4">
+    <div class="col-12 col-lg-4">
         <div class="card shadow-sm mb-4">
             <div class="card-body">
-                <span class="badge text-bg-<?= $isCleared ? 'success' : 'danger' ?> float-end fs-6">
-                    <?= $isCleared ? 'CLEARED' : 'ASSETS OUTSTANDING' ?>
-                </span>
-                <h4 class="card-title fw-bold"><?= e($emp['name']) ?></h4>
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                    <h4 class="card-title fw-bold mb-0"><?= e($emp['name']) ?></h4>
+                    <span class="badge text-bg-<?= $isCleared ? 'success' : 'danger' ?> flex-shrink-0">
+                        <?= $isCleared ? 'CLEARED' : 'ASSETS OUTSTANDING' ?>
+                    </span>
+                </div>
                 <div class="text-secondary mb-3"><?= e($emp['job_title'] ?? 'Staff') ?></div>
                 <ul class="list-group list-group-flush small">
                     <li class="list-group-item d-flex justify-content-between px-0">
@@ -34,7 +47,7 @@
                 <hr>
                 <?php if ($isCleared): ?>
                     <a class="btn btn-outline-success w-100" href="<?= url('clearance-print', ['id' => $emp['id']]) ?>" target="_blank">
-                        Print Official Clearance Certificate
+                        <i class="bi bi-printer me-1"></i> Print Official Clearance Certificate
                     </a>
                 <?php else: ?>
                     <button class="btn btn-secondary w-100" disabled>Clear All Devices First</button>
@@ -43,9 +56,9 @@
         </div>
     </div>
 
-    <div class="col-lg-8">
+    <div class="col-12 col-lg-8">
         <div class="card shadow-sm mb-4">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+            <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span>Outstanding Devices In Custody (<?= count($activeAssets) ?>)</span>
                 <?php if (!$isCleared): ?>
                     <span class="badge text-bg-danger">Return Required</span>
@@ -71,11 +84,11 @@
                             <tbody>
                                 <?php foreach ($activeAssets as $a): ?>
                                     <tr>
-                                        <td><span class="font-monospace fw-bold"><?= e($a['asset_tag']) ?></span></td>
+                                        <td class="text-nowrap"><span class="font-monospace fw-bold"><?= e($a['asset_tag']) ?></span></td>
                                         <td><?= e($a['asset_name']) ?></td>
                                         <td><?= e($a['category_name']) ?></td>
                                         <td class="font-monospace small"><?= e($a['serial_number'] ?? 'N/A') ?></td>
-                                        <td><?= e($a['assigned_at']) ?></td>
+                                        <td class="text-nowrap"><?= e($a['assigned_at']) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>
@@ -96,7 +109,7 @@
         </div>
 
         <div class="card shadow-sm">
-            <div class="card-header bg-white fw-bold">Handover & Return History</div>
+            <div class="card-header bg-white fw-bold">Handover &amp; Return History</div>
             <div class="table-responsive">
                 <table class="table table-sm table-hover align-middle mb-0">
                     <thead>
@@ -116,9 +129,9 @@
                         <?php endif; ?>
                         <?php foreach ($historyAssets as $h): ?>
                             <tr>
-                                <td><span class="font-monospace"><?= e($h['asset_tag']) ?></span></td>
+                                <td class="text-nowrap"><span class="font-monospace"><?= e($h['asset_tag']) ?></span></td>
                                 <td><?= e($h['asset_name']) ?></td>
-                                <td><?= e($h['returned_at']) ?></td>
+                                <td class="text-nowrap"><?= e($h['returned_at']) ?></td>
                                 <td><span class="badge text-bg-light border"><?= e($h['condition_in'] ?? '—') ?></span></td>
                                 <td class="small text-secondary"><?= e($h['return_notes'] ?? '—') ?></td>
                             </tr>
