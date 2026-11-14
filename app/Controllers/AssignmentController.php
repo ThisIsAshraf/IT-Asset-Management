@@ -275,7 +275,7 @@ final class AssignmentController extends BaseController
                         <div class="col-12 col-sm-6 text-sm-end">
                             <div><strong>Branch:</strong> <?= e($emp['branch_name'] ?? '—') ?> (<?= e($emp['branch_code'] ?? '—') ?>)</div>
                             <div><strong>Department:</strong> <?= e($emp['department_name'] ?? '—') ?></div>
-                            <div><strong>Clearance Date:</strong> <?= date('F d, Y') ?></div>
+                            <div><strong>Clearance Date:</strong> <?= e(format_dt(date('Y-m-d'), false)) ?> and <?= !empty($r['returned_at']) ? e(format_dt($r['returned_at'])) : 'Handed over' ?></div>
                         </div>
                     </div>
 
@@ -303,7 +303,7 @@ final class AssignmentController extends BaseController
                                         <td class="font-monospace fw-bold text-nowrap"><?= e($r['asset_tag']) ?></td>
                                         <td><?= e($r['asset_name']) ?> (<?= e($r['category_name']) ?>)</td>
                                         <td class="font-monospace"><?= e($r['serial_number'] ?? '—') ?></td>
-                                        <td class="text-nowrap"><?= e($r['returned_at'] ?? 'Handed over') ?></td>
+                                        <td class="text-nowrap"><?= !empty($r['returned_at']) ? e(format_dt($r['returned_at'])) : 'Handed over' ?></td>
                                         <td><?= ucfirst(e($r['condition_in'] ?? 'Good')) ?></td>
                                     </tr>
                                 <?php endforeach; ?>

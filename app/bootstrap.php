@@ -19,6 +19,9 @@ define('APP_KEY', $_ENV['APP_KEY'] ?? 'change-this-secret');
 
 require_once ROOT_PATH . '/app/Database.php';
 require_once ROOT_PATH . '/app/helpers.php';
+require_once ROOT_PATH . '/app/Database.php';
+require_once ROOT_PATH . '/app/helpers.php';
+date_default_timezone_set(app_timezone());
 require_once ROOT_PATH . '/app/Auth.php';
 require_once ROOT_PATH . '/app/UploadService.php';
 require_once ROOT_PATH . '/app/ImportService.php';

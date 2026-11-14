@@ -400,7 +400,7 @@ final class Exports
                     <td>
                         <div class="title"><?= htmlspecialchars($companyName) ?></div>
                         <div class="subtitle"><?= htmlspecialchars($reportTitle) ?></div>
-                        <div class="meta">Exported on <?= date('Y-m-d H:i:s') ?> UTC | Total Records: <?= count($rows) ?> | Columns: <?= count($selectedCols) ?></div>
+                        <div class="meta">Exported on <?= htmlspecialchars(format_dt(gmdate('Y-m-d H:i:s'))) ?> (<?= htmlspecialchars(tz_label()) ?>) | Total Records: <?= count($rows) ?> | Columns: <?= count($selectedCols) ?></div>
                     </td>
                     <?php if ($logoDataUri !== ''): ?>
                         <td style="text-align: right; width: 180px;">
@@ -409,7 +409,8 @@ final class Exports
                     <?php endif; ?>
                 </tr>
             </table>
-
+            <div class="meta">Exported on <?= htmlspecialchars(format_dt(gmdate('Y-m-d H:i:s'))) ?> (<?= htmlspecialchars(tz_label()) ?>) | Total Records: <?= count($rows) ?> | Columns: <?= count($selectedCols) ?></div>
+            ```[cite: 10]
             <table class="data-table">
                 <thead>
                     <tr>

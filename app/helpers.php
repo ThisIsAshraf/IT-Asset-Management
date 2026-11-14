@@ -119,3 +119,54 @@ function setting(string $key, ?string $default = null): ?string
 
     return $settingsCache[$key] ?? $default;
 }
+
+function app_timezone(): string
+{
+    $tz = trim((string)setting('app_timezone', 'UTC'));
+    if ($tz !== '' && in_array($tz, timezone_identifiers_list(), true)) {
+        return $tz;
+    }
+    return 'UTC';
+}
+
+function tz_label(): string
+{
+    try {
+        $dt = new \DateTimeImmutable('now', new \DateTimeZone(app_timezone()));
+        return $dt->format('T');
+    } catch (\Throwable $e) {
+        return 'UTC';
+    }
+}
+
+/**
+ * Convert a stored UTC timestamp/date into the configured admin timezone and format.
+ */
+function format_dt(?string $value, bool $includeTime = true): string
+{
+    if ($value === null || trim($value) === '') {
+        return '—';
+    }
+
+    $raw        = trim($value);
+    $dateFormat = trim((string)setting('app_date_format', 'Y-m-d')) ?: 'Y-m-d';
+    $timeFormat = trim((string)setting('app_time_format', 'H:i:s')) ?: 'H:i:s';
+    $targetTz   = new \DateTimeZone(app_timezone());
+
+    try {
+        // Pure date strings (YYYY-MM-DD) do not carry a clock hour to shift across timezones
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw)) {
+            $dt = new \DateTimeImmutable($raw . ' 00:00:00', $targetTz);
+            return $dt->format($dateFormat);
+        }
+
+        $dt = new \DateTimeImmutable($raw, new \DateTimeZone('UTC'));
+        $dt = $dt->setTimezone($targetTz);
+
+        return $includeTime
+            ? $dt->format($dateFormat . ' ' . $timeFormat)
+            : $dt->format($dateFormat);
+    } catch (\Throwable $e) {
+        return $raw;
+    }
+}

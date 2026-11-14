@@ -675,7 +675,7 @@ final class DashboardReportController extends BaseController
         fwrite($out, "\xEF\xBB\xBF");
         fputcsv($out, [
             'Log ID',
-            'Timestamp (UTC)',
+            'Timestamp (' . tz_label() . ')',
             'Actor Name',
             'Actor Email',
             'Action',
@@ -890,7 +890,7 @@ final class DashboardReportController extends BaseController
                     <table class="table table-hover align-middle mb-0" style="font-size: 0.87rem;">
                         <thead>
                             <tr>
-                                <th>Timestamp (UTC)</th>
+                                <th>Timestamp (<?= e(tz_label()) ?>)</th>
                                 <th>Actor</th>
                                 <th>Action</th>
                                 <th>Target Record</th>
@@ -1036,7 +1036,7 @@ final class DashboardReportController extends BaseController
                         <div class="modal-body">
                             <ul class="list-group list-group-flush small mb-3">
                                 <li class="list-group-item d-flex justify-content-between px-0">
-                                    <span class="text-secondary">Timestamp (UTC)</span>
+                                    <span class="text-secondary">Timestamp (<?= e(tz_label()) ?>)</span>
                                     <span class="font-monospace fw-semibold" id="audModalTime"></span>
                                 </li>
                                 <li class="list-group-item d-flex justify-content-between px-0">

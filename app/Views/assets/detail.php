@@ -443,7 +443,7 @@
                 <?php endif; ?>
                 <?php foreach (($assetAuditLogs ?? []) as $log): ?>
                     <tr>
-                        <td class="font-monospace text-secondary small text-nowrap"><?= e($log['created_at']) ?></td>
+                        <td class="font-monospace text-secondary small text-nowrap"><?= e(format_dt($log['created_at'])) ?></td>
                         <td><span class="badge text-bg-light border text-capitalize"><?= e(str_replace('_', ' ', $log['action'])) ?></span></td>
                         <td class="text-nowrap"><?= e($log['user_name'] ?? 'System') ?></td>
                         <td class="font-monospace small"><?= e($log['ip_address'] ?? '—') ?></td>
