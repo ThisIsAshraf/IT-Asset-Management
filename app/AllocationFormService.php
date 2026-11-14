@@ -14,7 +14,7 @@ final class AllocationFormService
 {
     public const DEFAULT_DECLARATION = "I hereby agree that I have received the above-mentioned equipment in sound condition, without any defect except that mentioned above. I also acknowledge that I have read and understood the Asset Guideline of the company, and agree to all the terms mentioned there. The equipment assigned to me will be my sole responsibility, and in case of any breach of the Guideline, I will be solely responsible to pay any compensation decided by the company as per the guideline. Any servicing, repair, maintenance, upgrade of hardware, replacement attempted by me will be considered as direct breach of the guideline. I will be bound to return the device at the time of my separation, or anytime the company asks it back.";
 
-    public const DEFAULT_EMAIL_SUBJECT = "Action Required: IT Equipment Allocation & Handover Form — {{employee_name}}";
+    public const DEFAULT_EMAIL_SUBJECT = "Action Required: IT Equipment Allocation & Handover Form - {{employee_name}}";
 
     public const DEFAULT_EMAIL_BODY = "Hello {{employee_name}},\n\n"
         . "Please review and digitally sign your IT Equipment Allocation Form for the following assigned hardware:\n\n"
