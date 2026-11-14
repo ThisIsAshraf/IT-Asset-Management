@@ -98,20 +98,43 @@ final class AssetController extends BaseController
         $tStmt->execute([$id]);
         $transfers = $tStmt->fetchAll();
 
-        // 8. Fetch asset-specific audit trail logs
+        // 8. Fetch asset-specific audit trail logs (supports both `entity`/`metadata` and legacy `entity_type`/`details` columns)
         try {
             $cols    = $pdo->query("SHOW COLUMNS FROM audit_logs")->fetchAll(PDO::FETCH_COLUMN);
-            $typeCol = in_array('entity_type', $cols, true) ? 'entity_type' : (in_array('target_type', $cols, true) ? 'target_type' : (in_array('table_name', $cols, true) ? 'table_name' : null));
-            $idCol   = in_array('entity_id', $cols, true) ? 'entity_id' : (in_array('target_id', $cols, true) ? 'target_id' : (in_array('row_id', $cols, true) ? 'row_id' : null));
+            $typeCol = in_array('entity', $cols, true) ? 'entity'
+                : (in_array('entity_type', $cols, true) ? 'entity_type'
+                    : (in_array('target_type', $cols, true) ? 'target_type' : null));
+            $idCol   = in_array('entity_id', $cols, true) ? 'entity_id'
+                : (in_array('target_id', $cols, true) ? 'target_id' : null);
+            $metaCol = in_array('metadata', $cols, true) ? 'metadata'
+                : (in_array('details', $cols, true) ? 'details' : null);
+
+            $metaSelect = $metaCol ? "al.`{$metaCol}` AS details" : "NULL AS details";
 
             if ($typeCol && $idCol) {
-                $auditStmt = $pdo->prepare("SELECT al.*, u.name AS user_name FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE al.`{$typeCol}` = 'asset' AND al.`{$idCol}` = ? ORDER BY al.id DESC LIMIT 30");
+                $auditStmt = $pdo->prepare("
+                    SELECT al.*, {$metaSelect}, u.name AS user_name
+                    FROM audit_logs al
+                    LEFT JOIN users u ON u.id = al.user_id
+                    WHERE al.`{$typeCol}` = 'asset' AND al.`{$idCol}` = ?
+                    ORDER BY al.id DESC
+                    LIMIT 30
+                ");
                 $auditStmt->execute([$id]);
                 $assetAuditLogs = $auditStmt->fetchAll();
-            } else {
-                $auditStmt = $pdo->prepare("SELECT al.*, u.name AS user_name FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id WHERE al.details LIKE ? ORDER BY al.id DESC LIMIT 30");
+            } elseif ($metaCol) {
+                $auditStmt = $pdo->prepare("
+                    SELECT al.*, {$metaSelect}, u.name AS user_name
+                    FROM audit_logs al
+                    LEFT JOIN users u ON u.id = al.user_id
+                    WHERE al.`{$metaCol}` LIKE ?
+                    ORDER BY al.id DESC
+                    LIMIT 30
+                ");
                 $auditStmt->execute(['%"asset_id":' . $id . '%']);
                 $assetAuditLogs = $auditStmt->fetchAll();
+            } else {
+                $assetAuditLogs = [];
             }
         } catch (Throwable $e) {
             $assetAuditLogs = [];
@@ -243,15 +266,15 @@ final class AssetController extends BaseController
         $rows = $s->fetchAll();
 
         Router::layout('Asset Register', function () use ($rows, $search) { ?>
-            <div class="d-flex justify-content-between mb-3">
-                <form class="d-flex gap-2">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-2 mb-3">
+                <form class="d-flex gap-2 flex-grow-1" style="max-width: 480px;">
                     <input type="hidden" name="page" value="assets">
                     <input class="form-control" name="q" value="<?= e($search) ?>" placeholder="Search asset ID, legacy tag, serial, employee...">
                     <button class="btn btn-outline-secondary">Search</button>
                 </form>
-                <div class="d-flex gap-2">
-                    <a class="btn btn-outline-primary" href="<?= url('import') ?>">Bulk Import</a>
-                    <a class="btn btn-primary" href="<?= url('asset-create') ?>">Add Asset</a>
+                <div class="d-flex flex-wrap gap-2">
+                    <a class="btn btn-outline-primary flex-fill flex-md-grow-0" href="<?= url('import') ?>">Bulk Import</a>
+                    <a class="btn btn-primary flex-fill flex-md-grow-0" href="<?= url('asset-create') ?>">Add Asset</a>
                 </div>
             </div>
             <div class="card shadow-sm">
@@ -270,7 +293,7 @@ final class AssetController extends BaseController
                         <tbody>
                             <?php foreach ($rows as $r): ?>
                                 <tr>
-                                    <td>
+                                    <td class="text-nowrap">
                                         <a href="<?= url('asset', ['id' => $r['id']]) ?>" class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></a>
                                         <?php if (!empty($r['previous_asset_tag'])): ?>
                                             <div class="small text-secondary font-monospace">Prev: <?= e($r['previous_asset_tag']) ?></div>

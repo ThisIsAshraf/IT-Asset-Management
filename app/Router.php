@@ -65,6 +65,11 @@ final class Router
             return;
         }
 
+        if ($page === 'export-audit-csv') {
+            \App\Controllers\DashboardReportController::exportAuditCsv();
+            return;
+        }
+
         if ($page === 'import-template') {
             Auth::requireLogin();
             ImportService::downloadTemplate();
@@ -422,6 +427,11 @@ final class Router
 
         if ($page === 'settings-test-smtp') {
             \App\Controllers\SettingsController::sendTestMail();
+            return;
+        }
+
+        if ($page === 'audit-logs-clear') {
+            \App\Controllers\DashboardReportController::clearAuditLogs();
             return;
         }
 
