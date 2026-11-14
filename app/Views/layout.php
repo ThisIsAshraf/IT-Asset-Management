@@ -291,6 +291,29 @@
                             <i class="bi bi-list fs-5"></i>
                         </button>
                         <h5 class="mb-0 fw-bold text-dark text-truncate"><?= e($title) ?></h5>
+                        <header class="top-navbar">
+                            <div class="d-flex align-items-center gap-2 min-w-0">
+                                <button type="button" class="btn btn-sm btn-outline-secondary d-lg-none flex-shrink-0" id="sidebarToggleBtn" aria-label="Open navigation">
+                                    <i class="bi bi-list fs-5"></i>
+                                </button>
+                                <h5 class="mb-0 fw-bold text-dark text-truncate"><?= e($title) ?></h5>
+                            </div>
+                            <div class="d-flex align-items-center gap-2 gap-sm-3 flex-shrink-0">
+                                <form method="get" class="d-none d-md-flex align-items-center" style="width: 240px;">
+                                    <input type="hidden" name="page" value="assets">
+                                    <div class="input-group input-group-sm">
+                                        <span class="input-group-text bg-light border-end-0 text-secondary"><i class="bi bi-search"></i></span>
+                                        <input type="text" name="q" class="form-control bg-light border-start-0" placeholder="Quick search assets...">
+                                    </div>
+                                </form>
+                                <span class="badge bg-light text-dark border px-2 py-1 d-none d-sm-inline-flex align-items-center">
+                                    <i class="bi bi-person-circle me-1"></i> <?= e($user['name']) ?> (<?= e($user['role_name'] ?? 'Admin') ?>)
+                                </span>
+                                <a href="<?= url('logout') ?>" class="btn btn-sm btn-outline-danger">
+                                    <i class="bi bi-box-arrow-right"></i> <span class="d-none d-md-inline">Logout</span>
+                                </a>
+                            </div>
+                        </header>
                     </div>
                     <div class="d-flex align-items-center gap-2 gap-sm-3 flex-shrink-0">
                         <span class="badge bg-light text-dark border px-2 py-1 d-none d-sm-inline-flex align-items-center">
