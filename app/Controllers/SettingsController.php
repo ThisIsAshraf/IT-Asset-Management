@@ -603,6 +603,10 @@ final class SettingsController extends BaseController
                             <h6 class="mb-0 fw-bold">Quick Section Jump</h6>
                         </div>
                         <div class="list-group list-group-flush small">
+                            <a href="#datetimeSection" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-clock me-2 text-primary"></i> Date, Time &amp; Timezone</span>
+                                <i class="bi bi-chevron-right text-secondary"></i>
+                            </a>
                             <a href="#brandingSection" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
                                 <span><i class="bi bi-palette me-2 text-primary"></i> Branding &amp; Sidebar Theme</span>
                                 <i class="bi bi-chevron-right text-secondary"></i>
