@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../app/bootstrap.php';
 
 use App\AllocationFormService;
+use App\Controllers\SettingsController;
 use App\Database;
 
 $pdo = Database::pdo();
@@ -49,6 +50,39 @@ foreach ($tables as $t) {
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 echo "✓ Previous tables wiped cleanly.\n";
 
+// 0. Ensure baseline system_settings defaults exist (without overwriting existing branding/SMTP)
+try {
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS system_settings (
+            `key` VARCHAR(100) PRIMARY KEY,
+            `value` TEXT NULL,
+            `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    ");
+    $defaultSettings = [
+        'app_name'                  => 'NSG IT Assets Management',
+        'app_timezone'              => 'Asia/Dhaka',
+        'app_date_format'           => 'Y-m-d',
+        'app_time_format'           => 'h:i:s A',
+        'clearance_show_logo'       => '1',
+        'clearance_logo_height'     => '56',
+        'clearance_company_header'  => 'NOOR STAFFING GROUP',
+        'clearance_cert_title'      => 'IT ASSET CLEARANCE & HANDOVER CERTIFICATE',
+        'clearance_accent_color'    => '#1e293b',
+        'clearance_table_header_bg' => '#f1f5f9',
+        'clearance_statement'       => SettingsController::DEFAULT_CLEARANCE_STATEMENT,
+        'clearance_left_sig_label'  => 'IT Administrator Signature',
+        'clearance_right_sig_label' => 'Employee Signature',
+    ];
+    $setStmt = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
+    foreach ($defaultSettings as $sk => $sv) {
+        $setStmt->execute([$sk, $sv]);
+    }
+    echo "✓ Default system settings verified.\n";
+} catch (\Throwable $e) {
+    echo "! Skipped system_settings defaults: " . $e->getMessage() . "\n";
+}
+
 // 1. Roles
 $pdo->exec("
     INSERT INTO roles (id, name) VALUES
@@ -92,14 +126,14 @@ $userInsert->execute([2, 'Dhaka IT Lead', 'it.dhk@noorstaffing.com', $pwHash, 2]
 $userInsert->execute([3, 'NYC Support Specialist', 'it.nyc@noorstaffing.com', $pwHash, 2]);
 echo "✓ Users seeded (admin@noorstaffing.com / admin123).\n";
 
-// 5. Employees
+// 5. Employees (Aligned with NSG-[BRANCH]-[DEPT]-[SEQ] convention)
 $employees = [
-    ['NSG-EMP-101', 'Zubair Hossain', 'zubair.hossain@noorstaffing.com', '+880 1711-000101', 1, 1, 'Senior Systems Engineer'],
-    ['NSG-EMP-102', 'Afsana Begum', 'afsana.begum@noorstaffing.com', '+880 1819-000102', 2, 1, 'Talent Acquisition Manager'],
-    ['NSG-EMP-103', 'Tanvir Ahmed', 'tanvir.ahmed@noorstaffing.com', '+880 1912-000103', 3, 1, 'Senior Financial Analyst'],
-    ['NSG-EMP-201', 'Michael Reynolds', 'm.reynolds@noorstaffing.com', '+1 212-555-0201', 4, 2, 'Managing Director'],
-    ['NSG-EMP-202', 'Sarah Jenkins', 's.jenkins@noorstaffing.com', '+1 212-555-0202', 5, 2, 'Lead Staffing Consultant'],
-    ['NSG-EMP-301', 'Maria Santos', 'm.santos@noorstaffing.com', '+63 2-8123-4567', 5, 3, 'Technical Recruiter'],
+    ['NSG-DHK-IT-001',  'Zubair Hossain',   'zubair.hossain@noorstaffing.com', '+880 1711-000101', 1, 1, 'Senior Systems Engineer'],
+    ['NSG-DHK-HRT-001', 'Afsana Begum',     'afsana.begum@noorstaffing.com',   '+880 1819-000102', 2, 1, 'Talent Acquisition Manager'],
+    ['NSG-DHK-FA-001',  'Tanvir Ahmed',     'tanvir.ahmed@noorstaffing.com',   '+880 1912-000103', 3, 1, 'Senior Financial Analyst'],
+    ['NSG-NYC-EM-001',  'Michael Reynolds', 'm.reynolds@noorstaffing.com',     '+1 212-555-0201',  4, 2, 'Managing Director'],
+    ['NSG-NYC-CRO-001', 'Sarah Jenkins',    's.jenkins@noorstaffing.com',      '+1 212-555-0202',  5, 2, 'Lead Staffing Consultant'],
+    ['NSG-MNL-CRO-001', 'Maria Santos',     'm.santos@noorstaffing.com',       '+63 2-8123-4567',  5, 3, 'Technical Recruiter'],
 ];
 
 $empStmt = $pdo->prepare("
@@ -110,7 +144,7 @@ $empStmt = $pdo->prepare("
 foreach ($employees as $e) {
     $empStmt->execute($e);
 }
-echo "✓ Employees seeded.\n";
+echo "✓ Employees seeded with NSG-[BRANCH]-[DEPT]-[SEQ] codes.\n";
 
 // 6. Asset Categories
 $pdo->exec("
@@ -165,7 +199,7 @@ $pdo->exec("
 ");
 echo "✓ Purchase orders seeded.\n";
 
-// 10. Assets (includes optional previous_asset_tag values from legacy Google Sheet)
+// 10. Assets
 $assets = [
     [1, 'NSG-DHK-100001', 'NSGBD-LAP-0011', 'Dell Latitude 5450', 1, 1, 1, 'Dell', 'Latitude 5450', '5CD2410XYZ', 1250.00, 'USD', 'good', 'assigned', 'Primary engineer laptop', '2026-01-15 10:00:00'],
     [2, 'NSG-DHK-100002', 'NSGBD-LAP-0012', 'Dell Latitude 5450', 1, 1, 1, 'Dell', 'Latitude 5450', '5CD2411ABC', 1250.00, 'USD', 'good', 'assigned', 'HR manager work machine', '2026-01-15 10:00:00'],
@@ -186,7 +220,6 @@ foreach ($assets as $a) {
     $astStmt->execute($a);
 }
 
-// Sync asset_counters so nextAssetTag() continues cleanly from seeded counts
 $pdo->exec("
     INSERT INTO asset_counters (branch_id, category_id, last_number) VALUES
     (1, 1, 3),
@@ -246,9 +279,8 @@ foreach ($assignments as $asn) {
 }
 echo "✓ Active employee custody assignments linked.\n";
 
-// 13. Sample Allocation / Handover Forms (Single-Item Signed + Multi-Item Draft)
+// 13. Sample Allocation / Handover Forms
 try {
-    // Employee #1 (Zubair Hossain - 1 item, signed)
     $emp1     = $pdo->query("SELECT * FROM employees WHERE id = 1")->fetch(PDO::FETCH_ASSOC);
     $dev1     = AllocationFormService::getEmployeeAssignedDevices($pdo, 1);
     $payload1 = AllocationFormService::buildDefaultPayload($emp1, $dev1, 'Super Admin');
@@ -275,7 +307,6 @@ try {
         $hash1,
     ]);
 
-    // Employee #4 (Michael Reynolds - 2 items: Laptop + Monitor, multi-item draft)
     $emp4     = $pdo->query("SELECT * FROM employees WHERE id = 4")->fetch(PDO::FETCH_ASSOC);
     $dev4     = AllocationFormService::getEmployeeAssignedDevices($pdo, 4);
     $payload4 = AllocationFormService::buildDefaultPayload($emp4, $dev4, 'Super Admin');
@@ -319,14 +350,14 @@ $pdo->exec("
 ");
 echo "✓ Maintenance ticket #1 seeded.\n";
 
-// 16. Audit Logs
+// 16. Audit Logs (aligned with entity / entity_id / metadata columns)
 try {
     audit('system_initialized', 'system', 1, ['message' => 'Initial baseline schema configured']);
-    audit('create', 'purchase', 1, ['po_number' => 'PO-2026-DHK-001', 'vendor' => 'Star Tech']);
+    audit('create', 'purchase', 1, ['po_number' => 'PO-2026-DHK-001', 'vendor' => 'Star Tech & Engineering Ltd']);
     audit('create', 'asset', 1, ['asset_tag' => 'NSG-DHK-100001', 'name' => 'Dell Latitude 5450']);
     audit('assign', 'asset', 1, ['employee_id' => 1, 'condition' => 'good']);
 } catch (\Throwable $e) {
-    // If audit helper requires an active session, skip synthetic log seeding safely
+    // Safe fallback
 }
 echo "✓ Base audit trails initialized.\n";
 

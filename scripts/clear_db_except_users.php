@@ -11,10 +11,9 @@ echo "=======================================================\n";
 echo "NSG IT Assets: Clearing Database (Except Users & Roles)\n";
 echo "=======================================================\n";
 
-// Disable foreign key constraints so truncation order does not fail
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 
-// All tables to be wiped — 'users', 'roles', and 'system_settings' are intentionally excluded
+// 'users', 'roles', and 'system_settings' are intentionally preserved
 $tablesToClear = [
     'audit_logs',
     'allocation_forms',
@@ -48,11 +47,14 @@ foreach ($tablesToClear as $table) {
     }
 }
 
-// Re-enable foreign key constraints
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+
+// Record baseline reset event in audit_logs
+audit('database_reset', 'system', 1, ['mode' => 'clear_except_users_and_settings']);
 
 echo "\n-------------------------------------------------------\n";
 $userCount = (int)$pdo->query("SELECT COUNT(*) FROM `users`")->fetchColumn();
 echo "Preserved Users: {$userCount} user account(s) remain intact.\n";
+echo "Preserved Settings: Branding, SMTP, Timezone, and Templates kept.\n";
 echo "Database successfully cleaned!\n";
 echo "=======================================================\n";
