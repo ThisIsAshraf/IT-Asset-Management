@@ -364,7 +364,32 @@ final class OrganizationController extends BaseController
     }
 
     /**
-     * Provision a new portal user account with RBAC role assignment (?page=user-create).
+     * Resolve allowed sign-in mode for a user ('both' | 'google' | 'microsoft' | 'password').
+     */
+    public static function getUserAuthMode(int $userId): string
+    {
+        $mode = trim((string)setting('user_auth_mode_' . $userId, 'both'));
+        return in_array($mode, ['both', 'google', 'microsoft', 'password'], true) ? $mode : 'both';
+    }
+
+    /**
+     * Persist allowed sign-in mode for a user in system_settings.
+     */
+    private static function setUserAuthMode(PDO $pdo, int $userId, string $mode): void
+    {
+        if (!in_array($mode, ['both', 'google', 'microsoft', 'password'], true)) {
+            $mode = 'both';
+        }
+        $stmt = $pdo->prepare('
+            INSERT INTO system_settings (`key`, `value`)
+            VALUES (?, ?)
+            ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)
+        ');
+        $stmt->execute(['user_auth_mode_' . $userId, $mode]);
+    }
+
+    /**
+     * Provision a new portal user account with RBAC role & SSO assignment (?page=user-create).
      */
     public static function createUser(): void
     {
@@ -372,13 +397,26 @@ final class OrganizationController extends BaseController
 
         $pdo      = self::db();
         $name     = trim((string)($_POST['name'] ?? ''));
-        $email    = trim((string)($_POST['email'] ?? ''));
+        $email    = strtolower(trim((string)($_POST['email'] ?? '')));
         $password = (string)($_POST['password'] ?? '');
         $roleId   = (int)($_POST['role_id'] ?? 0);
         $branchId = (int)($_POST['branch_id'] ?? 0) ?: null;
+        $authMode = trim((string)($_POST['auth_mode'] ?? 'both'));
 
-        if ($name === '' || $email === '' || $password === '' || $roleId <= 0) {
-            flash('danger', 'Name, email, password, and role are required.');
+        if (!in_array($authMode, ['both', 'google', 'microsoft', 'password'], true)) {
+            $authMode = 'both';
+        }
+
+        $isSsoOnly = in_array($authMode, ['google', 'microsoft'], true);
+
+        if ($name === '' || $email === '' || $roleId <= 0) {
+            flash('danger', 'Full name, email address, and role permission are required.');
+            redirect(url('users'));
+            return;
+        }
+
+        if (!$isSsoOnly && strlen($password) < 6) {
+            flash('danger', 'Password (minimum 6 characters) is required unless Google-Only or Microsoft-Only sign-in is selected.');
             redirect(url('users'));
             return;
         }
@@ -390,13 +428,16 @@ final class OrganizationController extends BaseController
         }
 
         try {
-            $check = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+            $check = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)');
             $check->execute([$email]);
             if ($check->fetch()) {
                 throw new RuntimeException("A user with email [{$email}] already exists.");
             }
 
-            $hash = password_hash($password, PASSWORD_BCRYPT);
+            // For SSO-only accounts without a password, store a cryptographically random unguessable hash
+            $rawSecret = ($password !== '') ? $password : bin2hex(random_bytes(24));
+            $hash      = password_hash($rawSecret, PASSWORD_BCRYPT);
+
             $stmt = $pdo->prepare('
                 INSERT INTO users(name, email, password_hash, role_id, branch_id, is_active, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, 1, NOW(), NOW())
@@ -404,12 +445,48 @@ final class OrganizationController extends BaseController
             $stmt->execute([$name, $email, $hash, $roleId, $branchId]);
             $newId = (int)$pdo->lastInsertId();
 
-            audit('create', 'user', $newId, ['email' => $email, 'role_id' => $roleId]);
-            flash('success', "User account [{$name}] created successfully.");
+            self::setUserAuthMode($pdo, $newId, $authMode);
+
+            audit('create', 'user', $newId, ['email' => $email, 'role_id' => $roleId, 'auth_mode' => $authMode]);
+            flash('success', "User account [{$name}] created and enabled.");
         } catch (Throwable $e) {
             flash('danger', 'Failed to create user: ' . $e->getMessage());
         }
 
+        redirect(url('users'));
+    }
+
+    /**
+     * Update a user's RBAC role and allowed SSO sign-in method (?page=user-update-access).
+     */
+    public static function updateUserAccess(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $pdo      = self::db();
+        $uid      = self::userId();
+        $targetId = (int)($_POST['user_id'] ?? 0);
+        $roleId   = (int)($_POST['role_id'] ?? 0);
+        $authMode = trim((string)($_POST['auth_mode'] ?? 'both'));
+
+        if ($targetId <= 0 || $roleId <= 0) {
+            flash('danger', 'Invalid user or role selection.');
+            redirect(url('users'));
+            return;
+        }
+
+        if ($targetId === $uid && $roleId !== 1) {
+            flash('danger', 'You cannot remove Super Admin privileges from your own account.');
+            redirect(url('users'));
+            return;
+        }
+
+        $stmt = $pdo->prepare('UPDATE users SET role_id = ?, updated_at = NOW() WHERE id = ?');
+        $stmt->execute([$roleId, $targetId]);
+        self::setUserAuthMode($pdo, $targetId, $authMode);
+
+        audit('update_access', 'user', $targetId, ['role_id' => $roleId, 'auth_mode' => $authMode]);
+        flash('success', 'User role and sign-in permissions updated.');
         redirect(url('users'));
     }
 
@@ -463,6 +540,7 @@ final class OrganizationController extends BaseController
         flash('success', 'User password has been updated.');
         redirect(url('users'));
     }
+
 
     /**
      * Render the Employee Directory & Offboarding screen (?page=employees).
@@ -1248,12 +1326,22 @@ final class OrganizationController extends BaseController
                                     <input class="form-control" name="name" placeholder="e.g. Alex Johnson" required>
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label">Email Address (Login)</label>
-                                    <input class="form-control" type="email" name="email" placeholder="alex@noorstaffing.com" required>
+                                    <label class="form-label">Email Address (Gmail, Outlook, or Work)</label>
+                                    <input class="form-control" type="email" name="email" placeholder="name@gmail.com or name@outlook.com" required>
+                                    <div class="form-text">Supports personal Gmail, Outlook/Hotmail, Google Workspace, and M365 accounts.</div>
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label">Password</label>
-                                    <input class="form-control" type="password" name="password" minlength="6" placeholder="Min 6 characters" required>
+                                    <label class="form-label">Allowed Sign-In Method</label>
+                                    <select class="form-select" name="auth_mode" id="createUserAuthMode" onchange="toggleCreatePasswordField(this.value)">
+                                        <option value="both" selected>Password + Google / Microsoft SSO</option>
+                                        <option value="google">Google Account Only (No Password)</option>
+                                        <option value="microsoft">Microsoft Account Only (No Password)</option>
+                                        <option value="password">Local Password Only (Disable SSO)</option>
+                                    </select>
+                                </div>
+                                <div class="mb-3" id="createUserPwGroup">
+                                    <label class="form-label">Password <span class="text-secondary small" id="createUserPwHint">(Required)</span></label>
+                                    <input class="form-control" type="password" name="password" id="createUserPwInput" minlength="6" placeholder="Min 6 characters" required>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label">Role Permission</label>
@@ -1264,7 +1352,7 @@ final class OrganizationController extends BaseController
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <button class="btn btn-primary w-100">Create Account</button>
+                                <button class="btn btn-primary w-100">Create &amp; Enable Account</button>
                             </form>
                         </div>
                     </div>
@@ -1272,7 +1360,7 @@ final class OrganizationController extends BaseController
 
                 <div class="col-12 col-lg-8">
                     <div class="card shadow-sm">
-                        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                        <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <span>System Operators &amp; Administrators</span>
                             <span class="badge bg-secondary"><?= count($users) ?> Accounts</span>
                         </div>
@@ -1282,12 +1370,14 @@ final class OrganizationController extends BaseController
                                     <tr>
                                         <th>Name &amp; Email</th>
                                         <th>Role</th>
+                                        <th>Sign-In Access</th>
                                         <th>Status</th>
                                         <th>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <?php foreach ($users as $u): ?>
+                                        <?php $uAuthMode = self::getUserAuthMode((int)$u['id']); ?>
                                         <tr>
                                             <td>
                                                 <div class="fw-bold"><?= e($u['name']) ?></div>
@@ -1299,13 +1389,27 @@ final class OrganizationController extends BaseController
                                                 </span>
                                             </td>
                                             <td>
+                                                <?php if ($uAuthMode === 'both'): ?>
+                                                    <span class="badge text-bg-light border text-dark"><i class="bi bi-key me-1"></i>Password</span>
+                                                    <span class="badge text-bg-light border text-danger"><i class="bi bi-google me-1"></i>Google</span>
+                                                    <span class="badge text-bg-light border text-primary"><i class="bi bi-microsoft me-1"></i>Microsoft</span>
+                                                <?php elseif ($uAuthMode === 'google'): ?>
+                                                    <span class="badge text-bg-light border text-danger"><i class="bi bi-google me-1"></i>Google Only</span>
+                                                <?php elseif ($uAuthMode === 'microsoft'): ?>
+                                                    <span class="badge text-bg-light border text-primary"><i class="bi bi-microsoft me-1"></i>Microsoft Only</span>
+                                                <?php else: ?>
+                                                    <span class="badge text-bg-light border text-secondary"><i class="bi bi-key me-1"></i>Password Only</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td>
                                                 <?= $u['is_active']
                                                     ? '<span class="badge text-bg-success">Active</span>'
                                                     : '<span class="badge text-bg-secondary">Disabled</span>'
                                                 ?>
                                             </td>
                                             <td>
-                                                <div class="d-flex gap-1">
+                                                <div class="d-flex flex-wrap gap-1">
+                                                    <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#accessModal<?= $u['id'] ?>">Access</button>
                                                     <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#pwModal<?= $u['id'] ?>">Password</button>
                                                     <?php if ((int)$u['id'] !== $uid): ?>
                                                         <form method="post" action="<?= url('user-toggle') ?>" onsubmit="return confirm('Toggle status for this account?');">
@@ -1318,6 +1422,48 @@ final class OrganizationController extends BaseController
                                                     <?php endif; ?>
                                                 </div>
 
+                                                <!-- Edit Role & Sign-In Access Modal -->
+                                                <div class="modal fade" id="accessModal<?= $u['id'] ?>" tabindex="-1">
+                                                    <div class="modal-dialog modal-sm modal-dialog-centered">
+                                                        <div class="modal-content">
+                                                            <div class="modal-header">
+                                                                <h6 class="modal-title fw-bold">Access &amp; SSO Settings</h6>
+                                                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                                            </div>
+                                                            <form method="post" action="<?= url('user-update-access') ?>">
+                                                                <div class="modal-body">
+                                                                    <?= csrf_field() ?>
+                                                                    <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
+                                                                    <div class="mb-3">
+                                                                        <label class="form-label small fw-bold">Role Permission</label>
+                                                                        <select class="form-select form-select-sm" name="role_id" required>
+                                                                            <?php foreach ($roles as $r): ?>
+                                                                                <option value="<?= $r['id'] ?>" <?= (int)$u['role_id'] === (int)$r['id'] ? 'selected' : '' ?>>
+                                                                                    <?= e($r['name']) ?>
+                                                                                </option>
+                                                                            <?php endforeach; ?>
+                                                                        </select>
+                                                                    </div>
+                                                                    <div class="mb-0">
+                                                                        <label class="form-label small fw-bold">Allowed Sign-In Method</label>
+                                                                        <select class="form-select form-select-sm" name="auth_mode">
+                                                                            <option value="both" <?= $uAuthMode === 'both' ? 'selected' : '' ?>>Password + Google / Microsoft SSO</option>
+                                                                            <option value="google" <?= $uAuthMode === 'google' ? 'selected' : '' ?>>Google Account Only</option>
+                                                                            <option value="microsoft" <?= $uAuthMode === 'microsoft' ? 'selected' : '' ?>>Microsoft Account Only</option>
+                                                                            <option value="password" <?= $uAuthMode === 'password' ? 'selected' : '' ?>>Local Password Only</option>
+                                                                        </select>
+                                                                    </div>
+                                                                </div>
+                                                                <div class="modal-footer">
+                                                                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                                                    <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                                                                </div>
+                                                            </form>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Reset Password Modal -->
                                                 <div class="modal fade" id="pwModal<?= $u['id'] ?>" tabindex="-1">
                                                     <div class="modal-dialog modal-sm modal-dialog-centered">
                                                         <div class="modal-content">
@@ -1351,6 +1497,22 @@ final class OrganizationController extends BaseController
                     </div>
                 </div>
             </div>
+
+            <script>
+                function toggleCreatePasswordField(mode) {
+                    const pwInput = document.getElementById('createUserPwInput');
+                    const pwHint = document.getElementById('createUserPwHint');
+                    if (mode === 'google' || mode === 'microsoft') {
+                        pwInput.required = false;
+                        pwInput.placeholder = 'Optional (SSO login enabled)';
+                        pwHint.textContent = '(Optional for SSO-only)';
+                    } else {
+                        pwInput.required = true;
+                        pwInput.placeholder = 'Min 6 characters';
+                        pwHint.textContent = '(Required)';
+                    }
+                }
+            </script>
 <?php });
     }
 }

@@ -109,6 +109,13 @@ final class SettingsController extends BaseController
             'app_time_format'              => 'h:i:s A',
             'default_label_style'          => 'hybrid',
             'label_footer_text'            => 'Property of Noor Staffing Group',
+            'sso_google_enabled'           => '1',
+            'sso_google_client_id'         => '',
+            'sso_google_client_secret'     => '',
+            'sso_microsoft_enabled'        => '1',
+            'sso_ms_client_id'             => '',
+            'sso_ms_client_secret'         => '',
+            'sso_ms_tenant_id'             => 'common',
         ];
 
         $ins = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
@@ -639,6 +646,82 @@ final class SettingsController extends BaseController
                             </div>
                         </div>
                     </form>
+                    <!-- 6. Google & Microsoft OAuth Sign-In -->
+                    <form method="post" action="<?= url('settings-save') ?>" id="ssoSection">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="section" value="sso">
+                        <div class="card shadow-sm mb-4">
+                            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <div>
+                                    <h6 class="mb-0 fw-bold">Google &amp; Microsoft Account Sign-In</h6>
+                                    <small class="text-secondary">Allow pre-approved users (personal or Workspace/M365 emails) to sign in with Google or Microsoft.</small>
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-primary px-3">
+                                    <i class="bi bi-check2 me-1"></i> Save SSO Settings
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <div class="alert alert-info small mb-4">
+                                    <i class="bi bi-info-circle me-1"></i>
+                                    <strong>Admin Allowlist Enforced:</strong> Even when enabled, only email addresses explicitly registered and marked <strong>Active</strong> by a Super Admin under <a href="<?= url('users') ?>" class="fw-bold">Users &amp; Roles</a> can log in.
+                                </div>
+
+                                <!-- Google OAuth -->
+                                <div class="border rounded p-3 mb-3 bg-light">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="fw-bold"><i class="bi bi-google text-danger me-1"></i> Sign in with Google (Personal Gmail &amp; Workspace)</span>
+                                        <div class="form-check form-switch mb-0">
+                                            <input type="hidden" name="sso_google_enabled" value="0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="swSsoGoogle" name="sso_google_enabled" value="1" <?= ($settings['sso_google_enabled'] ?? '1') === '1' ? 'checked' : '' ?>>
+                                            <label class="form-check-label small fw-semibold" for="swSsoGoogle">Enabled</label>
+                                        </div>
+                                    </div>
+                                    <div class="row g-2 mb-2">
+                                        <div class="col-12 col-md-6">
+                                            <label class="form-label small mb-1">Google Client ID</label>
+                                            <input class="form-control form-control-sm font-monospace" name="sso_google_client_id" value="<?= e($settings['sso_google_client_id'] ?? '') ?>" placeholder="xxxx.apps.googleusercontent.com">
+                                        </div>
+                                        <div class="col-12 col-md-6">
+                                            <label class="form-label small mb-1">Google Client Secret</label>
+                                            <input type="password" class="form-control form-control-sm font-monospace" name="sso_google_client_secret" value="<?= e($settings['sso_google_client_secret'] ?? '') ?>" placeholder="GOCSPX-...">
+                                        </div>
+                                    </div>
+                                    <div class="small text-secondary">
+                                        Authorized Redirect URI: <code class="user-select-all"><?= e(\App\OAuthService::getRedirectUri('google')) ?></code>
+                                    </div>
+                                </div>
+
+                                <!-- Microsoft OAuth -->
+                                <div class="border rounded p-3 bg-light">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <span class="fw-bold"><i class="bi bi-microsoft text-primary me-1"></i> Sign in with Microsoft (Personal Outlook/Hotmail &amp; M365)</span>
+                                        <div class="form-check form-switch mb-0">
+                                            <input type="hidden" name="sso_microsoft_enabled" value="0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="swSsoMs" name="sso_microsoft_enabled" value="1" <?= ($settings['sso_microsoft_enabled'] ?? '1') === '1' ? 'checked' : '' ?>>
+                                            <label class="form-check-label small fw-semibold" for="swSsoMs">Enabled</label>
+                                        </div>
+                                    </div>
+                                    <div class="row g-2 mb-2">
+                                        <div class="col-12 col-md-4">
+                                            <label class="form-label small mb-1">Application (Client) ID</label>
+                                            <input class="form-control form-control-sm font-monospace" name="sso_ms_client_id" value="<?= e($settings['sso_ms_client_id'] ?? '') ?>" placeholder="00000000-0000-...">
+                                        </div>
+                                        <div class="col-12 col-md-4">
+                                            <label class="form-label small mb-1">Client Secret Value</label>
+                                            <input type="password" class="form-control form-control-sm font-monospace" name="sso_ms_client_secret" value="<?= e($settings['sso_ms_client_secret'] ?? '') ?>" placeholder="Secret value">
+                                        </div>
+                                        <div class="col-12 col-md-4">
+                                            <label class="form-label small mb-1">Tenant Mode</label>
+                                            <input class="form-control form-control-sm font-monospace" name="sso_ms_tenant_id" value="<?= e($settings['sso_ms_tenant_id'] ?? 'common') ?>" placeholder="common">
+                                        </div>
+                                    </div>
+                                    <div class="small text-secondary">
+                                        Use <code>common</code> for both personal Outlook/Hotmail and M365 accounts. Redirect URI: <code class="user-select-all"><?= e(\App\OAuthService::getRedirectUri('microsoft')) ?></code>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
                 </div>
 
                 <!-- Right Column: Quick Jump & Live SMTP Dispatch Test -->
@@ -1004,6 +1087,22 @@ final class SettingsController extends BaseController
             }
             if ($section === 'smtp') {
                 flash('success', 'Outgoing SMTP Mail configuration saved.');
+            }
+        }
+
+        // Section 6: Google & Microsoft OAuth Sign-In
+        if ($section === 'sso' || $section === 'all') {
+            $stmt->execute(['sso_google_enabled', ($_POST['sso_google_enabled'] ?? '0') === '1' ? '1' : '0']);
+            $stmt->execute(['sso_google_client_id', trim((string)($_POST['sso_google_client_id'] ?? ''))]);
+            $stmt->execute(['sso_google_client_secret', trim((string)($_POST['sso_google_client_secret'] ?? ''))]);
+            $stmt->execute(['sso_microsoft_enabled', ($_POST['sso_microsoft_enabled'] ?? '0') === '1' ? '1' : '0']);
+            $stmt->execute(['sso_ms_client_id', trim((string)($_POST['sso_ms_client_id'] ?? ''))]);
+            $stmt->execute(['sso_ms_client_secret', trim((string)($_POST['sso_ms_client_secret'] ?? ''))]);
+            $tenant = trim((string)($_POST['sso_ms_tenant_id'] ?? 'common'));
+            $stmt->execute(['sso_ms_tenant_id', $tenant !== '' ? $tenant : 'common']);
+
+            if ($section === 'sso') {
+                flash('success', 'Google & Microsoft Sign-In settings saved.');
             }
         }
 

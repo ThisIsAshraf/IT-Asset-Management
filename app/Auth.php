@@ -12,14 +12,17 @@ final class Auth
             session_start();
         }
     }
+
     public static function user(): ?array
     {
         return $_SESSION['user'] ?? null;
     }
+
     public static function check(): bool
     {
         return self::user() !== null;
     }
+
     public static function requireLogin(): void
     {
         if (!self::check()) {
@@ -27,6 +30,7 @@ final class Auth
             exit;
         }
     }
+
     public static function requireRole(array $roles): void
     {
         self::requireLogin();
@@ -35,16 +39,51 @@ final class Auth
             exit('Access denied');
         }
     }
+
     public static function login(string $email, string $password): bool
     {
-        $s = Database::pdo()->prepare('SELECT u.*,r.name role FROM users u JOIN roles r ON r.id=u.role_id WHERE u.email=? AND u.is_active=1 LIMIT 1');
+        $s = Database::pdo()->prepare('SELECT u.*, r.name AS role FROM users u JOIN roles r ON r.id = u.role_id WHERE u.email = ? AND u.is_active = 1 LIMIT 1');
         $s->execute([$email]);
         $u = $s->fetch();
-        if (!$u || !password_verify($password, $u['password_hash'])) return false;
+        if (!$u || empty($u['password_hash']) || !password_verify($password, $u['password_hash'])) {
+            return false;
+        }
         session_regenerate_id(true);
         $_SESSION['user'] = ['id' => $u['id'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role']];
         return true;
     }
+
+    /**
+     * Establish session for an OAuth-verified email ONLY if pre-registered & active in `users`.
+     */
+    public static function loginByVerifiedEmail(string $email, string $provider = ''): ?array
+    {
+        $s = Database::pdo()->prepare('SELECT u.*, r.name AS role FROM users u JOIN roles r ON r.id = u.role_id WHERE LOWER(u.email) = LOWER(?) LIMIT 1');
+        $s->execute([trim($email)]);
+        $u = $s->fetch();
+
+        if (!$u || (int)$u['is_active'] !== 1) {
+            return null;
+        }
+
+        $allowedMode = \App\Controllers\OrganizationController::getUserAuthMode((int)$u['id']);
+        if ($allowedMode === 'password') {
+            return null;
+        }
+        if ($provider !== '' && $allowedMode !== 'both' && $allowedMode !== $provider) {
+            return null;
+        }
+
+        session_regenerate_id(true);
+        $_SESSION['user'] = [
+            'id'    => $u['id'],
+            'name'  => $u['name'],
+            'email' => $u['email'],
+            'role'  => $u['role'],
+        ];
+        return $_SESSION['user'];
+    }
+
     public static function logout(): void
     {
         $_SESSION = [];

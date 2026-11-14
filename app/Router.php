@@ -23,6 +23,16 @@ final class Router
             return;
         }
 
+        if ($page === 'oauth-login') {
+            \App\Controllers\AuthController::oauthRedirect();
+            return;
+        }
+
+        if ($page === 'oauth-callback') {
+            \App\Controllers\AuthController::oauthCallback();
+            return;
+        }
+
         if ($page === 'sign-allocation') {
             \App\Controllers\AllocationController::publicSignView();
             return;
@@ -206,6 +216,11 @@ final class Router
 
         if ($page === 'users') {
             \App\Controllers\OrganizationController::usersView();
+            return;
+        }
+
+        if ($page === 'user-update-access') {
+            \App\Controllers\OrganizationController::updateUserAccess();
             return;
         }
 
