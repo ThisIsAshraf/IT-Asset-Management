@@ -12,7 +12,9 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
   - `app/Controllers/` — HTTP request handlers & RBAC enforcement (`AssetController`, `AssignmentController`, `AllocationController`, etc.)
   - `app/Services/` — Transactional business logic, PDF/Excel generation, SMTP, & OAuth (`AssetService`, `AllocationFormService`, `ImportService`, `Exports`, etc.)
   - `app/Views/` — Decoupled PHP presentation templates organized 1-to-1 by domain (`assets/`, `assignments/`, `allocations/`, `auth/`, `catalog/`, `dashboard/`, `import/`, `inventory/`, `labels/`, `maintenance/`, `operations/`, `organization/`, `scanner/`, `settings/`)
-  - `app/` Core Infrastructure — `Router.php`, `Database.php`, `Auth.php`, `bootstrap.php`, `helpers.php`
+  - `app/` Core Infrastructure — `Router.php` (declarative GET/POST route tables), `Database.php`, `Auth.php`, `bootstrap.php`, `helpers.php`
+  - `database/migrations/` — Versioned SQL/PHP schema migrations tracked via `scripts/migrate.php`
+  - `scripts/` — CLI utilities (`migrate.php`, `send_digest.php`, `smoke_test.php`, `seed_demo_data.php`, `clear_db_except_users.php`)
 - **Web Server:** Nginx + PHP-FPM (or PHP built-in CLI server for quick staging tests)
 - **PHP Runtime:** PHP 8.2 or 8.3 (`>=8.1` required by `composer.json`)
 - **Database Engine:** MariaDB 10.11+ or MySQL 8.0+
@@ -94,7 +96,7 @@ composer --version
 
 ---
 
-## 4. Database Setup & Schema Import
+## 4. Database Setup, Schema Import & Migrations
 
 ### 4.1 Secure MariaDB
 
@@ -116,12 +118,20 @@ FLUSH PRIVILEGES;
 SQL
 ```
 
-### 4.3 Import Database Schema
+### 4.3 Import Base Schema & Run Migrations
 
-Once the application files are deployed in `/var/www/nsg_asset` (Section 5.1), import the complete database schema directly from the repository:
+Once the application files are deployed in `/var/www/nsg_asset` (Section 5.1) and `.env` is configured (Section 5.2), import the base schema and apply all versioned migrations via the CLI migration runner:
 
 ```bash
+# 1. Import initial baseline schema (fresh installs only)
 mysql -u nsg_asset_user -p nsg_asset_management < /var/www/nsg_asset/database/schema.sql
+
+# 2. Apply any incremental database migrations (safe & idempotent on existing databases)
+cd /var/www/nsg_asset
+php scripts/migrate.php
+
+# 3. Verify migration status
+php scripts/migrate.php --status
 ```
 
 ---
@@ -225,30 +235,39 @@ mkdir -p /var/www/nsg_asset/storage/logs
 
 ---
 
-## 6. Web Server Ownership, Permissions & SELinux
+## 6. Web Server Ownership, PHP-FPM Alignment, Permissions & SELinux
 
 Set proper ownership and permissions so your web server and PHP-FPM user can read application code and write to upload/storage directories:
 
-### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9 (`nginx` or `apache` user + SELinux)
+### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9 (`nginx` user + PHP-FPM pool alignment + SELinux)
 
-> **Important:** Match the ownership user to the `user = ...` setting in `/etc/php-fpm.d/www.conf` (default on RHEL 9 is `apache` unless changed to `nginx` for Nginx).
+> **Critical:** On AlmaLinux 9 / RHEL 9, `/etc/php-fpm.d/www.conf` defaults to `user = apache` and `group = apache`. If Nginx runs as `nginx` and `/var/www/nsg_asset` is owned by `nginx`, you **must** set PHP-FPM's pool user/group to `nginx` as well—otherwise logo and attachment uploads into `public/uploads/` will fail with permission errors.
 
 ```bash
-# If using Nginx with PHP-FPM configured for nginx:
-sudo chown -R nginx:nginx /var/www/nsg_asset
-# (Or if PHP-FPM / httpd runs under the default RHEL 'apache' user:)
-# sudo chown -R apache:apache /var/www/nsg_asset
+# 1. Align PHP-FPM pool user & group to nginx (matches Nginx worker user)
+sudo sed -i 's/^user = apache/user = nginx/' /etc/php-fpm.d/www.conf
+sudo sed -i 's/^group = apache/group = nginx/' /etc/php-fpm.d/www.conf
+grep -E '^(user|group)\s*=' /etc/php-fpm.d/www.conf
 
+# 2. Set ownership on application files and PHP session/cache directories
+sudo chown -R nginx:nginx /var/www/nsg_asset /var/lib/php/session /var/lib/php/wsdlcache /var/lib/php/opcache
 sudo chmod -R 755 /var/www/nsg_asset
 sudo find /var/www/nsg_asset -type f -exec chmod 644 {} \;
 sudo chmod -R 775 /var/www/nsg_asset/public/uploads /var/www/nsg_asset/storage
 
-# Configure SELinux file contexts and allow PHP-FPM outbound SMTP + DB connections
-sudo semanage fcontext -a -t httpd_sys_content_t "/var/www/nsg_asset(/.*)?"
-sudo semanage fcontext -a -t httpd_sys_rw_content_t "/var/www/nsg_asset/public/uploads(/.*)?"
-sudo semanage fcontext -a -t httpd_sys_rw_content_t "/var/www/nsg_asset/storage(/.*)?"
+# 3. Register persistent SELinux file contexts (use -a on first setup, -m if already defined)
+sudo semanage fcontext -a -t httpd_sys_content_t "/var/www/nsg_asset(/.*)?" 2>/dev/null || \
+  sudo semanage fcontext -m -t httpd_sys_content_t "/var/www/nsg_asset(/.*)?"
+sudo semanage fcontext -a -t httpd_sys_rw_content_t "/var/www/nsg_asset/public/uploads(/.*)?" 2>/dev/null || \
+  sudo semanage fcontext -m -t httpd_sys_rw_content_t "/var/www/nsg_asset/public/uploads(/.*)?"
+sudo semanage fcontext -a -t httpd_sys_rw_content_t "/var/www/nsg_asset/storage(/.*)?" 2>/dev/null || \
+  sudo semanage fcontext -m -t httpd_sys_rw_content_t "/var/www/nsg_asset/storage(/.*)?"
 sudo restorecon -Rv /var/www/nsg_asset
 
+# Verify SELinux read/write labels show `httpd_sys_rw_content_t`
+ls -Zd /var/www/nsg_asset/public/uploads /var/www/nsg_asset/storage
+
+# 4. Allow PHP-FPM outbound SMTP, OAuth, and DB connections
 sudo setsebool -P httpd_can_network_connect 1
 sudo setsebool -P httpd_can_sendmail 1
 ```
@@ -298,12 +317,12 @@ In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead 
 
    _(If you prefer Dhaka local time instead of UTC, change `UTC` to `Asia/Dhaka`.)_
 
-3. **Verify PHP-FPM pool user** in `/etc/php-fpm.d/www.conf` matches your directory owner (`nginx` or `apache`), then **restart PHP-FPM and your web server** (PHP-FPM caches `php.ini` in memory until restarted):
+3. **Restart PHP-FPM and Nginx** (PHP-FPM caches `php.ini` and pool settings in memory until restarted):
 
    ```bash
    sudo systemctl enable --now php-fpm
    sudo systemctl restart php-fpm
-   sudo systemctl restart httpd 2>/dev/null || sudo systemctl restart nginx
+   sudo systemctl restart nginx
    sudo systemctl status php-fpm
    ```
 
@@ -482,7 +501,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ---
 
-## 10. Initial Seeding, Admin Setup & Automated Backups
+## 10. Initial Seeding, Admin Setup, Health Checks & Scheduled Cron Jobs
 
 ### 10.1 Seed Initial Roles & Admin User (or Demo Dataset)
 
@@ -494,36 +513,44 @@ php scripts/seed_demo_data.php
 
 # Optional: Wipe sample assets/employees afterward while keeping your user accounts & settings
 php scripts/clear_db_except_users.php
+
+# Run the 10-point CLI smoke-test suite to verify DB, autoloading, routing, tags, depreciation & permissions
+php scripts/smoke_test.php
 ```
 
 ### 10.2 Post-Deployment Checklist
 
 1. Log in at `https://<YOUR_SERVER_IP_OR_DOMAIN>/` and **immediately change the default Super Admin password** under **Users**.
 2. Open **Settings** (`/?page=settings`) to upload your company logo, select your **Base Currency** and exchange rates, configure **SMTP Mail Settings** (and run **Send Live Test Email**), and verify your **IT Equipment Allocation Form** colors and declaration text.
+3. Verify the scheduled alert digest preview from CLI (`php scripts/send_digest.php --dry-run`) once SMTP is configured.
 
-### 10.3 Automated Daily Database Backup (Cron)
+### 10.3 Automated Daily Backups & Actionable Alert Digest (Cron)
 
 ```bash
 sudo mkdir -p /var/backups/nsg_asset
 sudo crontab -e
 ```
 
-Add the following daily 02:00 UTC backup job (retaining 30 days of compressed SQL dumps):
+Add the following scheduled jobs:
+
+- **02:00 AM Daily:** Compressed MariaDB backup with 30-day retention.
+- **08:00 AM Daily:** Proactive HTML/plain-text alert digest emailed to active `Super Admin` and `IT Administrator` users via PHPMailer (`scripts/send_digest.php`) for expiring warranties (30-day window), offboarded staff holding active devices, and overdue 90-day floor audits.
 
 ```cron
 0 2 * * * mysqldump -u nsg_asset_user -p'CHANGE_THIS_STRONG_PASSWORD' nsg_asset_management | gzip > /var/backups/nsg_asset/nsg_asset_$(date +\%F).sql.gz && find /var/backups/nsg_asset -type f -name "*.sql.gz" -mtime +30 -delete
+0 8 * * * /usr/bin/php /var/www/nsg_asset/scripts/send_digest.php >> /var/www/nsg_asset/storage/logs/digest.log 2>&1
 ```
 
 ---
 
 ## 11. Continuous Git Updates & Production Troubleshooting
 
-### 11.1 Standard Zero-Downtime Update Command (AlmaLinux / RHEL 9)
+### 11.1 Standard Zero-Downtime Update & Verification Command (AlmaLinux / RHEL 9)
 
-Whenever new code or refactored classes/views are pushed to `main`, pull changes, regenerate the optimized PSR-4 autoload map, restore ownership & SELinux contexts, and reload PHP-FPM and Nginx:
+Whenever new code, migrations, or refactored classes/views are pushed to `main`, pull changes, regenerate the optimized PSR-4 autoload map, apply any pending database migrations, run the 10-point smoke-test suite, restore ownership & SELinux contexts, and reload PHP-FPM and Nginx:
 
 ```bash
-cd /var/www/nsg_asset && git pull origin main && composer dump-autoload -o && chown -R nginx:nginx /var/www/nsg_asset && restorecon -Rv /var/www/nsg_asset && systemctl reload php-fpm nginx
+cd /var/www/nsg_asset && git pull origin main && composer dump-autoload -o && php scripts/migrate.php && php scripts/smoke_test.php && chown -R nginx:nginx /var/www/nsg_asset && restorecon -Rv /var/www/nsg_asset && systemctl reload php-fpm nginx
 ```
 
 ### 11.2 Logo Path Resolution Across Subfolder (XAMPP) & Root (Nginx) Deployments
@@ -531,12 +558,18 @@ cd /var/www/nsg_asset && git pull origin main && composer dump-autoload -o && ch
 - Always store `app_logo` in `system_settings` as a clean relative path (e.g., `uploads/logo_<hash>.png`) without a leading `/` or `/nsg_asset/public/` prefix.
 - View templates (`app/Views/layout.php`, `app/Views/auth/login.php`, and `app/Views/assignments/clearance_print.php`) render `<?= e(ltrim($appLogo, '/')) ?>` so logos load identically whether hosted at `http://localhost/nsg_asset/public/` or `https://<SERVER_IP>/`.
 
-### 11.3 Resolving Browser "Unencrypted Connection" & Camera Scanner Warnings
+### 11.3 Resolving "Failed to save uploaded file. Check permissions on public/uploads."
+
+- On AlmaLinux 9 / RHEL 9, verify both layers:
+  1. **PHP-FPM Pool User:** Run `grep -E '^(user|group)\s*=' /etc/php-fpm.d/www.conf` and ensure both equal `nginx` (not `apache`), then `systemctl restart php-fpm`.
+  2. **SELinux Write Context:** Run `ls -Zd /var/www/nsg_asset/public/uploads /var/www/nsg_asset/storage` and confirm both show `httpd_sys_rw_content_t` (configured in Section 6).
+
+### 11.4 Resolving Browser "Unencrypted Connection" & Camera Scanner Warnings
 
 - Submitting login credentials or accessing `navigator.mediaDevices.getUserMedia()` over plain `http://` triggers browser security warnings and blocks camera barcode scanning.
 - Ensure Nginx listens on `443 ssl` with a SAN certificate (`subjectAltName=IP:<SERVER_IP>`) as shown in Sections 8–9, and set `APP_URL=https://<SERVER_IP>` in `.env`.
 - If Nginx logs `conflicting server name "_" on 0.0.0.0:80`, remove or comment out the default `server { listen 80 default_server; ... }` block inside `/etc/nginx/nginx.conf` so `/etc/nginx/conf.d/nsg_asset.conf` handles all HTTP-to-HTTPS redirects cleanly.
 
-### 11.4 Employee ID Auto-Generation Matrix
+### 11.5 Employee ID Auto-Generation Matrix
 
 - Employee codes follow the deterministic format `NSG-{BRANCH_CODE}-{DEPT_CODE}-{SEQ}` (e.g., `NSG-DHK-IT-001`), derived from the active branch's `code` and the department name's uppercase initials/prefix with 3-digit zero-padded sequence increments per branch-department pair.
