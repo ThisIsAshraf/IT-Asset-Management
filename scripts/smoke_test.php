@@ -107,7 +107,7 @@ $test('Declarative Router maps all GET and POST routes to callable controller me
     }
 });
 
-// 5. Atomic Asset Tag sequence generation (rolled back cleanly)
+// 5. Atomic Asset Tag sequence generation (restored cleanly afterward)
 $test('Atomic AssetService::nextAssetTag() increments sequence safely inside transaction', static function () use ($assert): void {
     $pdo    = Database::pdo();
     $branch = $pdo->query('SELECT id, code FROM branches WHERE is_active = 1 LIMIT 1')->fetch(PDO::FETCH_ASSOC);
@@ -115,10 +115,17 @@ $test('Atomic AssetService::nextAssetTag() increments sequence safely inside tra
 
     $assert((bool)$branch && (bool)$cat, 'Need at least one active branch and category in DB.');
 
-    $pdo->beginTransaction();
+    $branchId = (int)$branch['id'];
+    $catId    = (int)$cat['id'];
+
+    // Snapshot existing counter row so we can restore exact state after testing
+    $origStmt = $pdo->prepare('SELECT last_number FROM asset_counters WHERE branch_id = ? AND category_id = ?');
+    $origStmt->execute([$branchId, $catId]);
+    $origRow = $origStmt->fetch(PDO::FETCH_ASSOC);
+
     try {
-        $tag1 = AssetService::nextAssetTag($pdo, (int)$branch['id'], (int)$cat['id']);
-        $tag2 = AssetService::nextAssetTag($pdo, (int)$branch['id'], (int)$cat['id']);
+        $tag1 = AssetService::nextAssetTag($pdo, $branchId, $catId);
+        $tag2 = AssetService::nextAssetTag($pdo, $branchId, $catId);
 
         $expectedPrefix = 'NSG-' . strtoupper($branch['code']) . '-' . (int)$cat['code'];
         $assert(str_starts_with($tag1, $expectedPrefix), "Unexpected tag prefix: {$tag1}");
@@ -128,7 +135,13 @@ $test('Atomic AssetService::nextAssetTag() increments sequence safely inside tra
         $seq2 = (int)substr($tag2, -5);
         $assert($seq2 === $seq1 + 1, "Expected sequential increment ({$seq1} -> {$seq2})");
     } finally {
-        $pdo->rollBack();
+        if ($origRow !== false) {
+            $restore = $pdo->prepare('UPDATE asset_counters SET last_number = ? WHERE branch_id = ? AND category_id = ?');
+            $restore->execute([(int)$origRow['last_number'], $branchId, $catId]);
+        } else {
+            $cleanup = $pdo->prepare('DELETE FROM asset_counters WHERE branch_id = ? AND category_id = ?');
+            $cleanup->execute([$branchId, $catId]);
+        }
     }
 });
 
