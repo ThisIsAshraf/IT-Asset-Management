@@ -279,9 +279,45 @@
                         <a href="<?= url('users') ?>" class="menu-item <?= $activePage === 'users' ? 'active' : '' ?>">
                             <i class="bi bi-person-lock"></i> User Accounts
                         </a>
-                        <a href="<?= url('settings') ?>" class="menu-item <?= $activePage === 'settings' ? 'active' : '' ?>">
-                            <i class="bi bi-gear"></i> Site Settings
+
+                        <?php
+                        $isSettingsPage = ($activePage === 'settings');
+                        $currentTab     = $_GET['tab'] ?? 'branding';
+                        ?>
+                        <a class="menu-item d-flex justify-content-between align-items-center <?= $isSettingsPage ? 'active' : '' ?>"
+                            data-bs-toggle="collapse"
+                            href="#settingsSubmenu"
+                            role="button"
+                            aria-expanded="<?= $isSettingsPage ? 'true' : 'false' ?>"
+                            aria-controls="settingsSubmenu">
+                            <span><i class="bi bi-sliders"></i> Site Settings</span>
+                            <i class="bi bi-chevron-down small"></i>
                         </a>
+                        <div class="collapse <?= $isSettingsPage ? 'show' : '' ?>" id="settingsSubmenu">
+                            <div class="ps-3 py-1 d-flex flex-column gap-1">
+                                <a href="<?= url('settings', ['tab' => 'branding']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'branding') ? 'active' : '' ?>">
+                                    <i class="bi bi-palette"></i> Branding &amp; Theme
+                                </a>
+                                <a href="<?= url('settings', ['tab' => 'datetime']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'datetime') ? 'active' : '' ?>">
+                                    <i class="bi bi-clock"></i> Date &amp; Timezone
+                                </a>
+                                <a href="<?= url('settings', ['tab' => 'currency']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'currency') ? 'active' : '' ?>">
+                                    <i class="bi bi-currency-exchange"></i> Currency &amp; Rates
+                                </a>
+                                <a href="<?= url('settings', ['tab' => 'templates']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'templates') ? 'active' : '' ?>">
+                                    <i class="bi bi-file-earmark-check"></i> Forms &amp; Certificates
+                                </a>
+                                <a href="<?= url('settings', ['tab' => 'labels']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'labels') ? 'active' : '' ?>">
+                                    <i class="bi bi-upc-scan"></i> Sticker &amp; Label Style
+                                </a>
+                                <a href="<?= url('settings', ['tab' => 'smtp']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'smtp') ? 'active' : '' ?>">
+                                    <i class="bi bi-envelope-at"></i> Outgoing SMTP Mail
+                                </a>
+                                <a href="<?= url('settings', ['tab' => 'sso']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'sso') ? 'active' : '' ?>">
+                                    <i class="bi bi-shield-lock"></i> Google &amp; Microsoft SSO
+                                </a>
+                            </div>
+                        </div>
                     <?php endif; ?>
                 </div>
             </aside>
