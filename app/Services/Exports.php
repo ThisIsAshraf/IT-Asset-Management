@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Database;
-
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use PDO;
@@ -23,22 +22,23 @@ final class Exports
      * Master catalog of selectable report columns (key => metadata).
      */
     public const AVAILABLE_COLUMNS = [
-        'asset_tag'        => ['label' => 'Asset Tag',         'default' => true,  'valuation' => true],
-        'name'             => ['label' => 'Device Name',       'default' => true,  'valuation' => true],
-        'category'         => ['label' => 'Category',          'default' => true,  'valuation' => true],
-        'branch_code'      => ['label' => 'Branch',            'default' => true,  'valuation' => true],
-        'manufacturer'     => ['label' => 'Make / Model',      'default' => false, 'valuation' => false],
-        'serial_number'    => ['label' => 'Serial Number',     'default' => true,  'valuation' => false],
-        'condition_status' => ['label' => 'Condition',         'default' => false, 'valuation' => false],
-        'assigned_to'      => ['label' => 'Assigned To',       'default' => true,  'valuation' => false],
-        'employee_dept'    => ['label' => 'Department',        'default' => false, 'valuation' => false],
-        'assigned_at'      => ['label' => 'Assigned Date',     'default' => false, 'valuation' => false],
-        'po_number'        => ['label' => 'PO Number',         'default' => false, 'valuation' => false],
-        'unit_cost'        => ['label' => 'Unit / Initial Cost', 'default' => true, 'valuation' => true],
-        'accum_deprec'     => ['label' => 'Accum. Deprec.',    'default' => false, 'valuation' => true],
-        'book_value'       => ['label' => 'Current Book Value', 'default' => false, 'valuation' => true],
-        'status'           => ['label' => 'Status',            'default' => true,  'valuation' => true],
-        'created_at'       => ['label' => 'Registered Date',   'default' => false, 'valuation' => false],
+        'asset_tag'        => ['label' => 'Asset Tag',           'default' => true,  'valuation' => true],
+        'name'             => ['label' => 'Device Name',         'default' => true,  'valuation' => true],
+        'category'         => ['label' => 'Category',            'default' => true,  'valuation' => true],
+        'branch_code'      => ['label' => 'Branch',              'default' => true,  'valuation' => true],
+        'manufacturer'     => ['label' => 'Make / Model',        'default' => false, 'valuation' => false],
+        'serial_number'    => ['label' => 'Serial Number',       'default' => true,  'valuation' => false],
+        'condition_status' => ['label' => 'Condition',           'default' => false, 'valuation' => false],
+        'assigned_to'      => ['label' => 'Assigned To',         'default' => true,  'valuation' => false],
+        'manager_name'     => ['label' => 'Reporting Manager',   'default' => true,  'valuation' => false],
+        'employee_dept'    => ['label' => 'Department',          'default' => false, 'valuation' => false],
+        'assigned_at'      => ['label' => 'Assigned Date',       'default' => false, 'valuation' => false],
+        'po_number'        => ['label' => 'PO Number',           'default' => false, 'valuation' => false],
+        'unit_cost'        => ['label' => 'Unit / Initial Cost', 'default' => true,  'valuation' => true],
+        'accum_deprec'     => ['label' => 'Accum. Deprec.',      'default' => false, 'valuation' => true],
+        'book_value'       => ['label' => 'Current Book Value',  'default' => false, 'valuation' => true],
+        'status'           => ['label' => 'Status',              'default' => true,  'valuation' => true],
+        'created_at'       => ['label' => 'Registered Date',     'default' => false, 'valuation' => false],
     ];
 
     /**
@@ -106,6 +106,9 @@ final class Exports
             'assigned_to'      => !empty($r['assigned_to'])
                 ? $r['assigned_to'] . (!empty($r['employee_code']) ? ' (' . $r['employee_code'] . ')' : '')
                 : 'In Stock',
+            'manager_name'     => !empty($r['manager_name'])
+                ? $r['manager_name'] . (!empty($r['manager_code']) ? ' (' . $r['manager_code'] . ')' : '')
+                : '—',
             'employee_dept'    => (string)($r['employee_dept'] ?? '—'),
             'assigned_at'      => (string)($r['assigned_at'] ?? '—'),
             'po_number'        => (string)($r['po_number'] ?? 'Direct'),
@@ -125,7 +128,7 @@ final class Exports
     }
 
     /**
-     * Builds standard filter query and parameters from GET input (supports report_type & asset_ids).
+     * Builds standard filter query and parameters from GET input (supports report_type, manager_id & asset_ids).
      */
     public static function buildFilterQuery(): array
     {
@@ -168,6 +171,13 @@ final class Exports
             $params[] = $categoryId;
         }
 
+        $managerId = (int)($_GET['manager_id'] ?? 0);
+        if ($managerId > 0) {
+            $where[]  = '(e.id = ? OR e.manager_id = ?)';
+            $params[] = $managerId;
+            $params[] = $managerId;
+        }
+
         $status = trim((string)($_GET['status'] ?? ''));
         if ($status !== '' && in_array($status, ['available', 'assigned', 'maintenance', 'retired', 'missing'], true)) {
             $where[]  = 'a.status = ?';
@@ -176,21 +186,23 @@ final class Exports
 
         $search = trim((string)($_GET['q'] ?? ''));
         if ($search !== '') {
-            $where[] = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR a.manufacturer LIKE ? OR a.model LIKE ? OR e.name LIKE ?)';
+            $where[] = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR a.manufacturer LIKE ? OR a.model LIKE ? OR e.name LIKE ? OR mgr.name LIKE ?)';
             $term    = "%{$search}%";
-            $params  = array_merge($params, [$term, $term, $term, $term, $term, $term, $term]);
+            $params  = array_merge($params, [$term, $term, $term, $term, $term, $term, $term, $term]);
         }
 
         $sql = "SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, c.code AS category_code, c.name AS category,
                        b.code AS branch_code, b.name AS branch_name,
                        a.manufacturer, a.model, a.serial_number, a.unit_cost, a.currency,
                        a.status, a.condition_status, e.name AS assigned_to, e.employee_code,
+                       mgr.name AS manager_name, mgr.employee_code AS manager_code,
                        d.name AS employee_dept, aa.assigned_at, p.po_number, p.purchase_date, a.created_at
                 FROM assets a
                 JOIN asset_categories c ON c.id = a.category_id
                 JOIN branches b ON b.id = a.branch_id
                 LEFT JOIN asset_assignments aa ON aa.asset_id = a.id AND aa.returned_at IS NULL
                 LEFT JOIN employees e ON e.id = aa.employee_id
+                LEFT JOIN employees mgr ON mgr.id = e.manager_id
                 LEFT JOIN departments d ON d.id = e.department_id
                 LEFT JOIN purchases p ON p.id = a.purchase_id
                 WHERE " . implode(' AND ', $where) . "
@@ -411,8 +423,7 @@ final class Exports
                     <?php endif; ?>
                 </tr>
             </table>
-            <div class="meta">Exported on <?= htmlspecialchars(format_dt(gmdate('Y-m-d H:i:s'))) ?> (<?= htmlspecialchars(tz_label()) ?>) | Total Records: <?= count($rows) ?> | Columns: <?= count($selectedCols) ?></div>
-            ```[cite: 10]
+
             <table class="data-table">
                 <thead>
                     <tr>

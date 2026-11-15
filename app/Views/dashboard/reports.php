@@ -5,6 +5,7 @@ use App\Services\Exports;
 /** @var array<int, array<string, mixed>> $rows */
 /** @var array<int, array<string, mixed>> $branches */
 /** @var array<int, array<string, mixed>> $categories */
+/** @var array<int, array<string, mixed>> $managers */
 /** @var float $totalCost */
 /** @var int $availCount */
 /** @var int $assignCount */
@@ -18,16 +19,18 @@ use App\Services\Exports;
 $rows              = $rows ?? [];
 $branches          = $branches ?? [];
 $categories        = $categories ?? [];
+$managers          = $managers ?? [];
 $totalCost         = $totalCost ?? 0.0;
 $availCount        = $availCount ?? 0;
 $assignCount       = $assignCount ?? 0;
 $filterQuery       = $filterQuery ?? '';
-$reportType        = $reportType ?? 'all';
+$reportType        = $reportType ?? 'register';
 $reportTypes       = $reportTypes ?? [];
 $allColumns        = $allColumns ?? [];
 $selectedCols      = $selectedCols ?? [];
 $needsDep          = $needsDep ?? false;
 $labelSheetBaseUrl = $labelSheetBaseUrl ?? url('label-sheet');
+$selectedManagerId = (int)($_GET['manager_id'] ?? 0);
 ?>
 <div class="card shadow-sm mb-4">
     <div class="card-body">
@@ -35,7 +38,7 @@ $labelSheetBaseUrl = $labelSheetBaseUrl ?? url('label-sheet');
             <input type="hidden" name="page" value="reports">
 
             <div class="row g-2 align-items-end">
-                <div class="col-12 col-md-3">
+                <div class="col-12 col-md-3 col-xl-2">
                     <label class="form-label small">Report Type</label>
                     <select class="form-select form-select-sm fw-semibold" name="report_type" onchange="handleReportTypeChange(this.value)">
                         <?php foreach ($reportTypes as $rtKey => $rtLabel): ?>
@@ -45,9 +48,9 @@ $labelSheetBaseUrl = $labelSheetBaseUrl ?? url('label-sheet');
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="col-12 col-md-3">
+                <div class="col-12 col-md-3 col-xl-2">
                     <label class="form-label small">Search Keyword</label>
-                    <input class="form-control form-control-sm" name="q" value="<?= e($_GET['q'] ?? '') ?>" placeholder="Tag, name, serial, staff...">
+                    <input class="form-control form-control-sm" name="q" value="<?= e($_GET['q'] ?? '') ?>" placeholder="Tag, name, staff, mgr...">
                 </div>
                 <div class="col-6 col-md-2">
                     <label class="form-label small">Branch</label>
@@ -71,7 +74,18 @@ $labelSheetBaseUrl = $labelSheetBaseUrl ?? url('label-sheet');
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="col-12 col-md-2 d-flex gap-2">
+                <div class="col-12 col-md-3 col-xl-2">
+                    <label class="form-label small">Reporting Manager</label>
+                    <select class="form-select form-select-sm" name="manager_id">
+                        <option value="">All Managers</option>
+                        <?php foreach ($managers as $m): ?>
+                            <option value="<?= (int)$m['id'] ?>" <?= $selectedManagerId === (int)$m['id'] ? 'selected' : '' ?>>
+                                <?= e($m['name']) ?> (<?= (int)$m['team_assets_count'] ?>)
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-12 col-md-3 col-xl-2 d-flex gap-2">
                     <button class="btn btn-sm btn-primary w-100">Generate</button>
                     <a class="btn btn-sm btn-outline-secondary" href="<?= url('reports') ?>">Reset</a>
                 </div>
@@ -120,6 +134,62 @@ $labelSheetBaseUrl = $labelSheetBaseUrl ?? url('label-sheet');
         </form>
     </div>
 </div>
+
+<!-- Manager Summary Breakdown Card -->
+<?php if (!empty($managers)): ?>
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-bold small text-uppercase text-secondary">
+                <i class="bi bi-diagram-3 text-primary me-1"></i> Manager Team &amp; Asset Summary (<?= count($managers) ?> Managers)
+            </span>
+            <button class="btn btn-sm btn-outline-secondary py-0 px-2" type="button" data-bs-toggle="collapse" data-bs-target="#managerSummaryCollapse" aria-expanded="true">
+                Toggle Breakdown
+            </button>
+        </div>
+        <div class="collapse show" id="managerSummaryCollapse">
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3">Reporting Manager</th>
+                            <th>Designation</th>
+                            <th class="text-center">Direct Reports</th>
+                            <th class="text-center">Team Assigned Assets</th>
+                            <th class="text-end pe-3">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($managers as $m): ?>
+                            <?php $isActiveMgr = ($selectedManagerId === (int)$m['id']); ?>
+                            <tr class="<?= $isActiveMgr ? 'table-primary-subtle' : '' ?>">
+                                <td class="ps-3">
+                                    <a href="<?= url('employee', ['id' => $m['id']]) ?>" class="fw-bold text-decoration-none"><?= e($m['name']) ?></a>
+                                    <span class="badge text-bg-light border font-monospace ms-1"><?= e($m['employee_code']) ?></span>
+                                </td>
+                                <td class="small text-secondary"><?= e($m['job_title'] ?: 'Manager') ?></td>
+                                <td class="text-center">
+                                    <a href="<?= url('employees', ['manager_id' => $m['id']]) ?>" class="badge text-bg-info text-decoration-none">
+                                        <?= (int)$m['direct_reports_count'] ?> Employees
+                                    </a>
+                                </td>
+                                <td class="text-center">
+                                    <span class="badge text-bg-primary"><?= (int)$m['team_assets_count'] ?> Assets</span>
+                                </td>
+                                <td class="text-end pe-3">
+                                    <?php if ($isActiveMgr): ?>
+                                        <a href="<?= url('reports') ?>" class="btn btn-sm btn-outline-secondary py-0 px-2">Clear Filter</a>
+                                    <?php else: ?>
+                                        <a href="<?= url('reports', ['manager_id' => $m['id']]) ?>" class="btn btn-sm btn-outline-primary py-0 px-2">Filter Team Assets</a>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
 
 <div class="row g-3 mb-4">
     <div class="col-6 col-lg-3">
@@ -224,6 +294,17 @@ $labelSheetBaseUrl = $labelSheetBaseUrl ?? url('label-sheet');
                                         <span class="fw-semibold"><?= e($r['assigned_to']) ?></span>
                                     <?php else: ?>
                                         <span class="text-secondary">In Stock</span>
+                                    <?php endif; ?>
+                                </td>
+                            <?php elseif ($colKey === 'manager_name'): ?>
+                                <td>
+                                    <?php if (!empty($r['manager_name'])): ?>
+                                        <span class="fw-semibold"><?= e($r['manager_name']) ?></span>
+                                        <?php if (!empty($r['manager_code'])): ?>
+                                            <div class="small text-secondary font-monospace"><?= e($r['manager_code']) ?></div>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <span class="text-secondary">—</span>
                                     <?php endif; ?>
                                 </td>
                             <?php elseif ($colKey === 'status'): ?>

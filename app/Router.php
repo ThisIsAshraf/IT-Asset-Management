@@ -72,6 +72,7 @@ final class Router
         'inventory'           => [InventoryAuditController::class, 'index'],
         'employees'           => [OrganizationController::class, 'employeesView'],
         'employee'            => [OrganizationController::class, 'employeeDetail'],
+        'employees-template'  => [OrganizationController::class, 'downloadEmployeeCsvTemplate'],
         'branches'            => [OrganizationController::class, 'branchesView'],
         'departments'         => [OrganizationController::class, 'departmentsView'],
         'users'               => [OrganizationController::class, 'usersView'],
@@ -109,6 +110,7 @@ final class Router
         'employee-create'        => [OrganizationController::class, 'createEmployee'],
         'employee-update'        => [OrganizationController::class, 'updateEmployee'],
         'employee-status'        => [OrganizationController::class, 'updateEmployeeStatus'],
+        'employees-import'       => [OrganizationController::class, 'importEmployeesCsv'],
 
         // Catalog & Procurement
         'vendor-create'          => [CatalogProcurementController::class, 'createVendor'],

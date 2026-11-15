@@ -144,6 +144,19 @@ final class DashboardReportController extends BaseController
         $pdo          = self::db();
         $branches     = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll();
         $categories   = $pdo->query('SELECT id, name, code FROM asset_categories WHERE is_active=1 ORDER BY code')->fetchAll();
+        $managers     = $pdo->query("
+            SELECT m.id, m.name, m.employee_code, m.job_title,
+                   (SELECT COUNT(*) FROM employees sub WHERE sub.manager_id = m.id) AS direct_reports_count,
+                   (SELECT COUNT(*) FROM asset_assignments aa
+                    JOIN employees sub2 ON sub2.id = aa.employee_id
+                    WHERE aa.returned_at IS NULL AND (sub2.id = m.id OR sub2.manager_id = m.id)
+                   ) AS team_assets_count
+            FROM employees m
+            WHERE m.is_manager = 1
+               OR EXISTS (SELECT 1 FROM employees sub3 WHERE sub3.manager_id = m.id)
+            ORDER BY m.name ASC
+        ")->fetchAll();
+
         $reportType   = Exports::getReportType();
         $reportTypes  = Exports::REPORT_TYPES;
         $allColumns   = Exports::AVAILABLE_COLUMNS;
@@ -175,6 +188,7 @@ final class DashboardReportController extends BaseController
             'report_type' => $reportType,
             'branch_id'   => $_GET['branch_id'] ?? '',
             'category_id' => $_GET['category_id'] ?? '',
+            'manager_id'  => $_GET['manager_id'] ?? '',
             'status'      => $_GET['status'] ?? '',
             'q'           => $_GET['q'] ?? '',
             'cols'        => implode(',', $selectedCols),
@@ -186,6 +200,7 @@ final class DashboardReportController extends BaseController
             'rows'              => $rows,
             'branches'          => $branches,
             'categories'        => $categories,
+            'managers'          => $managers,
             'totalCost'         => $totalCost,
             'availCount'        => $availCount,
             'assignCount'       => $assignCount,

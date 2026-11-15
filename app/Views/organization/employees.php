@@ -1,38 +1,116 @@
 <?php
 
 /** @var array<int, array<string, mixed>> $employees */
+/** @var array<int, array<string, mixed>> $managers */
 /** @var array<int, array<string, mixed>> $branches */
 /** @var array<int, array<string, mixed>> $departments */
 /** @var string $search */
+/** @var string $roleFilter */
+/** @var int $managerFilter */
 /** @var array<string, int> $prefixMax */
-$employees   = $employees ?? [];
-$branches    = $branches ?? [];
-$departments = $departments ?? [];
-$search      = $search ?? '';
-$prefixMax   = $prefixMax ?? [];
+$employees     = $employees ?? [];
+$managers      = $managers ?? [];
+$branches      = $branches ?? [];
+$departments   = $departments ?? [];
+$search        = $search ?? '';
+$roleFilter    = $roleFilter ?? '';
+$managerFilter = $managerFilter ?? 0;
+$prefixMax     = $prefixMax ?? [];
 ?>
+
+<!-- Top Action Toolbar -->
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <a href="<?= url('employees') ?>" class="btn btn-sm <?= ($roleFilter === '' && $managerFilter === 0) ? 'btn-primary' : 'btn-outline-secondary' ?>">
+            All Directory
+        </a>
+        <a href="<?= url('employees', ['role' => 'managers']) ?>" class="btn btn-sm <?= $roleFilter === 'managers' ? 'btn-primary' : 'btn-outline-secondary' ?>">
+            <i class="bi bi-person-badge me-1"></i> Managers Only (<?= count($managers) ?>)
+        </a>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?= url('employees-template') ?>" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-download me-1"></i> Sample CSV Template
+        </a>
+        <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#bulkImportEmployeesModal">
+            <i class="bi bi-file-earmark-spreadsheet me-1"></i> Bulk Import Employees
+        </button>
+    </div>
+</div>
+
+<!-- Reporting Managers Summary Strip -->
+<?php if (!empty($managers)): ?>
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+            <span class="fw-bold small text-uppercase text-secondary"><i class="bi bi-diagram-3 me-1 text-primary"></i> Configured Managers &amp; Team Overview (<?= count($managers) ?>)</span>
+            <span class="small text-secondary">Click a manager to filter their team or view assigned team assets</span>
+        </div>
+        <div class="card-body py-2">
+            <div class="row g-2">
+                <?php foreach ($managers as $mgr): ?>
+                    <div class="col-12 col-md-6 col-xl-4">
+                        <div class="border rounded p-2 h-100 d-flex justify-content-between align-items-center bg-light-subtle">
+                            <div class="me-2 overflow-hidden">
+                                <div class="fw-bold text-truncate">
+                                    <a href="<?= url('employee', ['id' => $mgr['id']]) ?>" class="text-decoration-none"><?= e($mgr['name']) ?></a>
+                                    <span class="badge text-bg-dark ms-1" style="font-size: 0.65rem;">Manager</span>
+                                </div>
+                                <div class="small text-secondary text-truncate"><?= e($mgr['job_title'] ?: 'Manager') ?> · <?= e($mgr['email'] ?: 'No email') ?></div>
+                            </div>
+                            <div class="text-end text-nowrap">
+                                <div class="mb-1">
+                                    <a href="<?= url('employees', ['manager_id' => $mgr['id']]) ?>" class="badge text-bg-info text-decoration-none" title="Filter Direct Reports">
+                                        <?= (int)$mgr['direct_reports_count'] ?> Staff
+                                    </a>
+                                    <a href="<?= url('reports', ['manager_id' => $mgr['id']]) ?>" class="badge text-bg-primary text-decoration-none" title="View Team Asset Report">
+                                        <?= (int)$mgr['team_assets_count'] ?> Assets
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </div>
+<?php endif; ?>
+
 <div class="row g-4">
     <div class="col-12 col-lg-4">
         <div class="card shadow-sm">
-            <div class="card-header bg-white fw-bold">Register New Employee</div>
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                <span>Register Employee / Manager</span>
+            </div>
             <div class="card-body">
                 <form method="post" action="<?= url('employee-create') ?>">
                     <?= csrf_field() ?>
+
+                    <!-- Manager Role Switch -->
+                    <div class="p-2.5 mb-3 rounded border bg-light">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="createIsManager" name="is_manager" value="1">
+                            <label class="form-check-label fw-semibold" for="createIsManager">
+                                Configure as Reporting Manager
+                            </label>
+                        </div>
+                        <div class="form-text mt-1 mb-0">Enable this if other employees will report to this person.</div>
+                    </div>
+
                     <div class="mb-3">
                         <label class="form-label d-flex justify-content-between align-items-center">
                             <span>Employee ID / Code</span>
                             <span class="badge text-bg-light border text-secondary fw-normal">Auto-Generated</span>
                         </label>
                         <input class="form-control font-monospace bg-light" id="empCodeInput" name="employee_code" placeholder="Select Branch & Department..." readonly>
-                        <div class="form-text">Format: <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code> (e.g., <code>NSG-DHK-IT-001</code>)</div>
+                        <div class="form-text">Format: <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code></div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Full Name</label>
+                        <label class="form-label">Full Name <span class="text-danger">*</span></label>
                         <input class="form-control" name="name" placeholder="e.g. John Doe" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Email Address</label>
-                        <input class="form-control" type="email" name="email" placeholder="john.doe@noorstaffing.com">
+                        <input class="form-control" type="email" name="email" placeholder="john.doe@company.com">
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Phone Number</label>
@@ -40,10 +118,10 @@ $prefixMax   = $prefixMax ?? [];
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Job Title / Designation</label>
-                        <input class="form-control" name="job_title" placeholder="e.g. Senior Recruiter">
+                        <input class="form-control" name="job_title" placeholder="e.g. Senior Recruiter / Team Lead">
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Primary Office / Branch</label>
+                        <label class="form-label">Primary Office / Branch <span class="text-danger">*</span></label>
                         <select class="form-select" id="empBranchSelect" name="branch_id" required>
                             <option value="" data-code="">Select Branch...</option>
                             <?php foreach ($branches as $b): ?>
@@ -52,7 +130,7 @@ $prefixMax   = $prefixMax ?? [];
                         </select>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Department</label>
+                        <label class="form-label">Department <span class="text-danger">*</span></label>
                         <select class="form-select" id="empDeptSelect" name="department_id" required>
                             <option value="" data-code="">Select Department...</option>
                             <?php foreach ($departments as $d): ?>
@@ -60,18 +138,43 @@ $prefixMax   = $prefixMax ?? [];
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <button class="btn btn-primary w-100">Add Employee</button>
+                    <div class="mb-3">
+                        <label class="form-label">Reporting Manager (Optional)</label>
+                        <select class="form-select" name="manager_id">
+                            <option value="">No Reporting Manager</option>
+                            <?php foreach ($managers as $mgr): ?>
+                                <option value="<?= (int)$mgr['id'] ?>">
+                                    <?= e($mgr['name']) ?> (<?= e($mgr['job_title'] ?: $mgr['employee_code']) ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary w-100">Save Employee Record</button>
                 </form>
             </div>
         </div>
     </div>
+
     <div class="col-12 col-lg-8">
         <div class="card shadow-sm">
             <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <span class="fw-bold">Employee Roster (<?= count($employees) ?>)</span>
-                <form class="d-flex gap-2">
+                <span class="fw-bold">
+                    Employee Roster (<?= count($employees) ?>)
+                    <?php if ($managerFilter > 0): ?>
+                        <span class="badge text-bg-info ms-1">Filtered by Manager</span>
+                    <?php endif; ?>
+                </span>
+                <form class="d-flex flex-wrap gap-2">
                     <input type="hidden" name="page" value="employees">
-                    <input class="form-control form-control-sm" name="q" value="<?= e($search) ?>" placeholder="Search employee...">
+                    <select class="form-select form-select-sm" name="manager_id" onchange="this.form.submit()" style="width: auto; max-width: 190px;">
+                        <option value="">All Managers</option>
+                        <?php foreach ($managers as $mgr): ?>
+                            <option value="<?= (int)$mgr['id'] ?>" <?= $managerFilter === (int)$mgr['id'] ? 'selected' : '' ?>>
+                                Mgr: <?= e($mgr['name']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <input class="form-control form-control-sm" name="q" value="<?= e($search) ?>" placeholder="Search name, ID, manager..." style="width: 180px;">
                     <button class="btn btn-sm btn-outline-secondary">Search</button>
                 </form>
             </div>
@@ -80,27 +183,44 @@ $prefixMax   = $prefixMax ?? [];
                     <thead>
                         <tr>
                             <th>Code</th>
-                            <th>Name</th>
-                            <th>Department / Role</th>
-                            <th>Branch</th>
+                            <th>Name &amp; Role</th>
+                            <th>Reporting Manager</th>
+                            <th>Branch / Dept</th>
                             <th>Assigned Devices</th>
                             <th>Status</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
+                        <?php if (empty($employees)): ?>
+                            <tr>
+                                <td colspan="7" class="text-center text-secondary py-4">No employees found matching your filter.</td>
+                            </tr>
+                        <?php endif; ?>
                         <?php foreach ($employees as $e): ?>
                             <tr>
                                 <td class="text-nowrap"><span class="badge text-bg-light border font-monospace"><?= e($e['employee_code']) ?></span></td>
                                 <td>
-                                    <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="fw-bold text-decoration-none"><?= e($e['name']) ?></a>
-                                    <div class="small text-secondary"><?= e($e['email'] ?? 'No email') ?></div>
+                                    <div>
+                                        <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="fw-bold text-decoration-none"><?= e($e['name']) ?></a>
+                                        <?php if (!empty($e['is_manager'])): ?>
+                                            <span class="badge text-bg-dark ms-1">Manager</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="small text-secondary"><?= e($e['job_title'] ?? 'Staff') ?> · <?= e($e['email'] ?? 'No email') ?></div>
                                 </td>
                                 <td>
-                                    <div><?= e($e['job_title'] ?? 'Staff') ?></div>
+                                    <?php if (!empty($e['manager_name'])): ?>
+                                        <div class="small fw-semibold"><?= e($e['manager_name']) ?></div>
+                                        <div class="small text-secondary font-monospace"><?= e($e['manager_code']) ?></div>
+                                    <?php else: ?>
+                                        <span class="small text-secondary">—</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <span class="badge text-bg-light border font-monospace"><?= e($e['branch_code'] ?? '—') ?></span>
                                     <div class="small text-secondary"><?= e($e['department_name'] ?? 'Unassigned') ?></div>
                                 </td>
-                                <td><?= e($e['branch_code'] ?? '—') ?></td>
                                 <td class="text-nowrap">
                                     <?php if ($e['active_assets'] > 0): ?>
                                         <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="badge text-bg-primary text-decoration-none">
@@ -108,6 +228,13 @@ $prefixMax   = $prefixMax ?? [];
                                         </a>
                                     <?php else: ?>
                                         <span class="badge text-bg-light border text-secondary">0 Assets</span>
+                                    <?php endif; ?>
+                                    <?php if ((int)($e['direct_reports'] ?? 0) > 0): ?>
+                                        <div class="mt-1">
+                                            <a href="<?= url('employees', ['manager_id' => $e['id']]) ?>" class="badge text-bg-info text-decoration-none">
+                                                <?= (int)$e['direct_reports'] ?> Direct Reports
+                                            </a>
+                                        </div>
                                     <?php endif; ?>
                                 </td>
                                 <td>
@@ -128,6 +255,8 @@ $prefixMax   = $prefixMax ?? [];
                                             data-job="<?= e($e['job_title'] ?? '') ?>"
                                             data-branch="<?= (int)($e['branch_id'] ?? 0) ?>"
                                             data-dept="<?= (int)($e['department_id'] ?? 0) ?>"
+                                            data-is-manager="<?= (int)($e['is_manager'] ?? 0) ?>"
+                                            data-manager-id="<?= (int)($e['manager_id'] ?? 0) ?>"
                                             data-status="<?= e($e['status']) ?>">
                                             Edit
                                         </button>
@@ -145,12 +274,46 @@ $prefixMax   = $prefixMax ?? [];
     </div>
 </div>
 
+<!-- Bulk Employee Import Modal -->
+<div class="modal fade" id="bulkImportEmployeesModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-file-earmark-spreadsheet text-success me-2"></i>Bulk Import Employees &amp; Managers</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('employees-import') ?>" enctype="multipart/form-data">
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <p class="small text-secondary mb-3">
+                        Upload a CSV file containing employees and managers. Leave <code>employee_code</code> blank to auto-generate <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code> IDs, and set <code>is_manager</code> to <code>yes</code> for reporting managers.
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Select CSV File <span class="text-danger">*</span></label>
+                        <input type="file" class="form-control" name="csv_file" accept=".csv,text/csv" required>
+                    </div>
+                    <div class="alert alert-light border small mb-0">
+                        <strong>Columns:</strong> <code>employee_code</code>, <code>name</code>, <code>email</code>, <code>phone</code>, <code>job_title</code>, <code>branch_code</code>, <code>department_name</code>, <code>is_manager</code>, <code>manager_email_or_code</code>, <code>status</code>.
+                        <div class="mt-1">
+                            <a href="<?= url('employees-template') ?>" class="fw-semibold text-decoration-none"><i class="bi bi-download me-1"></i>Download Sample CSV Template</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success"><i class="bi bi-upload me-1"></i> Upload &amp; Import</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <!-- Edit Employee Modal -->
 <div class="modal fade" id="editEmployeeModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title fw-bold">Edit Employee Profile</h5>
+                <h5 class="modal-title fw-bold">Edit Employee / Manager Profile</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <form method="post" action="<?= url('employee-update') ?>">
@@ -158,6 +321,15 @@ $prefixMax   = $prefixMax ?? [];
                     <?= csrf_field() ?>
                     <input type="hidden" name="id" id="editEmpId">
                     <input type="hidden" name="return_to" value="employees">
+
+                    <div class="p-2 mb-3 rounded border bg-light">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="editEmpIsManager" name="is_manager" value="1">
+                            <label class="form-check-label fw-semibold" for="editEmpIsManager">
+                                Configure as Reporting Manager
+                            </label>
+                        </div>
+                    </div>
 
                     <div class="row g-3 mb-3">
                         <div class="col-12 col-sm-6">
@@ -195,7 +367,7 @@ $prefixMax   = $prefixMax ?? [];
                         <input class="form-control" name="job_title" id="editEmpJob">
                     </div>
 
-                    <div class="row g-3">
+                    <div class="row g-3 mb-3">
                         <div class="col-12 col-sm-6">
                             <label class="form-label">Primary Office / Branch</label>
                             <select class="form-select" name="branch_id" id="editEmpBranch">
@@ -214,6 +386,18 @@ $prefixMax   = $prefixMax ?? [];
                                 <?php endforeach; ?>
                             </select>
                         </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label">Reporting Manager</label>
+                        <select class="form-select" name="manager_id" id="editEmpManager">
+                            <option value="">No Reporting Manager</option>
+                            <?php foreach ($managers as $mgr): ?>
+                                <option value="<?= (int)$mgr['id'] ?>">
+                                    <?= e($mgr['name']) ?> (<?= e($mgr['job_title'] ?: $mgr['employee_code']) ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -261,6 +445,8 @@ $prefixMax   = $prefixMax ?? [];
                 document.getElementById('editEmpJob').value = this.dataset.job || '';
                 document.getElementById('editEmpBranch').value = this.dataset.branch && this.dataset.branch !== '0' ? this.dataset.branch : '';
                 document.getElementById('editEmpDept').value = this.dataset.dept && this.dataset.dept !== '0' ? this.dataset.dept : '';
+                document.getElementById('editEmpIsManager').checked = (this.dataset.isManager === '1');
+                document.getElementById('editEmpManager').value = this.dataset.managerId && this.dataset.managerId !== '0' ? this.dataset.managerId : '';
                 document.getElementById('editEmpStatus').value = this.dataset.status || 'active';
             });
         });

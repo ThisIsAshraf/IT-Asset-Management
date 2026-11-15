@@ -100,20 +100,22 @@ final class OrganizationController extends BaseController
     }
 
     /**
-     * Register a new employee in the corporate directory (?page=employee-create).
+     * Register a new employee or manager in the corporate directory (?page=employee-create).
      */
     public static function createEmployee(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $pdo      = self::db();
-        $rawCode  = strtoupper(trim((string)($_POST['employee_code'] ?? '')));
-        $name     = trim((string)($_POST['name'] ?? ''));
-        $email    = trim((string)($_POST['email'] ?? ''));
-        $phone    = trim((string)($_POST['phone'] ?? ''));
-        $deptId   = (int)($_POST['department_id'] ?? 0) ?: null;
-        $branchId = (int)($_POST['branch_id'] ?? 0) ?: null;
-        $jobTitle = trim((string)($_POST['job_title'] ?? ''));
+        $pdo       = self::db();
+        $rawCode   = strtoupper(trim((string)($_POST['employee_code'] ?? '')));
+        $name      = trim((string)($_POST['name'] ?? ''));
+        $email     = trim((string)($_POST['email'] ?? ''));
+        $phone     = trim((string)($_POST['phone'] ?? ''));
+        $deptId    = (int)($_POST['department_id'] ?? 0) ?: null;
+        $branchId  = (int)($_POST['branch_id'] ?? 0) ?: null;
+        $jobTitle  = trim((string)($_POST['job_title'] ?? ''));
+        $isManager = !empty($_POST['is_manager']) ? 1 : 0;
+        $managerId = (int)($_POST['manager_id'] ?? 0) ?: null;
 
         if ($name === '') {
             flash('danger', 'Employee full name is required.');
@@ -143,9 +145,9 @@ final class OrganizationController extends BaseController
             }
 
             $stmt = $pdo->prepare('
-                INSERT INTO employees(employee_code, name, email, phone, department_id, branch_id, job_title, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, "active")
-            ');
+             INSERT INTO employees(employee_code, name, email, phone, department_id, branch_id, job_title, is_manager, manager_id, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "active")
+         ');
             $stmt->execute([
                 $code,
                 $name,
@@ -154,11 +156,19 @@ final class OrganizationController extends BaseController
                 $deptId,
                 $branchId,
                 $jobTitle !== '' ? $jobTitle : null,
+                $isManager,
+                $managerId,
             ]);
 
             $id = (int)$pdo->lastInsertId();
-            audit('create', 'employee', $id, ['employee_code' => $code, 'name' => $name]);
-            flash('success', "Employee [{$name}] registered with ID [{$code}].");
+            audit('create', 'employee', $id, [
+                'employee_code' => $code,
+                'name'          => $name,
+                'is_manager'    => $isManager,
+                'manager_id'    => $managerId,
+            ]);
+            $roleLabel = $isManager ? 'Manager' : 'Employee';
+            flash('success', "{$roleLabel} [{$name}] registered with ID [{$code}].");
         } catch (Throwable $e) {
             flash('danger', 'Failed to add employee: ' . $e->getMessage());
         }
@@ -173,20 +183,28 @@ final class OrganizationController extends BaseController
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $pdo      = self::db();
-        $id       = (int)($_POST['id'] ?? 0);
-        $code     = strtoupper(trim((string)($_POST['employee_code'] ?? '')));
-        $name     = trim((string)($_POST['name'] ?? ''));
-        $email    = trim((string)($_POST['email'] ?? ''));
-        $phone    = trim((string)($_POST['phone'] ?? ''));
-        $deptId   = (int)($_POST['department_id'] ?? 0) ?: null;
-        $branchId = (int)($_POST['branch_id'] ?? 0) ?: null;
-        $jobTitle = trim((string)($_POST['job_title'] ?? ''));
-        $status   = trim((string)($_POST['status'] ?? 'active'));
-        $returnTo = trim((string)($_POST['return_to'] ?? 'employees'));
+        $pdo       = self::db();
+        $id        = (int)($_POST['id'] ?? 0);
+        $code      = strtoupper(trim((string)($_POST['employee_code'] ?? '')));
+        $name      = trim((string)($_POST['name'] ?? ''));
+        $email     = trim((string)($_POST['email'] ?? ''));
+        $phone     = trim((string)($_POST['phone'] ?? ''));
+        $deptId    = (int)($_POST['department_id'] ?? 0) ?: null;
+        $branchId  = (int)($_POST['branch_id'] ?? 0) ?: null;
+        $jobTitle  = trim((string)($_POST['job_title'] ?? ''));
+        $isManager = !empty($_POST['is_manager']) ? 1 : 0;
+        $managerId = (int)($_POST['manager_id'] ?? 0) ?: null;
+        $status    = trim((string)($_POST['status'] ?? 'active'));
+        $returnTo  = trim((string)($_POST['return_to'] ?? 'employees'));
 
         if ($id <= 0 || $name === '' || $code === '') {
             flash('danger', 'Employee ID code and full name are required.');
+            redirect(url('employees'));
+            return;
+        }
+
+        if ($managerId === $id) {
+            flash('danger', 'An employee cannot be assigned as their own reporting manager.');
             redirect(url('employees'));
             return;
         }
@@ -203,11 +221,12 @@ final class OrganizationController extends BaseController
             }
 
             $stmt = $pdo->prepare('
-                UPDATE employees
-                SET employee_code = ?, name = ?, email = ?, phone = ?,
-                    department_id = ?, branch_id = ?, job_title = ?, status = ?, updated_at = NOW()
-                WHERE id = ?
-            ');
+             UPDATE employees
+             SET employee_code = ?, name = ?, email = ?, phone = ?,
+                 department_id = ?, branch_id = ?, job_title = ?,
+                 is_manager = ?, manager_id = ?, status = ?, updated_at = NOW()
+             WHERE id = ?
+         ');
             $stmt->execute([
                 $code,
                 $name,
@@ -216,11 +235,19 @@ final class OrganizationController extends BaseController
                 $deptId,
                 $branchId,
                 $jobTitle !== '' ? $jobTitle : null,
+                $isManager,
+                $managerId,
                 $status,
                 $id,
             ]);
 
-            audit('update', 'employee', $id, ['employee_code' => $code, 'name' => $name, 'status' => $status]);
+            audit('update', 'employee', $id, [
+                'employee_code' => $code,
+                'name'          => $name,
+                'is_manager'    => $isManager,
+                'manager_id'    => $managerId,
+                'status'        => $status,
+            ]);
             flash('success', "Employee [{$name}] updated successfully.");
         } catch (Throwable $e) {
             flash('danger', 'Failed to update employee: ' . $e->getMessage());
@@ -230,6 +257,280 @@ final class OrganizationController extends BaseController
             redirect(url('employee', ['id' => $id]));
             return;
         }
+        redirect(url('employees'));
+    }
+
+    /**
+     * Download sample CSV template for bulk employee & manager import (?page=employees-template).
+     */
+    public static function downloadEmployeeCsvTemplate(): never
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="nsg_employee_import_template.csv"');
+
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+
+        fputcsv($out, [
+            'employee_code',
+            'name',
+            'email',
+            'phone',
+            'job_title',
+            'branch_code',
+            'department_name',
+            'is_manager',
+            'manager_email_or_code',
+            'status',
+        ]);
+
+        fputcsv($out, [
+            '',
+            'Alex Morgan',
+            'alex.morgan@company.com',
+            '+1 555-0101',
+            'Head of IT Operations',
+            'DHK',
+            'Information Technology',
+            'yes',
+            '',
+            'active',
+        ]);
+
+        fputcsv($out, [
+            '',
+            'Taylor Reed',
+            'taylor.reed@company.com',
+            '+1 555-0102',
+            'Senior Systems Administrator',
+            'DHK',
+            'Information Technology',
+            'no',
+            'alex.morgan@company.com',
+            'active',
+        ]);
+
+        fclose($out);
+        exit;
+    }
+
+    /**
+     * Bulk import employees and managers from an uploaded CSV file (?page=employees-import).
+     */
+    public static function importEmployeesCsv(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        if (empty($_FILES['csv_file']['tmp_name']) || !is_uploaded_file($_FILES['csv_file']['tmp_name'])) {
+            flash('danger', 'Please select a valid CSV file to upload.');
+            redirect(url('employees'));
+            return;
+        }
+
+        $pdo = self::db();
+        $fh  = fopen($_FILES['csv_file']['tmp_name'], 'r');
+        if ($fh === false) {
+            flash('danger', 'Unable to read uploaded CSV file.');
+            redirect(url('employees'));
+            return;
+        }
+
+        // Strip UTF-8 BOM if present
+        $bom = fread($fh, 3);
+        if ($bom !== "\xEF\xBB\xBF") {
+            rewind($fh);
+        }
+
+        $rawHeaders = fgetcsv($fh);
+        if (!is_array($rawHeaders)) {
+            fclose($fh);
+            flash('danger', 'CSV file is empty or unreadable.');
+            redirect(url('employees'));
+            return;
+        }
+
+        $headers = array_map(static fn($h): string => strtolower(trim((string)$h)), $rawHeaders);
+        $colIdx  = array_flip($headers);
+
+        if (!isset($colIdx['name'])) {
+            fclose($fh);
+            flash('danger', 'Invalid CSV format: missing required column [name]. Download the sample template first.');
+            redirect(url('employees'));
+            return;
+        }
+
+        // Lookup maps for branches & departments
+        $branchMap = [];
+        foreach ($pdo->query('SELECT id, UPPER(code) AS code, LOWER(name) AS name FROM branches')->fetchAll() as $b) {
+            $branchMap[$b['code']] = (int)$b['id'];
+            $branchMap[$b['name']] = (int)$b['id'];
+        }
+
+        $deptMap = [];
+        foreach ($pdo->query('SELECT id, LOWER(name) AS name FROM departments')->fetchAll() as $d) {
+            $deptMap[$d['name']] = (int)$d['id'];
+        }
+
+        $rows = [];
+        while (($line = fgetcsv($fh)) !== false) {
+            if (count(array_filter($line, static fn($v): bool => trim((string)$v) !== '')) === 0) {
+                continue;
+            }
+            $get = static fn(string $key): string => isset($colIdx[$key], $line[$colIdx[$key]]) ? trim((string)$line[$colIdx[$key]]) : '';
+            $rows[] = [
+                'code'       => strtoupper($get('employee_code')),
+                'name'       => $get('name'),
+                'email'      => strtolower($get('email')),
+                'phone'      => $get('phone'),
+                'job_title'  => $get('job_title'),
+                'branch'     => $get('branch_code'),
+                'department' => $get('department_name'),
+                'is_manager' => in_array(strtolower($get('is_manager')), ['1', 'yes', 'true', 'y', 'manager'], true) ? 1 : 0,
+                'manager'    => trim($get('manager_email_or_code')),
+                'status'     => in_array(strtolower($get('status')), ['active', 'inactive', 'terminated'], true) ? strtolower($get('status')) : 'active',
+            ];
+        }
+        fclose($fh);
+
+        if (empty($rows)) {
+            flash('warning', 'No employee rows found in the uploaded CSV.');
+            redirect(url('employees'));
+            return;
+        }
+
+        $createdCount = 0;
+        $updatedCount = 0;
+        $errors       = [];
+        $deferredMgrs = [];
+
+        try {
+            $pdo->beginTransaction();
+
+            foreach ($rows as $idx => $r) {
+                $rowNum = $idx + 2;
+                if ($r['name'] === '') {
+                    $errors[] = "Row {$rowNum}: Full name is required.";
+                    continue;
+                }
+
+                $bKey     = strtoupper($r['branch']);
+                $branchId = $branchMap[$bKey] ?? ($branchMap[strtolower($r['branch'])] ?? null);
+                $deptId   = $deptMap[strtolower($r['department'])] ?? null;
+
+                // Auto-create department if a new department name is supplied
+                if ($deptId === null && $r['department'] !== '') {
+                    $insDept = $pdo->prepare('INSERT INTO departments(name, is_active) VALUES (?, 1)');
+                    $insDept->execute([$r['department']]);
+                    $deptId = (int)$pdo->lastInsertId();
+                    $deptMap[strtolower($r['department'])] = $deptId;
+                }
+
+                // Match existing employee by employee_code or email
+                $existingId = null;
+                if ($r['code'] !== '') {
+                    $chk = $pdo->prepare('SELECT id FROM employees WHERE employee_code = ? LIMIT 1');
+                    $chk->execute([$r['code']]);
+                    $existingId = $chk->fetchColumn() ?: null;
+                }
+                if ($existingId === null && $r['email'] !== '') {
+                    $chk = $pdo->prepare('SELECT id FROM employees WHERE LOWER(email) = ? LIMIT 1');
+                    $chk->execute([$r['email']]);
+                    $existingId = $chk->fetchColumn() ?: null;
+                }
+
+                if ($existingId !== null) {
+                    $empId = (int)$existingId;
+                    $upd = $pdo->prepare('
+                     UPDATE employees
+                     SET name = ?,
+                         email = COALESCE(NULLIF(?, ""), email),
+                         phone = COALESCE(NULLIF(?, ""), phone),
+                         job_title = COALESCE(NULLIF(?, ""), job_title),
+                         branch_id = COALESCE(?, branch_id),
+                         department_id = COALESCE(?, department_id),
+                         is_manager = GREATEST(is_manager, ?),
+                         status = ?,
+                         updated_at = NOW()
+                     WHERE id = ?
+                 ');
+                    $upd->execute([
+                        $r['name'],
+                        $r['email'],
+                        $r['phone'],
+                        $r['job_title'],
+                        $branchId,
+                        $deptId,
+                        $r['is_manager'],
+                        $r['status'],
+                        $empId,
+                    ]);
+                    $updatedCount++;
+                } else {
+                    $code = $r['code'] !== '' ? $r['code'] : self::generateEmployeeCode($pdo, $branchId, $deptId);
+                    $ins  = $pdo->prepare('
+                     INSERT INTO employees(employee_code, name, email, phone, department_id, branch_id, job_title, is_manager, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ');
+                    $ins->execute([
+                        $code,
+                        $r['name'],
+                        $r['email'] !== '' ? $r['email'] : null,
+                        $r['phone'] !== '' ? $r['phone'] : null,
+                        $deptId,
+                        $branchId,
+                        $r['job_title'] !== '' ? $r['job_title'] : null,
+                        $r['is_manager'],
+                        $r['status'],
+                    ]);
+                    $empId = (int)$pdo->lastInsertId();
+                    $createdCount++;
+                }
+
+                if ($r['manager'] !== '') {
+                    $deferredMgrs[] = ['emp_id' => $empId, 'ref' => $r['manager'], 'row' => $rowNum];
+                }
+            }
+
+            // Second pass: link reporting managers (handles managers defined earlier or later in the same CSV)
+            foreach ($deferredMgrs as $link) {
+                $ref = $link['ref'];
+                $mStmt = $pdo->prepare('
+                 SELECT id FROM employees
+                 WHERE UPPER(employee_code) = UPPER(?) OR LOWER(email) = LOWER(?)
+                 LIMIT 1
+             ');
+                $mStmt->execute([$ref, $ref]);
+                $mgrId = (int)$mStmt->fetchColumn();
+
+                if ($mgrId > 0 && $mgrId !== $link['emp_id']) {
+                    $pdo->prepare('UPDATE employees SET manager_id = ? WHERE id = ?')->execute([$mgrId, $link['emp_id']]);
+                    $pdo->prepare('UPDATE employees SET is_manager = 1 WHERE id = ?')->execute([$mgrId]);
+                } else {
+                    $errors[] = "Row {$link['row']}: Reporting manager [{$ref}] not found.";
+                }
+            }
+
+            $pdo->commit();
+            audit('bulk_import', 'employee', null, [
+                'created' => $createdCount,
+                'updated' => $updatedCount,
+                'errors'  => count($errors),
+            ]);
+
+            $msg = "Bulk import completed: {$createdCount} created, {$updatedCount} updated.";
+            if (!empty($errors)) {
+                $msg .= ' Warnings: ' . implode(' | ', array_slice($errors, 0, 5));
+            }
+            flash(!empty($errors) ? 'warning' : 'success', $msg);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            flash('danger', 'Bulk employee import failed: ' . $e->getMessage());
+        }
+
         redirect(url('employees'));
     }
 
@@ -539,9 +840,8 @@ final class OrganizationController extends BaseController
         flash('success', 'User password has been updated.');
         redirect(url('users'));
     }
-
     /**
-     * Render the Employee Directory & Offboarding screen (?page=employees).
+     * Render the Employee Directory, Managers & Offboarding screen (?page=employees).
      */
     public static function employeesView(): void
     {
@@ -568,33 +868,75 @@ final class OrganizationController extends BaseController
             }
         }
 
-        $search = trim((string)($_GET['q'] ?? ''));
-        $where  = '1=1';
-        $params = [];
+        // Load all designated managers (plus anyone currently managing staff) with team & asset counts
+        $managers = $pdo->query("
+         SELECT m.id, m.employee_code, m.name, m.email, m.job_title, m.status,
+                b.code AS branch_code, d.name AS department_name,
+                (SELECT COUNT(*) FROM employees sub WHERE sub.manager_id = m.id) AS direct_reports_count,
+                (SELECT COUNT(*) FROM asset_assignments aa
+                 JOIN employees sub2 ON sub2.id = aa.employee_id
+                 WHERE aa.returned_at IS NULL AND (sub2.id = m.id OR sub2.manager_id = m.id)
+                ) AS team_assets_count
+         FROM employees m
+         LEFT JOIN branches b ON b.id = m.branch_id
+         LEFT JOIN departments d ON d.id = m.department_id
+         WHERE m.is_manager = 1
+            OR EXISTS (SELECT 1 FROM employees sub3 WHERE sub3.manager_id = m.id)
+         ORDER BY m.name ASC
+     ")->fetchAll();
+
+        $search    = trim((string)($_GET['q'] ?? ''));
+        $roleFilter = trim((string)($_GET['role'] ?? ''));
+        $managerFilter = (int)($_GET['manager_id'] ?? 0);
+
+        $whereParts = ['1=1'];
+        $params     = [];
 
         if ($search !== '') {
-            $where  = '(e.name LIKE ? OR e.employee_code LIKE ? OR e.email LIKE ? OR e.job_title LIKE ?)';
-            $params = ["%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%"];
+            $whereParts[] = '(e.name LIKE ? OR e.employee_code LIKE ? OR e.email LIKE ? OR e.job_title LIKE ? OR mgr.name LIKE ?)';
+            $term         = "%{$search}%";
+            $params       = array_merge($params, [$term, $term, $term, $term, $term]);
         }
 
+        if ($roleFilter === 'managers') {
+            $whereParts[] = 'e.is_manager = 1';
+        }
+
+        if ($managerFilter > 0) {
+            $whereParts[] = 'e.manager_id = ?';
+            $params[]     = $managerFilter;
+        }
+
+        $where = implode(' AND ', $whereParts);
+
         $stmt = $pdo->prepare("
-            SELECT e.*, d.name AS department_name, b.name AS branch_name, b.code AS branch_code,
-                   (SELECT COUNT(*) FROM asset_assignments WHERE employee_id = e.id AND returned_at IS NULL) AS active_assets
-            FROM employees e
-            LEFT JOIN departments d ON d.id = e.department_id
-            LEFT JOIN branches b ON b.id = e.branch_id
-            WHERE {$where}
-            ORDER BY e.id DESC
-        ");
+         SELECT e.*,
+                d.name AS department_name,
+                b.name AS branch_name,
+                b.code AS branch_code,
+                mgr.name AS manager_name,
+                mgr.employee_code AS manager_code,
+                (SELECT COUNT(*) FROM asset_assignments WHERE employee_id = e.id AND returned_at IS NULL) AS active_assets,
+                (SELECT COUNT(*) FROM employees sub WHERE sub.manager_id = e.id) AS direct_reports
+         FROM employees e
+         LEFT JOIN departments d ON d.id = e.department_id
+         LEFT JOIN branches b ON b.id = e.branch_id
+         LEFT JOIN employees mgr ON mgr.id = e.manager_id
+         WHERE {$where}
+         ORDER BY e.is_manager DESC, e.id DESC
+     ");
         $stmt->execute($params);
         $employees = $stmt->fetchAll();
 
         self::view('organization/employees', [
-            'employees'   => $employees,
-            'branches'    => $branches,
-            'departments' => $departments,
-            'search'      => $search,
-            'prefixMax'   => $prefixMax,
+            'employees'     => $employees,
+            'managers'      => $managers,
+            'branches'      => $branches,
+            'departments'   => $departments,
+            'search'        => $search,
+            'roleFilter'    => $roleFilter,
+            'managerFilter' => $managerFilter,
+            'prefixMax'     => $prefixMax,
         ], 'Employee Directory & Offboarding');
     }
 
