@@ -45,18 +45,24 @@
         }
 
         .app-sidebar {
-            width: 260px;
+            width: 250px;
             background-color: var(--sb-bg);
             color: var(--sb-text);
             display: flex;
             flex-direction: column;
             flex-shrink: 0;
+            position: fixed;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            height: 100vh;
+            z-index: 1040;
             border-right: 1px solid rgba(0, 0, 0, 0.1);
             transition: transform 0.25s ease-in-out;
         }
 
         .sidebar-brand {
-            padding: 1.25rem 1.5rem;
+            padding: 0.85rem 1.25rem;
             border-bottom: 1px solid rgba(255, 255, 255, 0.08);
             display: flex;
             align-items: center;
@@ -64,38 +70,49 @@
             gap: 0.75rem;
             color: #fff;
             text-decoration: none;
+            flex-shrink: 0;
         }
 
         .sidebar-menu {
-            padding: 1rem 0;
+            padding: 0.4rem 0;
             overflow-y: auto;
+            scrollbar-width: none;
+            /* Firefox */
+            -ms-overflow-style: none;
+            /* IE/Edge */
             flex-grow: 1;
         }
 
+        .sidebar-menu::-webkit-scrollbar {
+            display: none;
+            /* Chrome/Safari */
+        }
+
         .menu-header {
-            font-size: 0.7rem;
+            font-size: 0.65rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.08em;
-            padding: 0.75rem 1.5rem 0.25rem;
+            padding: 0.55rem 1.25rem 0.2rem;
             color: rgba(255, 255, 255, 0.45);
         }
 
         .menu-item {
             display: flex;
             align-items: center;
-            padding: 0.55rem 1.5rem;
+            padding: 0.38rem 1.25rem;
             color: var(--sb-text);
             text-decoration: none;
-            font-size: 0.88rem;
+            font-size: 0.84rem;
             font-weight: 500;
+            line-height: 1.25;
             transition: all 0.15s ease-in-out;
         }
 
         .menu-item i {
-            width: 22px;
-            font-size: 1.05rem;
-            margin-right: 0.75rem;
+            width: 20px;
+            font-size: 0.98rem;
+            margin-right: 0.65rem;
             opacity: 0.8;
         }
 
@@ -114,12 +131,26 @@
             opacity: 1;
         }
 
+        #settingsSubmenu .menu-item {
+            padding-top: 0.28rem;
+            padding-bottom: 0.28rem;
+            font-size: 0.8rem;
+        }
+
         .app-main {
             flex-grow: 1;
             display: flex;
             flex-direction: column;
             min-width: 0;
-            width: 100%;
+            width: calc(100% - 250px);
+            margin-left: 250px;
+        }
+
+        @media (max-width: 991.98px) {
+            .app-main {
+                width: 100%;
+                margin-left: 0;
+            }
         }
 
         .top-navbar {
@@ -318,9 +349,6 @@
                                 </a>
                                 <a href="<?= url('settings', ['tab' => 'backup']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'backup') ? 'active' : '' ?>">
                                     <i class="bi bi-database-down"></i> Backup &amp; Recovery
-                                </a>
-                                <a href="<?= url('settings', ['tab' => 'sso']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'sso') ? 'active' : '' ?>">
-                                    <i class="bi bi-shield-lock"></i> Google &amp; Microsoft SSO
                                 </a>
                             </div>
                         </div>
