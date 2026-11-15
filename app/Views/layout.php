@@ -138,17 +138,20 @@
         }
 
         .app-main {
-            flex-grow: 1;
+            flex: 1 1 auto;
             display: flex;
             flex-direction: column;
             min-width: 0;
-            width: calc(100% - 250px);
+            width: calc(100vw - 250px);
+            max-width: calc(100vw - 250px);
             margin-left: 250px;
+            box-sizing: border-box;
         }
 
         @media (max-width: 991.98px) {
             .app-main {
                 width: 100%;
+                max-width: 100%;
                 margin-left: 0;
             }
         }
