@@ -269,7 +269,7 @@ final class AssignmentController extends BaseController
 
         $isCleared = empty($activeAssets);
 
-        self::view('employees/clearance', [
+        self::view('assignments/clearance', [
             'emp'           => $emp,
             'activeAssets'  => $activeAssets,
             'historyAssets' => $historyAssets,

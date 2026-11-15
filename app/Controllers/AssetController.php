@@ -7,8 +7,8 @@ namespace App\Controllers;
 use App\Router;
 use App\AssetService;
 use App\DepreciationService;
-use PDO;
 use Throwable;
+use PDO;
 
 /**
  * AssetController
@@ -20,7 +20,6 @@ final class AssetController extends BaseController
 {
     /**
      * Render the single Asset Overview & Lifecycle page (?page=asset&id=X).
-     * Migrated from Router::assetDetail() to keep Router.php clean.
      */
     public static function show(): void
     {
@@ -46,7 +45,7 @@ final class AssetController extends BaseController
 
         if (!$a) {
             http_response_code(404);
-            \App\Router::layout('Asset Not Found', fn() => print('<div class="alert alert-danger">Asset not found.</div>'));
+            Router::layout('Asset Not Found', fn() => print('<div class="alert alert-danger">Asset not found.</div>'));
             return;
         }
 
@@ -98,7 +97,7 @@ final class AssetController extends BaseController
         $tStmt->execute([$id]);
         $transfers = $tStmt->fetchAll();
 
-        // 8. Fetch asset-specific audit trail logs (supports both `entity`/`metadata` and legacy `entity_type`/`details` columns)
+        // 8. Fetch asset-specific audit trail logs
         try {
             $cols    = $pdo->query("SHOW COLUMNS FROM audit_logs")->fetchAll(PDO::FETCH_COLUMN);
             $typeCol = in_array('entity', $cols, true) ? 'entity'
@@ -144,22 +143,20 @@ final class AssetController extends BaseController
         $branches  = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
         $employees = $pdo->query('SELECT id, name, employee_code FROM employees WHERE status = "active" ORDER BY name')->fetchAll();
 
-        // 10. Render inside the existing Router::layout() shell
-        \App\Router::layout($a['asset_tag'], function () use (
-            $a,
-            $cost,
-            $deprec,
-            $disposal,
-            $specs,
-            $warranties,
-            $attachments,
-            $transfers,
-            $branches,
-            $employees,
-            $assetAuditLogs
-        ) {
-            require ROOT_PATH . '/app/Views/assets/detail.php';
-        });
+        // 10. Render inside view shell
+        self::view('assets/detail', [
+            'a'              => $a,
+            'cost'           => $cost,
+            'deprec'         => $deprec,
+            'disposal'       => $disposal,
+            'specs'          => $specs,
+            'warranties'     => $warranties,
+            'attachments'    => $attachments,
+            'transfers'      => $transfers,
+            'branches'       => $branches,
+            'employees'      => $employees,
+            'assetAuditLogs' => $assetAuditLogs,
+        ], $a['asset_tag']);
     }
 
     /**
@@ -265,52 +262,10 @@ final class AssetController extends BaseController
         $s->execute($args);
         $rows = $s->fetchAll();
 
-        Router::layout('Asset Register', function () use ($rows, $search) { ?>
-            <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-2 mb-3">
-                <form class="d-flex gap-2 flex-grow-1" style="max-width: 480px;">
-                    <input type="hidden" name="page" value="assets">
-                    <input class="form-control" name="q" value="<?= e($search) ?>" placeholder="Search asset ID, legacy tag, serial, employee...">
-                    <button class="btn btn-outline-secondary">Search</button>
-                </form>
-                <div class="d-flex flex-wrap gap-2">
-                    <a class="btn btn-outline-primary flex-fill flex-md-grow-0" href="<?= url('import') ?>">Bulk Import</a>
-                    <a class="btn btn-primary flex-fill flex-md-grow-0" href="<?= url('asset-create') ?>">Add Asset</a>
-                </div>
-            </div>
-            <div class="card shadow-sm">
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead>
-                            <tr>
-                                <th>Asset ID</th>
-                                <th>Name</th>
-                                <th>Category</th>
-                                <th>Branch</th>
-                                <th>Assigned To</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($rows as $r): ?>
-                                <tr>
-                                    <td class="text-nowrap">
-                                        <a href="<?= url('asset', ['id' => $r['id']]) ?>" class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></a>
-                                        <?php if (!empty($r['previous_asset_tag'])): ?>
-                                            <div class="small text-secondary font-monospace">Prev: <?= e($r['previous_asset_tag']) ?></div>
-                                        <?php endif; ?>
-                                    </td>
-                                    <td><?= e($r['name']) ?></td>
-                                    <td><?= e($r['category']) ?></td>
-                                    <td><?= e($r['branch_code']) ?></td>
-                                    <td><?= e($r['employee'] ?? '—') ?></td>
-                                    <td><?= status_badge($r['status']) ?></td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-<?php });
+        self::view('assets/index', [
+            'rows'   => $rows,
+            'search' => $search,
+        ], 'Asset Register');
     }
 
     /**
@@ -331,8 +286,10 @@ final class AssetController extends BaseController
             LIMIT 50
         ')->fetchAll();
 
-        Router::layout('Register Asset', function () use ($branches, $cats, $purchases) {
-            require ROOT_PATH . '/app/Views/assets/create.php';
-        });
+        self::view('assets/create', [
+            'branches'  => $branches,
+            'cats'      => $cats,
+            'purchases' => $purchases,
+        ], 'Register Asset');
     }
 }

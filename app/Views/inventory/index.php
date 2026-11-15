@@ -1,10 +1,11 @@
 <?php
 
-/**
- * @var array $branches
- * @var int $sid
- * @var array $items
- */
+/** @var array<int, array<string, mixed>> $branches */
+/** @var int $sid */
+/** @var array<int, array<string, mixed>> $devices */
+$branches = $branches ?? [];
+$sid      = $sid ?? 0;
+$devices  = $devices ?? [];
 ?>
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-white fw-bold">Create Inventory Session</div>
@@ -28,7 +29,6 @@
         </form>
     </div>
 </div>
-
 <?php if ($sid): ?>
     <div class="card shadow-sm">
         <div class="card-header bg-white fw-bold">Floor Devices Verification</div>
@@ -43,7 +43,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <?php foreach ($items as $r): ?>
+                    <?php foreach ($devices as $r): ?>
                         <tr>
                             <td class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></td>
                             <td><?= e($r['name']) ?></td>

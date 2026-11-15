@@ -1,24 +1,24 @@
 <?php
 
-/**
- * @var array $rows
- * @var string $search
- */
+/** @var array<int, array<string, mixed>> $rows */
+/** @var string $search */
+$rows   = $rows ?? [];
+$search = $search ?? '';
 ?>
-<div class="d-flex justify-content-between mb-3">
-    <form class="d-flex gap-2">
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-2 mb-3">
+    <form class="d-flex gap-2 flex-grow-1" style="max-width: 480px;">
         <input type="hidden" name="page" value="assets">
-        <input class="form-control" name="q" value="<?= e($search) ?>" placeholder="Search asset ID, serial, employee...">
+        <input class="form-control" name="q" value="<?= e($search) ?>" placeholder="Search asset ID, legacy tag, serial, employee...">
         <button class="btn btn-outline-secondary">Search</button>
     </form>
-    <div class="d-flex gap-2">
-        <a class="btn btn-outline-primary" href="<?= url('import') ?>">Bulk Import</a>
-        <a class="btn btn-primary" href="<?= url('asset-create') ?>">Add Asset</a>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-outline-primary flex-fill flex-md-grow-0" href="<?= url('import') ?>">Bulk Import</a>
+        <a class="btn btn-primary flex-fill flex-md-grow-0" href="<?= url('asset-create') ?>">Add Asset</a>
     </div>
 </div>
 <div class="card shadow-sm">
     <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover align-middle mb-0">
             <thead>
                 <tr>
                     <th>Asset ID</th>
@@ -32,7 +32,12 @@
             <tbody>
                 <?php foreach ($rows as $r): ?>
                     <tr>
-                        <td><a href="<?= url('asset', ['id' => $r['id']]) ?>" class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></a></td>
+                        <td class="text-nowrap">
+                            <a href="<?= url('asset', ['id' => $r['id']]) ?>" class="fw-bold font-monospace"><?= e($r['asset_tag']) ?></a>
+                            <?php if (!empty($r['previous_asset_tag'])): ?>
+                                <div class="small text-secondary font-monospace">Prev: <?= e($r['previous_asset_tag']) ?></div>
+                            <?php endif; ?>
+                        </td>
                         <td><?= e($r['name']) ?></td>
                         <td><?= e($r['category']) ?></td>
                         <td><?= e($r['branch_code']) ?></td>
