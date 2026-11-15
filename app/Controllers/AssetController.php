@@ -235,19 +235,55 @@ final class AssetController extends BaseController
     /**
      * Render the Asset Register list view (?page=assets).
      */
+    /**
+     * Render the paginated Asset Register list view (?page=assets).
+     */
     public static function index(): void
     {
         self::requireAuth();
 
-        $pdo    = self::db();
-        $where  = '1=1';
-        $args   = [];
-        $search = trim((string)($_GET['q'] ?? ''));
+        $pdo         = self::db();
+        $whereParts  = ['1=1'];
+        $args        = [];
+        $search      = trim((string)($_GET['q'] ?? ''));
+        $status      = trim((string)($_GET['status'] ?? ''));
+        $branchId    = (int)($_GET['branch_id'] ?? 0);
 
         if ($search !== '') {
-            $where = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR e.name LIKE ?)';
-            $args  = ["%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%"];
+            $whereParts[] = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR e.name LIKE ?)';
+            $args         = array_merge($args, ["%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%"]);
         }
+
+        if ($status !== '' && in_array($status, ['available', 'assigned', 'maintenance', 'retired', 'missing'], true)) {
+            $whereParts[] = 'a.status = ?';
+            $args[]       = $status;
+        }
+
+        if ($branchId > 0) {
+            $whereParts[] = 'a.branch_id = ?';
+            $args[]       = $branchId;
+        }
+
+        $whereSql = implode(' AND ', $whereParts);
+
+        // Pagination setup
+        $perPage     = 50;
+        $currentPage = max(1, (int)($_GET['p'] ?? 1));
+
+        $countStmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM assets a
+            LEFT JOIN asset_assignments aa ON aa.asset_id = a.id AND aa.returned_at IS NULL
+            LEFT JOIN employees e ON e.id = aa.employee_id
+            WHERE {$whereSql}
+        ");
+        $countStmt->execute($args);
+        $totalRows  = (int)$countStmt->fetchColumn();
+        $totalPages = max(1, (int)ceil($totalRows / $perPage));
+        if ($currentPage > $totalPages) {
+            $currentPage = $totalPages;
+        }
+        $offset = ($currentPage - 1) * $perPage;
 
         $s = $pdo->prepare("
             SELECT a.*, b.name AS branch, b.code AS branch_code, c.name AS category, e.name AS employee
@@ -256,15 +292,32 @@ final class AssetController extends BaseController
             JOIN asset_categories c ON c.id = a.category_id
             LEFT JOIN asset_assignments aa ON aa.asset_id = a.id AND aa.returned_at IS NULL
             LEFT JOIN employees e ON e.id = aa.employee_id
-            WHERE {$where}
+            WHERE {$whereSql}
             ORDER BY a.id DESC
+            LIMIT {$perPage} OFFSET {$offset}
         ");
         $s->execute($args);
         $rows = $s->fetchAll();
 
+        $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
+        $baseFilterParams = array_filter([
+            'q'         => $search,
+            'status'    => $status,
+            'branch_id' => $branchId > 0 ? (string)$branchId : '',
+        ], static fn(string $v): bool => $v !== '');
+
         self::view('assets/index', [
-            'rows'   => $rows,
-            'search' => $search,
+            'rows'             => $rows,
+            'branches'         => $branches,
+            'search'           => $search,
+            'statusFilter'     => $status,
+            'branchFilter'     => $branchId,
+            'totalRows'        => $totalRows,
+            'totalPages'       => $totalPages,
+            'currentPage'      => $currentPage,
+            'perPage'          => $perPage,
+            'offset'           => $offset,
+            'baseFilterParams' => $baseFilterParams,
         ], 'Asset Register');
     }
 
