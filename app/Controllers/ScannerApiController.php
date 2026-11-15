@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\NotificationService;
+use App\Services\NotificationService;
 use PDO;
 
 /**

@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Router;
-use App\AssetService;
-use App\DepreciationService;
+use App\Services\AssetService;
+use App\Services\DepreciationService;
 use Throwable;
 use PDO;
 

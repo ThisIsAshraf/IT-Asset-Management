@@ -40,7 +40,7 @@
                             </div>
                         </div>
                         <div class="small text-secondary">
-                            Authorized Redirect URI: <code class="user-select-all"><?= e(\App\OAuthService::getRedirectUri('google')) ?></code>
+                            Authorized Redirect URI: <code class="user-select-all"><?= e(\App\Services\OAuthService::getRedirectUri('google')) ?></code>
                         </div>
                     </div>
 
@@ -68,7 +68,7 @@
                             </div>
                         </div>
                         <div class="small text-secondary">
-                            Use <code>common</code> for both personal Outlook/Hotmail and M365 accounts. Redirect URI: <code class="user-select-all"><?= e(\App\OAuthService::getRedirectUri('microsoft')) ?></code>
+                            Use <code>common</code> for both personal Outlook/Hotmail and M365 accounts. Redirect URI: <code class="user-select-all"><?= e(\App\Services\OAuthService::getRedirectUri('microsoft')) ?></code>
                         </div>
                     </div>
                 </div>

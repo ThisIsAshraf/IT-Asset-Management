@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Database;
+
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use PDO;

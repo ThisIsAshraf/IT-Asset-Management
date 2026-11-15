@@ -49,7 +49,7 @@
 
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Form Declaration Text</label>
-                        <textarea class="form-control" name="allocation_form_declaration" rows="3"><?= e($settings['allocation_form_declaration'] ?? \App\AllocationFormService::DEFAULT_DECLARATION) ?></textarea>
+                        <textarea class="form-control" name="allocation_form_declaration" rows="3"><?= e($settings['allocation_form_declaration'] ?? \App\Services\AllocationFormService::DEFAULT_DECLARATION) ?></textarea>
                     </div>
 
                     <div class="mb-3">
@@ -59,11 +59,11 @@
 
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Email Subject</label>
-                        <input class="form-control" name="allocation_email_subject" value="<?= e($settings['allocation_email_subject'] ?? \App\AllocationFormService::DEFAULT_EMAIL_SUBJECT) ?>">
+                        <input class="form-control" name="allocation_email_subject" value="<?= e($settings['allocation_email_subject'] ?? \App\Services\AllocationFormService::DEFAULT_EMAIL_SUBJECT) ?>">
                     </div>
                     <div class="mb-2">
                         <label class="form-label fw-semibold">Email Body</label>
-                        <textarea class="form-control font-monospace small" name="allocation_email_body" rows="4"><?= e($settings['allocation_email_body'] ?? \App\AllocationFormService::DEFAULT_EMAIL_BODY) ?></textarea>
+                        <textarea class="form-control font-monospace small" name="allocation_email_body" rows="4"><?= e($settings['allocation_email_body'] ?? \App\Services\AllocationFormService::DEFAULT_EMAIL_BODY) ?></textarea>
                         <div class="form-text">Placeholders: <code>{{employee_name}}</code>, <code>{{asset_summary}}</code>, <code>{{sign_url}}</code>, <code>{{date}}</code>, <code>{{company_name}}</code></div>
                     </div>
                 </div>

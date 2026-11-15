@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Exports;
-use App\NotificationService;
+use App\Services\Exports;
+use App\Services\NotificationService;
 use PDO;
 use Throwable;
 
@@ -140,7 +140,6 @@ final class DashboardReportController extends BaseController
     public static function reports(): void
     {
         self::requireAuth();
-        require_once ROOT_PATH . '/app/Exports.php';
 
         $pdo          = self::db();
         $branches     = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll();

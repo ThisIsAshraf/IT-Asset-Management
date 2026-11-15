@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\AllocationFormService;
+use App\Services\AllocationFormService;
 use App\Auth;
 use Throwable;
 

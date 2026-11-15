@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Database;
+
 use PDO;
 use RuntimeException;
 

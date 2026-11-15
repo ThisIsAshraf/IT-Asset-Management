@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\BarcodeService;
-use App\Exports;
+use App\Services\BarcodeService;
+use App\Services\Exports;
 use Endroid\QrCode\Builder\Builder;
 use Endroid\QrCode\Writer\PngWriter;
 use PDO;
@@ -79,7 +79,6 @@ final class LabelController extends BaseController
     public static function sheet(): void
     {
         self::requireAuth();
-        require_once ROOT_PATH . '/app/Exports.php';
         $pdo = self::db();
 
         $allAssets = $pdo->query('

@@ -67,14 +67,12 @@ final class Router
 
         if ($page === 'export-csv') {
             Auth::requireLogin();
-            require_once ROOT_PATH . '/app/Exports.php';
             Exports::csv();
             return;
         }
 
         if ($page === 'export-pdf') {
             Auth::requireLogin();
-            require_once ROOT_PATH . '/app/Exports.php';
             Exports::pdf();
             return;
         }

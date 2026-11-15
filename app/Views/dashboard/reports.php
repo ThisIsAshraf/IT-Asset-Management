@@ -1,6 +1,6 @@
 <?php
 
-use App\Exports;
+use App\Services\Exports;
 
 /** @var array<int, array<string, mixed>> $rows */
 /** @var array<int, array<string, mixed>> $branches */
@@ -202,7 +202,7 @@ $labelSheetBaseUrl = $labelSheetBaseUrl ?? url('label-sheet');
                     if ($needsDep) {
                         $cost      = (float)($r['unit_cost'] ?? 0);
                         $startDate = $r['purchase_date'] ?: $r['created_at'];
-                        $dep       = \App\DepreciationService::calculate($cost, $startDate, (int)$r['category_code']);
+                        $dep       = \App\Services\DepreciationService::calculate($cost, $startDate, (int)$r['category_code']);
                     }
                     ?>
                     <tr>
