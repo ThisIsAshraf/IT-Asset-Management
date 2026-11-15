@@ -4,19 +4,24 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 
 ---
 
-## 1. System Specifications & Directory Layout
+## 1. System Specifications & PSR-4 Directory Layout
 
-* **Application Root:** `/var/www/nsg_asset`
-* **Public Web Document Root:** `/var/www/nsg_asset/public`
-* **Web Server:** Nginx + PHP-FPM (or PHP built-in CLI server for quick staging tests)
-* **PHP Runtime:** PHP 8.2 or 8.3 (`>=8.1` required by `composer.json`)
-* **Database Engine:** MariaDB 10.11+ or MySQL 8.0+
-* **Composer Dependencies (`composer.json`):**
-  * `vlucas/phpdotenv` (`^5.6`) — `.env` configuration loader
-  * `endroid/qr-code` (`^5.0`) — Barcode & QR code asset label rendering
-  * `dompdf/dompdf` (`^3.0`) — PDF reports & IT Equipment Allocation Forms
-  * `phpoffice/phpspreadsheet` (`^5.11`) — Bulk Excel (`.xlsx`/`.xls`) & CSV ingestion
-  * `phpmailer/phpmailer` (`^7.2`) — Outgoing SMTP alerts & allocation e-signature dispatch
+- **Application Root:** `/var/www/nsg_asset`
+- **Public Web Document Root:** `/var/www/nsg_asset/public`
+- **Application Architecture (`App\` PSR-4 mapped to `app/`):**
+  - `app/Controllers/` — HTTP request handlers & RBAC enforcement (`AssetController`, `AssignmentController`, `AllocationController`, etc.)
+  - `app/Services/` — Transactional business logic, PDF/Excel generation, SMTP, & OAuth (`AssetService`, `AllocationFormService`, `ImportService`, `Exports`, etc.)
+  - `app/Views/` — Decoupled PHP presentation templates organized 1-to-1 by domain (`assets/`, `assignments/`, `allocations/`, `auth/`, `catalog/`, `dashboard/`, `import/`, `inventory/`, `labels/`, `maintenance/`, `operations/`, `organization/`, `scanner/`, `settings/`)
+  - `app/` Core Infrastructure — `Router.php`, `Database.php`, `Auth.php`, `bootstrap.php`, `helpers.php`
+- **Web Server:** Nginx + PHP-FPM (or PHP built-in CLI server for quick staging tests)
+- **PHP Runtime:** PHP 8.2 or 8.3 (`>=8.1` required by `composer.json`)
+- **Database Engine:** MariaDB 10.11+ or MySQL 8.0+
+- **Composer Dependencies (`composer.json`):**
+  - `vlucas/phpdotenv` (`^5.6`) — `.env` configuration loader
+  - `endroid/qr-code` (`^5.0`) — Barcode & QR code asset label rendering
+  - `dompdf/dompdf` (`^3.0`) — PDF reports & IT Equipment Allocation Forms
+  - `phpoffice/phpspreadsheet` (`^5.11`) — Bulk Excel (`.xlsx`/`.xls`) & CSV ingestion
+  - `phpmailer/phpmailer` (`^7.2`) — Outgoing SMTP alerts & allocation e-signature dispatch
 
 ---
 
@@ -28,7 +33,7 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 # 1. Update OS and enable EPEL + Remi repositories
 sudo dnf update -y
 sudo dnf install -y epel-release
-sudo dnf install -y https://rpms.remirepo.net/enterprise/remi-release-9.rpm
+sudo dnf install -y [https://rpms.remirepo.net/enterprise/remi-release-9.rpm](https://rpms.remirepo.net/enterprise/remi-release-9.rpm)
 sudo dnf module reset php -y
 sudo dnf module enable php:remi-8.2 -y
 
@@ -75,11 +80,11 @@ sudo systemctl enable --now nginx
 
 ## 3. Installing Composer Globally
 
-Install Composer on both RHEL-family and Ubuntu servers so PHP dependencies and PSR-4 autoloading (`App\ -> app/`) can be built cleanly:
+Install Composer on both RHEL-family and Ubuntu servers so PHP dependencies and PSR-4 autoloading (`App\ -> app/`, including `App\Controllers\` and `App\Services\`) can be built cleanly:
 
 ```bash
 cd /tmp
-curl -sS https://getcomposer.org/installer -o composer-setup.php
+curl -sS [https://getcomposer.org/installer](https://getcomposer.org/installer) -o composer-setup.php
 sudo php composer-setup.php --install-dir=/usr/local/bin --filename=composer
 rm -f composer-setup.php
 
@@ -113,7 +118,7 @@ SQL
 
 ### 4.3 Import Database Schema
 
-Once the application files are extracted in `/var/www/nsg_asset` (Section 5.1), import the complete database schema directly from the repository:
+Once the application files are deployed in `/var/www/nsg_asset` (Section 5.1), import the complete database schema directly from the repository:
 
 ```bash
 mysql -u nsg_asset_user -p nsg_asset_management < /var/www/nsg_asset/database/schema.sql
@@ -123,7 +128,16 @@ mysql -u nsg_asset_user -p nsg_asset_management < /var/www/nsg_asset/database/sc
 
 ## 5. Application Deployment, Archive Extraction & Composer
 
-### 5.1 Create Target Directory & Extract Release Archive
+### 5.1 Deploy via Git (Recommended) or Release Archive
+
+#### Option A: Clone from Git Repository
+
+```bash
+sudo git clone <YOUR_REPO_URL> /var/www/nsg_asset
+cd /var/www/nsg_asset
+```
+
+#### Option B: Extract Release ZIP Archive
 
 Upload `IT-Asset-Management-main.zip` (or your release archive) into `/var/www/nsg_asset/`, extract it, and move all files—**including hidden dotfiles like `.env.example` and `.htaccess`**—directly into `/var/www/nsg_asset/`:
 
@@ -147,11 +161,9 @@ shopt -u dotglob
 rmdir IT-Asset-Management-main
 rm -f IT-Asset-Management-main.zip
 
-# Verification: Confirm composer.json, public, app, .env.example, etc. sit directly in /var/www/nsg_asset/
+# Verification: Confirm composer.json, public, app/Controllers, app/Services, app/Views, and .env.example exist
 ls -la /var/www/nsg_asset
 ```
-
-*(Alternative if deploying directly via Git: `git clone <YOUR_REPO_URL> /var/www/nsg_asset`)*
 
 ### 5.2 Configure `.env` (Universal IP or Domain)
 
@@ -261,6 +273,7 @@ In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead 
 #### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9
 
 1. **Back up `/etc/php.ini` first:**
+
    ```bash
    sudo cp /etc/php.ini /etc/php.ini.bak
 
@@ -269,6 +282,7 @@ In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead 
    ```
 
 2. **Apply the 5 PHP settings cleanly via `/etc/php.d/99-nsg-asset.ini`:**
+
    ```bash
    sudo tee /etc/php.d/99-nsg-asset.ini > /dev/null <<'EOF'
    upload_max_filesize = 16M
@@ -281,9 +295,11 @@ In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead 
    # Verification: Confirm all five settings appear on separate lines
    cat /etc/php.d/99-nsg-asset.ini
    ```
-   *(If you prefer Dhaka local time instead of UTC, change `UTC` to `Asia/Dhaka`.)*
+
+   _(If you prefer Dhaka local time instead of UTC, change `UTC` to `Asia/Dhaka`.)_
 
 3. **Verify PHP-FPM pool user** in `/etc/php-fpm.d/www.conf` matches your directory owner (`nginx` or `apache`), then **restart PHP-FPM and your web server** (PHP-FPM caches `php.ini` in memory until restarted):
+
    ```bash
    sudo systemctl enable --now php-fpm
    sudo systemctl restart php-fpm
@@ -294,6 +310,7 @@ In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead 
 #### Option B: Ubuntu LTS (22.04 / 24.04)
 
 1. **Back up `/etc/php/8.2/fpm/php.ini` and create a clean override in `conf.d`:**
+
    ```bash
    sudo cp /etc/php/8.2/fpm/php.ini /etc/php/8.2/fpm/php.ini.bak
 
@@ -313,6 +330,7 @@ In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead 
    ```
 
 2. **Restart PHP-FPM and Nginx:**
+
    ```bash
    sudo systemctl enable --now php8.2-fpm
    sudo systemctl restart php8.2-fpm
@@ -339,7 +357,7 @@ Open `http://<SERVER_IP>:8000/` in your browser, then stop the test server with 
 
 Modern browsers (`Chrome`, `Firefox`, `Edge`, `Safari`) strictly block `navigator.mediaDevices.getUserMedia()` (webcam/phone camera access) on plain `http://` LAN IPs, displaying:
 
-> *"Camera access is only supported in secure context like https or localhost."*
+> _"Camera access is only supported in secure context like https or localhost."_
 
 Enabling HTTPS on Nginx allows any phone, tablet, or workstation on your network or the internet to use the **Live Camera Barcode & QR Scanner** (`/?page=scan`) with zero restrictions.
 
@@ -359,7 +377,7 @@ sudo openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
 sudo chmod 600 /etc/nginx/ssl/nsg_asset.key
 ```
 
-> *(Optional Alternative for Single-PC Browser Testing over HTTP)*: In Chrome/Edge, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<YOUR_SERVER_IP>`, set to **Enabled**, and relaunch. Hardware USB/Bluetooth barcode wedge scanners work over plain `http://` immediately via the **Manual Tag / Serial Lookup** box.
+> _(Optional Alternative for Single-PC Browser Testing over HTTP)_: In Chrome/Edge, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<YOUR_SERVER_IP>`, set to **Enabled**, and relaunch. Hardware USB/Bluetooth barcode wedge scanners work over plain `http://` immediately via the **Manual Tag / Serial Lookup** box.
 
 ### Option B: Public Domain SSL Certificate via Let's Encrypt (Certbot)
 
@@ -495,18 +513,30 @@ Add the following daily 02:00 UTC backup job (retaining 30 days of compressed SQ
 ```cron
 0 2 * * * mysqldump -u nsg_asset_user -p'CHANGE_THIS_STRONG_PASSWORD' nsg_asset_management | gzip > /var/backups/nsg_asset/nsg_asset_$(date +\%F).sql.gz && find /var/backups/nsg_asset -type f -name "*.sql.gz" -mtime +30 -delete
 ```
+
 ---
 
-## 11. Production Hardening & Troubleshooting Notes
+## 11. Continuous Git Updates & Production Troubleshooting
 
-### 11.1 Logo Path Resolution Across Subfolder (XAMPP) & Root (Nginx) Deployments
+### 11.1 Standard Zero-Downtime Update Command (AlmaLinux / RHEL 9)
+
+Whenever new code or refactored classes/views are pushed to `main`, pull changes, regenerate the optimized PSR-4 autoload map, restore ownership & SELinux contexts, and reload PHP-FPM and Nginx:
+
+```bash
+cd /var/www/nsg_asset && git pull origin main && composer dump-autoload -o && chown -R nginx:nginx /var/www/nsg_asset && restorecon -Rv /var/www/nsg_asset && systemctl reload php-fpm nginx
+```
+
+### 11.2 Logo Path Resolution Across Subfolder (XAMPP) & Root (Nginx) Deployments
+
 - Always store `app_logo` in `system_settings` as a clean relative path (e.g., `uploads/logo_<hash>.png`) without a leading `/` or `/nsg_asset/public/` prefix.
-- View templates (`app/Views/layout.php`, `app/Controllers/AuthController.php`) render `<?= e(ltrim($appLogo, '/')) ?>` so logos load identically whether hosted at `http://localhost/nsg_asset/public/` or `https://<SERVER_IP>/`.
+- View templates (`app/Views/layout.php`, `app/Views/auth/login.php`, and `app/Views/assignments/clearance_print.php`) render `<?= e(ltrim($appLogo, '/')) ?>` so logos load identically whether hosted at `http://localhost/nsg_asset/public/` or `https://<SERVER_IP>/`.
 
-### 11.2 Resolving Browser "Unencrypted Connection" & Camera Scanner Warnings
+### 11.3 Resolving Browser "Unencrypted Connection" & Camera Scanner Warnings
+
 - Submitting login credentials or accessing `navigator.mediaDevices.getUserMedia()` over plain `http://` triggers browser security warnings and blocks camera barcode scanning.
 - Ensure Nginx listens on `443 ssl` with a SAN certificate (`subjectAltName=IP:<SERVER_IP>`) as shown in Sections 8–9, and set `APP_URL=https://<SERVER_IP>` in `.env`.
 - If Nginx logs `conflicting server name "_" on 0.0.0.0:80`, remove or comment out the default `server { listen 80 default_server; ... }` block inside `/etc/nginx/nginx.conf` so `/etc/nginx/conf.d/nsg_asset.conf` handles all HTTP-to-HTTPS redirects cleanly.
 
-### 11.3 Employee ID Auto-Generation Matrix
+### 11.4 Employee ID Auto-Generation Matrix
+
 - Employee codes follow the deterministic format `NSG-{BRANCH_CODE}-{DEPT_CODE}-{SEQ}` (e.g., `NSG-DHK-IT-001`), derived from the active branch's `code` and the department name's uppercase initials/prefix with 3-digit zero-padded sequence increments per branch-department pair.

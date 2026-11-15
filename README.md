@@ -1,6 +1,6 @@
 # Noor Staffing Group — Global IT Asset Management
 
-A Core PHP 8.1+ & MySQL/MariaDB enterprise IT asset lifecycle platform featuring atomic branch/category asset tag generation, legacy tag migration, multi-currency valuation, employee custody assignments, single-page PDF IT Equipment Allocation Forms with tokenized e-signatures, bulk Excel/CSV import, barcode/QR label printing, camera scanning, physical inventory verification, maintenance tracking, depreciation, audit trails, and white-label system settings.
+A Core PHP 8.1+ & MySQL/MariaDB enterprise IT asset lifecycle platform built on a PSR-4 compliant MVC + Service layer architecture (`app/Controllers/`, `app/Services/`, `app/Views/`), featuring atomic branch/category asset tag generation, legacy tag migration, multi-currency valuation, employee custody assignments, single-page PDF IT Equipment Allocation Forms with tokenized e-signatures, bulk Excel/CSV import, barcode/QR label printing, camera scanning, physical inventory verification, maintenance tracking, depreciation, audit trails, and white-label system settings.
 
 ---
 
@@ -9,6 +9,29 @@ A Core PHP 8.1+ & MySQL/MariaDB enterprise IT asset lifecycle platform featuring
 - **[Administrator & Operations Guide (`ADMIN_GUIDE.md`)](docs/ADMIN_GUIDE.md)** — Role-based access control, user administration, system branding, base currency & exchange rates, SMTP mail configuration, IT Equipment Allocation Form templates, bulk spreadsheet migration, depreciation, offboarding clearance, and CLI maintenance utilities.
 - **[User & Field Operator Guide (`USER_GUIDE.md`)](docs/USER_GUIDE.md)** — Day-to-day asset registration, live currency conversion, custody assignments, generating & emailing allocation handover forms, inter-branch transfers, barcode/QR label printing, mobile camera scanning, maintenance tickets, and physical floor audits.
 - **[Production Deployment Guide (`DEPLOYMENT_GUIDE.md`)](docs/DEPLOYMENT_GUIDE.md)** — Step-by-step production server setup for AlmaLinux 9 / Rocky Linux 9 / RHEL 9 and Ubuntu LTS (22.04 / 24.04) with Nginx, PHP-FPM, MariaDB, Composer, SELinux, SSL/TLS, and automated backups.
+
+---
+
+## Architecture & Directory Structure
+
+```text
+nsg_asset/
+├── app/
+│   ├── Controllers/        # 15 domain HTTP controllers (App\Controllers\*)
+│   ├── Services/           # 9 business logic, PDF/CSV/Excel, OAuth & upload services (App\Services\*)
+│   ├── Views/              # Decoupled PHP presentation templates organized 1-to-1 by domain
+│   ├── Auth.php            # Session authentication & RBAC enforcement
+│   ├── bootstrap.php       # Environment loader, timezone initialization & core bootstrap
+│   ├── Database.php        # Singleton PDO MySQL/MariaDB connector
+│   ├── helpers.php         # Global escaping, CSRF, URL, flash & formatting helpers
+│   └── Router.php          # Front controller GET/POST route dispatcher
+├── database/
+│   └── schema.sql          # Full relational schema & seed tables
+├── docs/                   # Administrator, User & Deployment guides
+├── public/                 # Public web document root (index.php, assets/, uploads/)
+├── scripts/                # CLI seeding, backup & maintenance utilities
+└── storage/                # Protected runtime uploads & logs
+```
 
 ---
 
@@ -60,7 +83,7 @@ Core tagging rules:
    ```bash
    composer install --optimize-autoloader
    ```
-5. Import `database/schema.sql` (and ensure `previous_asset_tag` and `allocation_forms` tables are present—see `DEPLOYMENT_GUIDE.md` Section 4.3).
+5. Import `database/schema.sql` (see [DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) Section 4.3).
 6. Seed initial roles, branches, categories, demo inventory, and the default Super Admin account (`admin@noorstaffing.com` / `admin123`):
    ```bash
    php scripts/seed_demo_data.php
@@ -72,20 +95,20 @@ Core tagging rules:
 7. Ensure `public/uploads/`, `storage/uploads/`, and `storage/logs/` are writable by the web server.
 8. Open `http://localhost/nsg_asset/public/` and change the default Super Admin password immediately.
 
-> For production Linux deployments (Nginx + PHP-FPM + MariaDB + HTTPS), point the web server document root strictly to `public/` and follow **[DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)**.
+> For production Linux deployments (Nginx + PHP-FPM + MariaDB + HTTPS), point the web server document root strictly to `public/` and follow **[DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)**.
 
 ---
 
 ## Key Features
 
-- **Role-Based Access Control & Security:** `Super Admin` and `IT Administrator` roles, BCRYPT password hashing, CSRF token verification, PDO prepared statements, output escaping, and strict upload validation.
+- **Role-Based Access Control & Security:** `Super Admin` and `IT Administrator` roles, BCRYPT password hashing, Google/Microsoft OAuth SSO support, CSRF token verification, PDO prepared statements, output escaping, and strict upload validation.
 - **Executive Dashboard & Alerts:** Real-time fleet status cards, warranty expiration warnings (30-day window), overdue 90-day physical audit alerts, and offboarded staff custody checks.
 - **Asset Lifecycle & Custom Specifications:** Full create/view/edit/dispose workflows, dynamic per-category specification schemas (`RAM`, `Storage`, `Processor`, `OS`, `Display`, `MAC Address`, etc.), legacy `Previous Asset Tag` support, and straight-line depreciation valuation.
 - **Multi-Currency Base Anchor & Live Conversion:** Configurable system **Base Currency** and dynamic exchange rates in **Settings**, with real-time conversion previews and optional automatic base-currency conversion during asset registration.
 - **IT Equipment Allocation Forms & E-Signature Portal:** Dedicated handover form generator (`/?page=allocation-forms`) that automatically selects Single-Item or Multi-Item PDF layouts, pre-fills employee and hardware specs, downloads single-page A4 PDFs, and emails tokenized 1-click electronic signature links via PHPMailer with SHA-256 verification proofs.
 - **Bulk Excel & CSV Migration:** 12-column `.xlsx`/`.xls`/`.csv` bulk importer with downloadable CSV template, duplicate serial detection, auto-assignment by employee code, and legacy tag import.
 - **Custody, Transfers & Offboarding Clearance:** Atomic check-out/check-in, inter-branch relocation history, batch offboarding asset return, and printable IT Clearance Certificates.
-- **Labels, Barcode/QR Scanning & Physical Audits:** Printable Code 128 / QR asset labels, batch label sheets, live mobile camera barcode scanner (`/?page=scanner`), and floor inventory audit sessions.
+- **Labels, Barcode/QR Scanning & Physical Audits:** Printable Code 128 / QR asset labels, batch label sheets, custom label builder, live mobile camera barcode scanner (`/?page=scan`), and floor inventory audit sessions.
 - **Procurement, Warranties & Maintenance:** Vendor directory, Purchase Order tracking, warranty policy alerts, and repair ticket workflows.
 - **White-Label System Settings & Audit Trail:** Customizable application title, logo, sidebar color palette, login screen copy, allocation PDF colors/logo dimensions/templates, SMTP settings with live test dispatch, and an immutable forensic audit log.
 
@@ -101,7 +124,7 @@ Core tagging rules:
 - `/?page=asset&id=1` — Asset profile, depreciation, specs, warranties, transfers, attachments & audit log
 - `/?page=assignments` — Device check-out, returns & handover form shortcuts
 - `/?page=allocation-forms` — Single & Multi-Item IT Equipment Allocation Form generator & email dispatch
-- `/?page=scanner` — Camera & USB/Bluetooth barcode lookup scanner
+- `/?page=scan` — Camera & USB/Bluetooth barcode lookup scanner
 - `/?page=purchases` — Procurement & Purchase Orders
 - `/?page=warranties` — Warranty coverage & expiration tracking
 - `/?page=maintenance` — Repair tickets & vendor service tracking
@@ -116,7 +139,7 @@ Core tagging rules:
 - `/?page=import` — Bulk Excel & CSV asset importer
 - `/?page=audit-logs` — System-wide forensic audit trail
 - `/?page=users` — User & role administration _(Super Admin)_
-- `/?page=settings` — Branding, base currency, exchange rates, allocation templates & SMTP _(Super Admin)_
+- `/?page=settings` — Branding, base currency, exchange rates, allocation templates, SSO & SMTP _(Super Admin)_
 
 ### Public / Guest Routes
 

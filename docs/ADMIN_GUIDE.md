@@ -140,7 +140,7 @@ Define custom hardware specification schemas per category without modifying data
 ### Straight-Line Depreciation
 
 - **Formula:** $\text{Monthly Depreciation} = \frac{\text{Initial Unit Cost}}{\text{Useful Life Months}}$
-- **Default Lifespans:** Configured in `app/DepreciationService.php` by category code (e.g., Laptops: 36 months, Desktops: 48 months, Network Equipment: 60 months).
+- **Default Lifespans:** Configured in `app/Services/DepreciationService.php` by category code (e.g., Laptops: 36 months, Desktops: 48 months, Network Equipment: 60 months).
 - **Book Value:** Calculated dynamically on each asset detail page (`/?page=asset&id=X`) from the linked PO purchase date or asset registration date.
 
 ### Asset Decommissioning & Salvage Recovery
