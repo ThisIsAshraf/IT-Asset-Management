@@ -32,6 +32,7 @@ final class SettingsController extends BaseController
         'labels'    => ['label' => 'Label & Sticker Style', 'icon' => 'bi-upc-scan'],
         'smtp'      => ['label' => 'SMTP & Test Email',     'icon' => 'bi-envelope-at'],
         'sso'       => ['label' => 'Google & Microsoft SSO', 'icon' => 'bi-shield-lock'],
+        'backup'    => ['label' => 'Backup & Recovery',      'icon' => 'bi-database-down'],
     ];
 
     public static function getBaseCurrency(): string
@@ -125,6 +126,14 @@ final class SettingsController extends BaseController
             'sso_ms_client_id'            => '',
             'sso_ms_client_secret'        => '',
             'sso_ms_tenant_id'            => 'common',
+            'backup_schedule_freq'        => 'daily',
+            'backup_schedule_hour'        => '2',
+            'backup_schedule_dow'         => '0',
+            'backup_schedule_dom'         => '1',
+            'backup_retention_days'       => '30',
+            'backup_include_uploads'      => '1',
+            'backup_last_auto_ts'         => '0',
+            'backup_last_status'          => '',
         ];
 
         $ins = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
@@ -147,6 +156,7 @@ final class SettingsController extends BaseController
             'currencyRates' => $currencyRates,
             'activeTab'     => $activeTab,
             'tabs'          => self::TABS,
+            'backups'       => \App\Services\BackupService::listBackups(),
         ], 'Settings: ' . self::TABS[$activeTab]['label']);
     }
 
@@ -383,6 +393,27 @@ final class SettingsController extends BaseController
                 flash('success', 'Google & Microsoft Sign-In settings saved.');
             }
         }
+        // Section 7: System Backup
+        if ($section === 'backup') {
+            $freq = trim((string)($_POST['backup_schedule_freq'] ?? 'daily'));
+            if (!in_array($freq, ['disabled', 'daily', 'weekly', 'monthly'], true)) {
+                $freq = 'daily';
+            }
+            $hour      = max(0, min(23, (int)($_POST['backup_schedule_hour'] ?? 2)));
+            $dow       = max(0, min(6, (int)($_POST['backup_schedule_dow'] ?? 0)));
+            $dom       = max(1, min(28, (int)($_POST['backup_schedule_dom'] ?? 1)));
+            $retention = max(0, min(3650, (int)($_POST['backup_retention_days'] ?? 30)));
+            $incMedia  = isset($_POST['backup_include_uploads']) ? '1' : '0';
+
+            $stmt->execute(['backup_schedule_freq', $freq]);
+            $stmt->execute(['backup_schedule_hour', (string)$hour]);
+            $stmt->execute(['backup_schedule_dow', (string)$dow]);
+            $stmt->execute(['backup_schedule_dom', (string)$dom]);
+            $stmt->execute(['backup_retention_days', (string)$retention]);
+            $stmt->execute(['backup_include_uploads', $incMedia]);
+
+            flash('success', 'Backup schedule and retention policy saved.');
+        }
 
         if (function_exists('audit')) {
             audit('update_settings', 'system', 1, ['updated_by' => $uid, 'section' => $section]);
@@ -469,5 +500,88 @@ final class SettingsController extends BaseController
         }
 
         redirect(url('settings', ['tab' => 'smtp']));
+    }
+
+    /*
+        System Backup Management
+    */
+
+    public static function runBackupNow(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        try {
+            $includeUploads = setting('backup_include_uploads', '1') === '1';
+            $result         = \App\Services\BackupService::createBackup($includeUploads);
+            $retentionDays  = (int)setting('backup_retention_days', '30');
+            $purged         = \App\Services\BackupService::purgeExpired($retentionDays);
+
+            $pdo  = self::db();
+            $stmt = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+            $stmt->execute(['backup_last_status', 'Manual backup completed: ' . $result['filename'] . ' (' . $result['size_human'] . ') at ' . format_dt(gmdate('Y-m-d H:i:s'))]);
+
+            if (function_exists('audit')) {
+                audit('create_backup', 'system', null, [
+                    'filename' => $result['filename'],
+                    'size'     => $result['size_human'],
+                    'tables'   => $result['tables'],
+                    'files'    => $result['files_included'],
+                    'purged'   => $purged,
+                ]);
+            }
+
+            $msg = "Backup created successfully: {$result['filename']} ({$result['size_human']}, {$result['tables']} tables, {$result['files_included']} files).";
+            if ($purged > 0) {
+                $msg .= " Purged {$purged} expired archive(s).";
+            }
+            flash('success', $msg);
+        } catch (Throwable $e) {
+            flash('danger', 'Backup failed: ' . $e->getMessage());
+        }
+
+        redirect(url('settings', ['tab' => 'backup']));
+    }
+
+    public static function downloadBackup(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $filename = (string)($_GET['file'] ?? '');
+        $path     = \App\Services\BackupService::resolveArchivePath($filename);
+
+        if ($path === null) {
+            flash('danger', 'Requested backup archive was not found.');
+            redirect(url('settings', ['tab' => 'backup']));
+            return;
+        }
+
+        if (function_exists('audit')) {
+            audit('download_backup', 'system', null, ['filename' => basename($path)]);
+        }
+
+        header('Content-Description: File Transfer');
+        header('Content-Type: application/gzip');
+        header('Content-Disposition: attachment; filename="' . basename($path) . '"');
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        readfile($path);
+        exit;
+    }
+
+    public static function deleteBackup(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $filename = (string)($_POST['file'] ?? '');
+        if (\App\Services\BackupService::deleteBackup($filename)) {
+            if (function_exists('audit')) {
+                audit('delete_backup', 'system', null, ['filename' => basename($filename)]);
+            }
+            flash('success', 'Backup archive deleted: ' . basename($filename));
+        } else {
+            flash('danger', 'Unable to delete backup archive.');
+        }
+
+        redirect(url('settings', ['tab' => 'backup']));
     }
 }

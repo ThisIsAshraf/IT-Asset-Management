@@ -21,6 +21,7 @@ use App\Controllers\SettingsController;
 use App\Services\Exports;
 use App\Services\ImportService;
 use App\Services\UploadService;
+use App\Services\BackupService;
 
 final class Router
 {
@@ -79,6 +80,7 @@ final class Router
         'import'              => [ImportController::class, 'index'],
         'audit-logs'          => [DashboardReportController::class, 'auditLogsView'],
         'settings'            => [SettingsController::class, 'index'],
+        'settings-backup-download' => [SettingsController::class, 'downloadBackup'],
         'allocation-forms'    => [AllocationController::class, 'index'],
         'allocation-pdf'      => [AllocationController::class, 'downloadPdf'],
     ];
@@ -143,6 +145,8 @@ final class Router
         'bulk-import'            => [ImportController::class, 'process'],
         'settings-save'          => [SettingsController::class, 'save'],
         'settings-test-smtp'     => [SettingsController::class, 'sendTestMail'],
+        'settings-backup-now'      => [SettingsController::class, 'runBackupNow'],
+        'settings-backup-delete'   => [SettingsController::class, 'deleteBackup'],
         'audit-logs-clear'       => [DashboardReportController::class, 'clearAuditLogs'],
     ];
 
