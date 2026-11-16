@@ -24,7 +24,7 @@ final class BackupService
     {
         $dir = ROOT_PATH . '/storage/backups';
         if (!is_dir($dir)) {
-            mkdir($dir, 0750, true);
+            mkdir($dir, 0775, true);
         }
         return $dir;
     }
@@ -74,7 +74,7 @@ final class BackupService
     }
 
     /**
-     * Generate an immediate full backup (.tar.gz containing SQL dump + optional uploads).
+     * Generate an immediate full backup (.tar.gz containing complete SQL dump + optional uploads).
      *
      * @return array{filename: string, size_bytes: int, size_human: string, tables: int, files_included: int}
      */
@@ -87,35 +87,101 @@ final class BackupService
         $archiveFile  = "{$backupDir}/nsg_backup_{$timestamp}.tar.gz";
 
         @set_time_limit(300);
+        @ini_set('memory_limit', '512M');
 
-        $pdo    = Database::pdo();
-        $tables = $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+        $pdo = Database::pdo();
+        $pdo->exec('SET NAMES utf8mb4');
+
+        // Separate BASE TABLEs and VIEWs so views never break SHOW CREATE TABLE
+        $allObjects = $pdo->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM);
+        $baseTables = [];
+        $views      = [];
+
+        foreach ($allObjects as $obj) {
+            $objName = (string)($obj[0] ?? '');
+            $objType = strtoupper((string)($obj[1] ?? 'BASE TABLE'));
+            if ($objName === '') {
+                continue;
+            }
+            if ($objType === 'VIEW') {
+                $views[] = $objName;
+            } else {
+                $baseTables[] = $objName;
+            }
+        }
 
         $fh = fopen($dbBackupFile, 'wb');
         if ($fh === false) {
-            throw new RuntimeException('Unable to write temporary SQL dump in storage/backups/.');
+            throw new RuntimeException('Unable to write temporary SQL dump in storage/backups/. Check directory permissions.');
         }
 
         try {
-            fwrite($fh, "-- NSG IT Asset Management Backup\n");
+            fwrite($fh, "-- NSG IT Asset Management Complete Backup\n");
             fwrite($fh, '-- Generated: ' . format_dt(gmdate('Y-m-d H:i:s')) . ' (' . app_timezone() . ")\n\n");
-            fwrite($fh, "SET FOREIGN_KEY_CHECKS=0;\n\n");
+            fwrite($fh, "SET NAMES utf8mb4;\n");
+            fwrite($fh, "SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';\n");
+            fwrite($fh, "SET FOREIGN_KEY_CHECKS = 0;\n\n");
 
-            foreach ($tables as $t) {
-                $safeTable = str_replace('`', '``', (string)$t);
-                $create    = $pdo->query("SHOW CREATE TABLE `{$safeTable}`")->fetch(PDO::FETCH_ASSOC);
-                fwrite($fh, "DROP TABLE IF EXISTS `{$safeTable}`;\n" . ($create['Create Table'] ?? '') . ";\n\n");
+            foreach ($baseTables as $t) {
+                $safeTable = str_replace('`', '``', $t);
+                $createRow = $pdo->query("SHOW CREATE TABLE `{$safeTable}`")->fetch(PDO::FETCH_ASSOC);
+                $createSql = (string)($createRow['Create Table'] ?? '');
+                if ($createSql === '') {
+                    continue;
+                }
+
+                fwrite($fh, "-- --------------------------------------------------------\n");
+                fwrite($fh, "-- Table structure for `{$safeTable}`\n");
+                fwrite($fh, "-- --------------------------------------------------------\n");
+                fwrite($fh, "DROP TABLE IF EXISTS `{$safeTable}`;\n{$createSql};\n\n");
+
+                // Detect binary/blob columns so binary bytes are hex-encoded safely
+                $colMeta    = $pdo->query("SHOW COLUMNS FROM `{$safeTable}`")->fetchAll(PDO::FETCH_ASSOC);
+                $binaryCols = [];
+                foreach ($colMeta as $cm) {
+                    $type = strtolower((string)($cm['Type'] ?? ''));
+                    if (str_contains($type, 'blob') || str_contains($type, 'binary')) {
+                        $binaryCols[(string)$cm['Field']] = true;
+                    }
+                }
 
                 $stmt = $pdo->query("SELECT * FROM `{$safeTable}`");
+                $rowCount = 0;
+
                 while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                    $cols = array_map(static fn($c): string => '`' . str_replace('`', '``', (string)$c) . '`', array_keys($row));
-                    $vals = array_map(static fn($v): string => $v === null ? 'NULL' : $pdo->quote((string)$v), array_values($row));
+                    if ($rowCount === 0) {
+                        fwrite($fh, "-- Dumping data for table `{$safeTable}`\n");
+                    }
+                    $cols = [];
+                    $vals = [];
+                    foreach ($row as $colName => $val) {
+                        $cols[] = '`' . str_replace('`', '``', (string)$colName) . '`';
+                        if ($val === null) {
+                            $vals[] = 'NULL';
+                        } elseif (isset($binaryCols[(string)$colName])) {
+                            $vals[] = ($val === '') ? "''" : ('0x' . bin2hex((string)$val));
+                        } else {
+                            $vals[] = $pdo->quote((string)$val);
+                        }
+                    }
                     fwrite($fh, "INSERT INTO `{$safeTable}` (" . implode(', ', $cols) . ') VALUES (' . implode(', ', $vals) . ");\n");
+                    $rowCount++;
                 }
+                $stmt->closeCursor();
                 fwrite($fh, "\n");
             }
 
-            fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n");
+            // Dump any database views after all base tables exist
+            foreach ($views as $v) {
+                $safeView  = str_replace('`', '``', $v);
+                $createRow = $pdo->query("SHOW CREATE VIEW `{$safeView}`")->fetch(PDO::FETCH_ASSOC);
+                $createSql = (string)($createRow['Create View'] ?? '');
+                if ($createSql !== '') {
+                    fwrite($fh, "DROP VIEW IF EXISTS `{$safeView}`;\n{$createSql};\n\n");
+                }
+            }
+
+            fwrite($fh, "SET FOREIGN_KEY_CHECKS = 1;\n");
         } finally {
             fclose($fh);
         }
@@ -147,7 +213,9 @@ final class BackupService
                 );
                 foreach ($iterator as $file) {
                     if ($file->isFile() && $file->getFilename() !== '.gitkeep') {
-                        $phar->addFile($file->getPathname(), $archivePrefix . $file->getFilename());
+                        $relPath = substr($file->getPathname(), strlen($dirPath) + 1);
+                        $relPath = str_replace('\\', '/', $relPath);
+                        $phar->addFile($file->getPathname(), $archivePrefix . $relPath);
                         $filesIncluded++;
                     }
                 }
@@ -170,7 +238,7 @@ final class BackupService
             'filename'       => basename($archiveFile),
             'size_bytes'     => $bytes,
             'size_human'     => self::formatBytes($bytes),
-            'tables'         => count($tables),
+            'tables'         => count($baseTables),
             'files_included' => $filesIncluded,
         ];
     }
@@ -223,7 +291,7 @@ final class BackupService
         }
 
         if ($freq === 'weekly') {
-            $targetDow = max(0, min(6, (int)setting('backup_schedule_dow', '0'))); // 0 = Sunday
+            $targetDow = max(0, min(6, (int)setting('backup_schedule_dow', '0')));
             if ((int)date('w') !== $targetDow) {
                 return false;
             }
@@ -234,7 +302,6 @@ final class BackupService
             }
         }
 
-        // Prevent duplicate runs within the same hour window
         $lastRun = (int)setting('backup_last_auto_ts', '0');
         if ($lastRun > 0 && (time() - $lastRun) < 3300) {
             return false;
