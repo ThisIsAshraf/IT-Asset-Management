@@ -4,266 +4,141 @@
 /** @var array<int, array<string, mixed>> $managers */
 /** @var array<int, array<string, mixed>> $branches */
 /** @var array<int, array<string, mixed>> $departments */
-/** @var string $search */
-/** @var string $roleFilter */
-/** @var int $managerFilter */
+/** @var array<string, mixed> $filters */
+/** @var array<string, mixed> $kpis */
+/** @var string $exportQuery */
 /** @var array<string, int> $prefixMax */
-$employees     = $employees ?? [];
-$managers      = $managers ?? [];
-$branches      = $branches ?? [];
-$departments   = $departments ?? [];
-$search        = $search ?? '';
-$roleFilter    = $roleFilter ?? '';
-$managerFilter = $managerFilter ?? 0;
-$prefixMax     = $prefixMax ?? [];
+$employees   = $employees ?? [];
+$managers    = $managers ?? [];
+$branches    = $branches ?? [];
+$departments = $departments ?? [];
+$filters     = $filters ?? [];
+$kpis        = $kpis ?? [];
+$exportQuery = $exportQuery ?? '';
+$prefixMax   = $prefixMax ?? [];
+
+$q          = (string)($filters['q'] ?? '');
+$roleFilter = (string)($filters['role'] ?? '');
+$branchId   = (int)($filters['branch_id'] ?? 0);
+$deptId     = (int)($filters['department_id'] ?? 0);
+$managerId  = (int)($filters['manager_id'] ?? 0);
+$status     = (string)($filters['status'] ?? '');
+
+$hasActiveFilters = ($q !== '' || $roleFilter !== '' || $branchId > 0 || $deptId > 0 || $managerId > 0 || $status !== '');
+$exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
 ?>
 
-<!-- Top Action Toolbar -->
+<!-- Top KPI Strip -->
+<div class="row g-3 mb-3">
+    <div class="col-6 col-lg-3">
+        <div class="card metric shadow-sm h-100">
+            <div class="card-body py-3">
+                <div class="text-secondary small">Total Directory</div>
+                <div class="fs-4 fw-bold"><?= (int)($kpis['total_count'] ?? 0) ?></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card metric shadow-sm h-100">
+            <div class="card-body py-3">
+                <div class="text-secondary small">Reporting Managers</div>
+                <div class="fs-4 fw-bold text-dark"><?= (int)($kpis['manager_count'] ?? 0) ?></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card metric shadow-sm h-100">
+            <div class="card-body py-3">
+                <div class="text-secondary small">Active Personnel</div>
+                <div class="fs-4 fw-bold text-success"><?= (int)($kpis['active_count'] ?? 0) ?></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card metric shadow-sm h-100">
+            <div class="card-body py-3">
+                <div class="text-secondary small">Assigned Assets</div>
+                <div class="fs-4 fw-bold text-primary"><?= (int)($kpis['total_assigned_assets'] ?? 0) ?></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Primary Action Bar -->
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-    <div class="d-flex flex-wrap align-items-center gap-2">
-        <a href="<?= url('employees') ?>" class="btn btn-sm <?= ($roleFilter === '' && $managerFilter === 0) ? 'btn-primary' : 'btn-outline-secondary' ?>">
+    <div class="btn-group btn-group-sm" role="group">
+        <a href="<?= url('employees') ?>" class="btn <?= $roleFilter === '' && !$hasActiveFilters ? 'btn-primary' : 'btn-outline-secondary' ?>">
             All Directory
         </a>
-        <a href="<?= url('employees', ['role' => 'managers']) ?>" class="btn btn-sm <?= $roleFilter === 'managers' ? 'btn-primary' : 'btn-outline-secondary' ?>">
-            <i class="bi bi-person-badge me-1"></i> Managers Only (<?= count($managers) ?>)
+        <a href="<?= url('employees', ['role' => 'managers']) ?>" class="btn <?= $roleFilter === 'managers' ? 'btn-primary' : 'btn-outline-secondary' ?>">
+            <i class="bi bi-person-badge me-1"></i> Managers (<?= count($managers) ?>)
         </a>
+        <a href="<?= url('employees', ['role' => 'staff']) ?>" class="btn <?= $roleFilter === 'staff' ? 'btn-primary' : 'btn-outline-secondary' ?>">
+            Individual Staff
+        </a>
+        <?php if (!empty($managers)): ?>
+            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#managerMatrixDrawer" aria-expanded="false">
+                <i class="bi bi-diagram-3 me-1"></i> Team Matrix
+            </button>
+        <?php endif; ?>
     </div>
-    <div class="d-flex flex-wrap gap-2">
-        <a href="<?= url('employees-template') ?>" class="btn btn-sm btn-outline-secondary">
-            <i class="bi bi-download me-1"></i> Sample CSV Template
-        </a>
-        <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#bulkImportEmployeesModal">
-            <i class="bi bi-file-earmark-spreadsheet me-1"></i> Bulk Import Employees
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="btn-group btn-group-sm">
+            <a href="<?= url('employees-export-csv') . $exportSuffix ?>" class="btn btn-outline-secondary" title="Export filtered roster to CSV">
+                <i class="bi bi-filetype-csv me-1"></i> Export CSV
+            </a>
+            <a href="<?= url('employees-export-pdf') . $exportSuffix ?>" class="btn btn-outline-secondary" title="Export filtered roster to PDF">
+                <i class="bi bi-file-earmark-pdf me-1"></i> Export PDF
+            </a>
+        </div>
+
+        <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#bulkImportEmployeesModal">
+            <i class="bi bi-upload me-1"></i> Bulk Import
+        </button>
+
+        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="offcanvas" data-bs-target="#registerEmployeeDrawer">
+            <i class="bi bi-person-plus-fill me-1"></i> Register Employee
         </button>
     </div>
 </div>
 
-<!-- Reporting Managers Summary Strip -->
+<!-- Collapsible Manager Team Matrix (Hidden by default so Roster stays front-and-center) -->
 <?php if (!empty($managers)): ?>
-    <div class="card shadow-sm mb-4">
-        <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
-            <span class="fw-bold small text-uppercase text-secondary"><i class="bi bi-diagram-3 me-1 text-primary"></i> Configured Managers &amp; Team Overview (<?= count($managers) ?>)</span>
-            <span class="small text-secondary">Click a manager to filter their team or view assigned team assets</span>
-        </div>
-        <div class="card-body py-2">
-            <div class="row g-2">
-                <?php foreach ($managers as $mgr): ?>
-                    <div class="col-12 col-md-6 col-xl-4">
-                        <div class="border rounded p-2 h-100 d-flex justify-content-between align-items-center bg-light-subtle">
-                            <div class="me-2 overflow-hidden">
-                                <div class="fw-bold text-truncate">
-                                    <a href="<?= url('employee', ['id' => $mgr['id']]) ?>" class="text-decoration-none"><?= e($mgr['name']) ?></a>
-                                    <span class="badge text-bg-dark ms-1" style="font-size: 0.65rem;">Manager</span>
-                                </div>
-                                <div class="small text-secondary text-truncate"><?= e($mgr['job_title'] ?: 'Manager') ?> · <?= e($mgr['email'] ?: 'No email') ?></div>
-                            </div>
-                            <div class="text-end text-nowrap">
-                                <div class="mb-1">
-                                    <a href="<?= url('employees', ['manager_id' => $mgr['id']]) ?>" class="badge text-bg-info text-decoration-none" title="Filter Direct Reports">
-                                        <?= (int)$mgr['direct_reports_count'] ?> Staff
-                                    </a>
-                                    <a href="<?= url('reports', ['manager_id' => $mgr['id']]) ?>" class="badge text-bg-primary text-decoration-none" title="View Team Asset Report">
-                                        <?= (int)$mgr['team_assets_count'] ?> Assets
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
-            </div>
-        </div>
-    </div>
-<?php endif; ?>
-
-<div class="row g-4">
-    <div class="col-12 col-lg-4">
+    <div class="collapse mb-3" id="managerMatrixDrawer">
         <div class="card shadow-sm">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                <span>Register Employee / Manager</span>
-            </div>
-            <div class="card-body">
-                <form method="post" action="<?= url('employee-create') ?>">
-                    <?= csrf_field() ?>
-
-                    <!-- Manager Role Switch -->
-                    <div class="p-2.5 mb-3 rounded border bg-light">
-                        <div class="form-check form-switch mb-0">
-                            <input class="form-check-input" type="checkbox" role="switch" id="createIsManager" name="is_manager" value="1">
-                            <label class="form-check-label fw-semibold" for="createIsManager">
-                                Configure as Reporting Manager
-                            </label>
-                        </div>
-                        <div class="form-text mt-1 mb-0">Enable this if other employees will report to this person.</div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label d-flex justify-content-between align-items-center">
-                            <span>Employee ID / Code</span>
-                            <span class="badge text-bg-light border text-secondary fw-normal">Auto-Generated</span>
-                        </label>
-                        <input class="form-control font-monospace bg-light" id="empCodeInput" name="employee_code" placeholder="Select Branch & Department..." readonly>
-                        <div class="form-text">Format: <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code></div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Full Name <span class="text-danger">*</span></label>
-                        <input class="form-control" name="name" placeholder="e.g. John Doe" required>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Email Address</label>
-                        <input class="form-control" type="email" name="email" placeholder="john.doe@company.com">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Phone Number</label>
-                        <input class="form-control" name="phone" placeholder="e.g. +1 555-0199">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Job Title / Designation</label>
-                        <input class="form-control" name="job_title" placeholder="e.g. Senior Recruiter / Team Lead">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Primary Office / Branch <span class="text-danger">*</span></label>
-                        <select class="form-select" id="empBranchSelect" name="branch_id" required>
-                            <option value="" data-code="">Select Branch...</option>
-                            <?php foreach ($branches as $b): ?>
-                                <option value="<?= $b['id'] ?>" data-code="<?= e(strtoupper($b['code'])) ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Department <span class="text-danger">*</span></label>
-                        <select class="form-select" id="empDeptSelect" name="department_id" required>
-                            <option value="" data-code="">Select Department...</option>
-                            <?php foreach ($departments as $d): ?>
-                                <option value="<?= $d['id'] ?>" data-code="<?= e($d['short_code']) ?>"><?= e($d['name']) ?> (<?= e($d['short_code']) ?>)</option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Reporting Manager (Optional)</label>
-                        <select class="form-select" name="manager_id">
-                            <option value="">No Reporting Manager</option>
-                            <?php foreach ($managers as $mgr): ?>
-                                <option value="<?= (int)$mgr['id'] ?>">
-                                    <?= e($mgr['name']) ?> (<?= e($mgr['job_title'] ?: $mgr['employee_code']) ?>)
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <button class="btn btn-primary w-100">Save Employee Record</button>
-                </form>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-12 col-lg-8">
-        <div class="card shadow-sm">
-            <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <span class="fw-bold">
-                    Employee Roster (<?= count($employees) ?>)
-                    <?php if ($managerFilter > 0): ?>
-                        <span class="badge text-bg-info ms-1">Filtered by Manager</span>
-                    <?php endif; ?>
+            <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+                <span class="fw-bold small text-uppercase text-secondary">
+                    <i class="bi bi-diagram-3 text-primary me-1"></i> Reporting Managers &amp; Team Overview (<?= count($managers) ?>)
                 </span>
-                <form class="d-flex flex-wrap gap-2">
-                    <input type="hidden" name="page" value="employees">
-                    <select class="form-select form-select-sm" name="manager_id" onchange="this.form.submit()" style="width: auto; max-width: 190px;">
-                        <option value="">All Managers</option>
-                        <?php foreach ($managers as $mgr): ?>
-                            <option value="<?= (int)$mgr['id'] ?>" <?= $managerFilter === (int)$mgr['id'] ? 'selected' : '' ?>>
-                                Mgr: <?= e($mgr['name']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                    <input class="form-control form-control-sm" name="q" value="<?= e($search) ?>" placeholder="Search name, ID, manager..." style="width: 180px;">
-                    <button class="btn btn-sm btn-outline-secondary">Search</button>
-                </form>
+                <button type="button" class="btn-close btn-sm" data-bs-toggle="collapse" data-bs-target="#managerMatrixDrawer"></button>
             </div>
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead>
+            <div class="table-responsive" style="max-height: 300px;">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light sticky-top">
                         <tr>
-                            <th>Code</th>
-                            <th>Name &amp; Role</th>
-                            <th>Reporting Manager</th>
+                            <th class="ps-3">Manager</th>
+                            <th>Designation</th>
                             <th>Branch / Dept</th>
-                            <th>Assigned Devices</th>
-                            <th>Status</th>
-                            <th>Actions</th>
+                            <th class="text-center">Direct Reports</th>
+                            <th class="text-center">Team Assets</th>
+                            <th class="text-end pe-3">Quick Filter</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php if (empty($employees)): ?>
+                        <?php foreach ($managers as $mgr): ?>
                             <tr>
-                                <td colspan="7" class="text-center text-secondary py-4">No employees found matching your filter.</td>
-                            </tr>
-                        <?php endif; ?>
-                        <?php foreach ($employees as $e): ?>
-                            <tr>
-                                <td class="text-nowrap"><span class="badge text-bg-light border font-monospace"><?= e($e['employee_code']) ?></span></td>
-                                <td>
-                                    <div>
-                                        <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="fw-bold text-decoration-none"><?= e($e['name']) ?></a>
-                                        <?php if (!empty($e['is_manager'])): ?>
-                                            <span class="badge text-bg-dark ms-1">Manager</span>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="small text-secondary"><?= e($e['job_title'] ?? 'Staff') ?> · <?= e($e['email'] ?? 'No email') ?></div>
+                                <td class="ps-3">
+                                    <a href="<?= url('employee', ['id' => $mgr['id']]) ?>" class="fw-bold text-decoration-none"><?= e($mgr['name']) ?></a>
+                                    <span class="badge text-bg-light border font-monospace ms-1"><?= e($mgr['employee_code']) ?></span>
                                 </td>
-                                <td>
-                                    <?php if (!empty($e['manager_name'])): ?>
-                                        <div class="small fw-semibold"><?= e($e['manager_name']) ?></div>
-                                        <div class="small text-secondary font-monospace"><?= e($e['manager_code']) ?></div>
-                                    <?php else: ?>
-                                        <span class="small text-secondary">—</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <span class="badge text-bg-light border font-monospace"><?= e($e['branch_code'] ?? '—') ?></span>
-                                    <div class="small text-secondary"><?= e($e['department_name'] ?? 'Unassigned') ?></div>
-                                </td>
-                                <td class="text-nowrap">
-                                    <?php if ($e['active_assets'] > 0): ?>
-                                        <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="badge text-bg-primary text-decoration-none">
-                                            <?= $e['active_assets'] ?> Assigned
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="badge text-bg-light border text-secondary">0 Assets</span>
-                                    <?php endif; ?>
-                                    <?php if ((int)($e['direct_reports'] ?? 0) > 0): ?>
-                                        <div class="mt-1">
-                                            <a href="<?= url('employees', ['manager_id' => $e['id']]) ?>" class="badge text-bg-info text-decoration-none">
-                                                <?= (int)$e['direct_reports'] ?> Direct Reports
-                                            </a>
-                                        </div>
-                                    <?php endif; ?>
-                                </td>
-                                <td>
-                                    <?php $stMap = ['active' => 'success', 'inactive' => 'secondary', 'terminated' => 'danger']; ?>
-                                    <span class="badge text-bg-<?= $stMap[$e['status']] ?? 'secondary' ?>"><?= ucfirst($e['status']) ?></span>
-                                </td>
-                                <td class="text-nowrap">
-                                    <div class="d-flex gap-1">
-                                        <button type="button"
-                                            class="btn btn-sm btn-outline-primary edit-emp-btn"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#editEmployeeModal"
-                                            data-id="<?= (int)$e['id'] ?>"
-                                            data-code="<?= e($e['employee_code']) ?>"
-                                            data-name="<?= e($e['name']) ?>"
-                                            data-email="<?= e($e['email'] ?? '') ?>"
-                                            data-phone="<?= e($e['phone'] ?? '') ?>"
-                                            data-job="<?= e($e['job_title'] ?? '') ?>"
-                                            data-branch="<?= (int)($e['branch_id'] ?? 0) ?>"
-                                            data-dept="<?= (int)($e['department_id'] ?? 0) ?>"
-                                            data-is-manager="<?= (int)($e['is_manager'] ?? 0) ?>"
-                                            data-manager-id="<?= (int)($e['manager_id'] ?? 0) ?>"
-                                            data-status="<?= e($e['status']) ?>">
-                                            Edit
-                                        </button>
-                                        <a class="btn btn-sm btn-outline-danger" href="<?= url('clearance', ['id' => $e['id']]) ?>">
-                                            Offboarding
-                                        </a>
-                                    </div>
+                                <td class="small text-secondary"><?= e($mgr['job_title'] ?: 'Manager') ?></td>
+                                <td class="small"><?= e($mgr['branch_code'] ?: '—') ?> · <?= e($mgr['department_name'] ?: '—') ?></td>
+                                <td class="text-center"><span class="badge text-bg-info"><?= (int)$mgr['direct_reports_count'] ?> Staff</span></td>
+                                <td class="text-center"><span class="badge text-bg-primary"><?= (int)$mgr['team_assets_count'] ?> Assets</span></td>
+                                <td class="text-end pe-3 text-nowrap">
+                                    <a href="<?= url('employees', ['manager_id' => $mgr['id']]) ?>" class="btn btn-sm btn-outline-primary py-0 px-2">View Team</a>
+                                    <a href="<?= url('reports', ['manager_id' => $mgr['id']]) ?>" class="btn btn-sm btn-outline-dark py-0 px-2">Asset Report</a>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -271,6 +146,286 @@ $prefixMax     = $prefixMax ?? [];
                 </table>
             </div>
         </div>
+    </div>
+<?php endif; ?>
+
+<!-- Advanced Search & Filter Bar -->
+<div class="card shadow-sm mb-3">
+    <div class="card-body py-3">
+        <form method="get" class="row g-2 align-items-end">
+            <input type="hidden" name="page" value="employees">
+
+            <div class="col-12 col-md-4 col-xl-3">
+                <label class="form-label small text-secondary mb-1">Search Directory</label>
+                <input class="form-control form-control-sm" name="q" value="<?= e($q) ?>" placeholder="Name, ID, email, phone, title...">
+            </div>
+
+            <div class="col-6 col-md-4 col-xl-2">
+                <label class="form-label small text-secondary mb-1">Branch</label>
+                <select class="form-select form-select-sm" name="branch_id">
+                    <option value="">All Branches</option>
+                    <?php foreach ($branches as $b): ?>
+                        <option value="<?= (int)$b['id'] ?>" <?= $branchId === (int)$b['id'] ? 'selected' : '' ?>>
+                            <?= e($b['code']) ?> — <?= e($b['name']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div class="col-6 col-md-4 col-xl-2">
+                <label class="form-label small text-secondary mb-1">Department</label>
+                <select class="form-select form-select-sm" name="department_id">
+                    <option value="">All Departments</option>
+                    <?php foreach ($departments as $d): ?>
+                        <option value="<?= (int)$d['id'] ?>" <?= $deptId === (int)$d['id'] ? 'selected' : '' ?>>
+                            <?= e($d['name']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div class="col-6 col-md-4 col-xl-2">
+                <label class="form-label small text-secondary mb-1">Reporting Manager</label>
+                <select class="form-select form-select-sm" name="manager_id">
+                    <option value="">All Managers</option>
+                    <?php foreach ($managers as $mgr): ?>
+                        <option value="<?= (int)$mgr['id'] ?>" <?= $managerId === (int)$mgr['id'] ? 'selected' : '' ?>>
+                            <?= e($mgr['name']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div class="col-6 col-md-4 col-xl-1">
+                <label class="form-label small text-secondary mb-1">Status</label>
+                <select class="form-select form-select-sm" name="status">
+                    <option value="">All</option>
+                    <option value="active" <?= $status === 'active' ? 'selected' : '' ?>>Active</option>
+                    <option value="inactive" <?= $status === 'inactive' ? 'selected' : '' ?>>Inactive</option>
+                    <option value="terminated" <?= $status === 'terminated' ? 'selected' : '' ?>>Terminated</option>
+                </select>
+            </div>
+
+            <div class="col-12 col-md-4 col-xl-2 d-flex gap-2">
+                <button type="submit" class="btn btn-sm btn-primary w-100">
+                    <i class="bi bi-funnel me-1"></i> Filter
+                </button>
+                <?php if ($hasActiveFilters): ?>
+                    <a href="<?= url('employees') ?>" class="btn btn-sm btn-outline-secondary" title="Clear all filters">Reset</a>
+                <?php endif; ?>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Full-Width Employee Roster Table -->
+<div class="card shadow-sm">
+    <div class="card-header bg-white py-2.5 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-bold">
+            Employee Roster
+            <span class="badge text-bg-light border text-dark ms-1"><?= count($employees) ?></span>
+        </span>
+        <span class="small text-secondary">Showing <?= count($employees) ?> matching record(s)</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Employee ID</th>
+                    <th>Name &amp; Contact</th>
+                    <th>Designation &amp; Dept</th>
+                    <th>Branch</th>
+                    <th>Reporting Manager</th>
+                    <th>Custody &amp; Team</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (empty($employees)): ?>
+                    <tr>
+                        <td colspan="8" class="text-center text-secondary py-5">
+                            <i class="bi bi-people fs-3 d-block mb-2"></i>
+                            No employees found matching your filter criteria.
+                        </td>
+                    </tr>
+                <?php endif; ?>
+                <?php foreach ($employees as $e): ?>
+                    <tr>
+                        <td class="text-nowrap">
+                            <span class="badge text-bg-light border font-monospace"><?= e($e['employee_code']) ?></span>
+                        </td>
+                        <td>
+                            <div class="d-flex align-items-center gap-1 flex-wrap">
+                                <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="fw-bold text-decoration-none"><?= e($e['name']) ?></a>
+                                <?php if (!empty($e['is_manager'])): ?>
+                                    <span class="badge text-bg-dark" style="font-size: 0.68rem;">Manager</span>
+                                <?php endif; ?>
+                            </div>
+                            <div class="small text-secondary">
+                                <?= e($e['email'] ?? 'No email') ?>
+                                <?php if (!empty($e['phone'])): ?>
+                                    · <?= e($e['phone']) ?>
+                                <?php endif; ?>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="fw-medium"><?= e($e['job_title'] ?? 'Staff') ?></div>
+                            <div class="small text-secondary"><?= e($e['department_name'] ?? 'Unassigned') ?></div>
+                        </td>
+                        <td class="text-nowrap">
+                            <span class="badge text-bg-light border font-monospace"><?= e($e['branch_code'] ?? '—') ?></span>
+                        </td>
+                        <td>
+                            <?php if (!empty($e['manager_name'])): ?>
+                                <a href="<?= url('employees', ['manager_id' => $e['manager_id']]) ?>" class="small fw-semibold text-decoration-none">
+                                    <?= e($e['manager_name']) ?>
+                                </a>
+                                <div class="small text-secondary font-monospace"><?= e($e['manager_code']) ?></div>
+                            <?php else: ?>
+                                <span class="small text-secondary">—</span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="text-nowrap">
+                            <div class="d-flex flex-wrap gap-1">
+                                <?php if ((int)$e['active_assets'] > 0): ?>
+                                    <a href="<?= url('employee', ['id' => $e['id']]) ?>" class="badge text-bg-primary text-decoration-none">
+                                        <?= (int)$e['active_assets'] ?> Assets
+                                    </a>
+                                <?php else: ?>
+                                    <span class="badge text-bg-light border text-secondary">0 Assets</span>
+                                <?php endif; ?>
+
+                                <?php if ((int)($e['direct_reports'] ?? 0) > 0): ?>
+                                    <a href="<?= url('employees', ['manager_id' => $e['id']]) ?>" class="badge text-bg-info text-decoration-none">
+                                        <?= (int)$e['direct_reports'] ?> Staff
+                                    </a>
+                                <?php endif; ?>
+                            </div>
+                        </td>
+                        <td class="text-nowrap">
+                            <?php $stMap = ['active' => 'success', 'inactive' => 'secondary', 'terminated' => 'danger']; ?>
+                            <span class="badge text-bg-<?= $stMap[$e['status']] ?? 'secondary' ?>"><?= ucfirst($e['status']) ?></span>
+                        </td>
+                        <td class="text-nowrap text-end">
+                            <div class="d-inline-flex gap-1">
+                                <button type="button"
+                                    class="btn btn-sm btn-outline-primary edit-emp-btn"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#editEmployeeModal"
+                                    data-id="<?= (int)$e['id'] ?>"
+                                    data-code="<?= e($e['employee_code']) ?>"
+                                    data-name="<?= e($e['name']) ?>"
+                                    data-email="<?= e($e['email'] ?? '') ?>"
+                                    data-phone="<?= e($e['phone'] ?? '') ?>"
+                                    data-job="<?= e($e['job_title'] ?? '') ?>"
+                                    data-branch="<?= (int)($e['branch_id'] ?? 0) ?>"
+                                    data-dept="<?= (int)($e['department_id'] ?? 0) ?>"
+                                    data-is-manager="<?= (int)($e['is_manager'] ?? 0) ?>"
+                                    data-manager-id="<?= (int)($e['manager_id'] ?? 0) ?>"
+                                    data-status="<?= e($e['status']) ?>">
+                                    Edit
+                                </button>
+                                <a class="btn btn-sm btn-outline-danger" href="<?= url('clearance', ['id' => $e['id']]) ?>">
+                                    Offboarding
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Slide-Over Drawer: Register New Employee / Manager -->
+<div class="offcanvas offcanvas-end" tabindex="-1" id="registerEmployeeDrawer" style="width: 440px; max-width: 100vw;">
+    <div class="offcanvas-header border-bottom">
+        <h5 class="offcanvas-title fw-bold"><i class="bi bi-person-plus text-primary me-2"></i>Register Employee / Manager</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+    </div>
+    <div class="offcanvas-body">
+        <form method="post" action="<?= url('employee-create') ?>">
+            <?= csrf_field() ?>
+
+            <div class="p-3 mb-3 rounded border bg-light">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="createIsManager" name="is_manager" value="1">
+                    <label class="form-check-label fw-semibold" for="createIsManager">
+                        Configure as Reporting Manager
+                    </label>
+                </div>
+                <div class="form-text mt-1 mb-0">Enable this if other staff members will report to this person.</div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label d-flex justify-content-between align-items-center">
+                    <span>Employee ID / Code</span>
+                    <span class="badge text-bg-light border text-secondary fw-normal">Auto-Generated</span>
+                </label>
+                <input class="form-control font-monospace bg-light" id="empCodeInput" name="employee_code" placeholder="Select Branch & Department..." readonly>
+                <div class="form-text">Format: <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code></div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Full Name <span class="text-danger">*</span></label>
+                <input class="form-control" name="name" placeholder="e.g. John Doe" required>
+            </div>
+
+            <div class="row g-2 mb-3">
+                <div class="col-12 col-sm-6">
+                    <label class="form-label">Email Address</label>
+                    <input class="form-control" type="email" name="email" placeholder="john.doe@company.com">
+                </div>
+                <div class="col-12 col-sm-6">
+                    <label class="form-label">Phone Number</label>
+                    <input class="form-control" name="phone" placeholder="e.g. +1 555-0199">
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Job Title / Designation</label>
+                <input class="form-control" name="job_title" placeholder="e.g. Senior Recruiter / Team Lead">
+            </div>
+
+            <div class="row g-2 mb-3">
+                <div class="col-12 col-sm-6">
+                    <label class="form-label">Primary Branch <span class="text-danger">*</span></label>
+                    <select class="form-select" id="empBranchSelect" name="branch_id" required>
+                        <option value="" data-code="">Select Branch...</option>
+                        <?php foreach ($branches as $b): ?>
+                            <option value="<?= $b['id'] ?>" data-code="<?= e(strtoupper($b['code'])) ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-12 col-sm-6">
+                    <label class="form-label">Department <span class="text-danger">*</span></label>
+                    <select class="form-select" id="empDeptSelect" name="department_id" required>
+                        <option value="" data-code="">Select Dept...</option>
+                        <?php foreach ($departments as $d): ?>
+                            <option value="<?= $d['id'] ?>" data-code="<?= e($d['short_code']) ?>"><?= e($d['name']) ?> (<?= e($d['short_code']) ?>)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label">Reporting Manager (Optional)</label>
+                <select class="form-select" name="manager_id">
+                    <option value="">No Reporting Manager</option>
+                    <?php foreach ($managers as $mgr): ?>
+                        <option value="<?= (int)$mgr['id'] ?>">
+                            <?= e($mgr['name']) ?> (<?= e($mgr['job_title'] ?: $mgr['employee_code']) ?>)
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div class="d-grid gap-2">
+                <button type="submit" class="btn btn-primary">Save Employee Record</button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="offcanvas">Cancel</button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -294,8 +449,8 @@ $prefixMax     = $prefixMax ?? [];
                     </div>
                     <div class="alert alert-light border small mb-0">
                         <strong>Columns:</strong> <code>employee_code</code>, <code>name</code>, <code>email</code>, <code>phone</code>, <code>job_title</code>, <code>branch_code</code>, <code>department_name</code>, <code>is_manager</code>, <code>manager_email_or_code</code>, <code>status</code>.
-                        <div class="mt-1">
-                            <a href="<?= url('employees-template') ?>" class="fw-semibold text-decoration-none"><i class="bi bi-download me-1"></i>Download Sample CSV Template</a>
+                        <div class="mt-2">
+                            <a href="<?= url('employees-template') ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download me-1"></i>Download Sample CSV Template</a>
                         </div>
                     </div>
                 </div>

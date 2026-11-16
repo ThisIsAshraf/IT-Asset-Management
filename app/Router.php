@@ -73,6 +73,8 @@ final class Router
         'employees'           => [OrganizationController::class, 'employeesView'],
         'employee'            => [OrganizationController::class, 'employeeDetail'],
         'employees-template'  => [OrganizationController::class, 'downloadEmployeeCsvTemplate'],
+        'employees-export-csv' => [OrganizationController::class, 'exportEmployeesCsv'],
+        'employees-export-pdf' => [OrganizationController::class, 'exportEmployeesPdf'],
         'branches'            => [OrganizationController::class, 'branchesView'],
         'departments'         => [OrganizationController::class, 'departmentsView'],
         'users'               => [OrganizationController::class, 'usersView'],

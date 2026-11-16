@@ -840,6 +840,84 @@ final class OrganizationController extends BaseController
         flash('success', 'User password has been updated.');
         redirect(url('users'));
     }
+
+    /**
+     * Build shared filter SQL & parameters for Employee Directory and CSV/PDF exports.
+     *
+     * @return array{0: string, 1: array<int, mixed>, 2: array<string, mixed>}
+     */
+    private static function buildEmployeeDirectoryQuery(): array
+    {
+        $search        = trim((string)($_GET['q'] ?? ''));
+        $roleFilter    = trim((string)($_GET['role'] ?? ''));
+        $branchFilter  = (int)($_GET['branch_id'] ?? 0);
+        $deptFilter    = (int)($_GET['department_id'] ?? 0);
+        $managerFilter = (int)($_GET['manager_id'] ?? 0);
+        $statusFilter  = trim((string)($_GET['status'] ?? ''));
+
+        $whereParts = ['1=1'];
+        $params     = [];
+
+        if ($search !== '') {
+            $whereParts[] = '(e.name LIKE ? OR e.employee_code LIKE ? OR e.email LIKE ? OR e.phone LIKE ? OR e.job_title LIKE ? OR mgr.name LIKE ?)';
+            $term         = "%{$search}%";
+            $params       = array_merge($params, [$term, $term, $term, $term, $term, $term]);
+        }
+
+        if ($roleFilter === 'managers') {
+            $whereParts[] = 'e.is_manager = 1';
+        } elseif ($roleFilter === 'staff') {
+            $whereParts[] = 'e.is_manager = 0';
+        }
+
+        if ($branchFilter > 0) {
+            $whereParts[] = 'e.branch_id = ?';
+            $params[]     = $branchFilter;
+        }
+
+        if ($deptFilter > 0) {
+            $whereParts[] = 'e.department_id = ?';
+            $params[]     = $deptFilter;
+        }
+
+        if ($managerFilter > 0) {
+            $whereParts[] = 'e.manager_id = ?';
+            $params[]     = $managerFilter;
+        }
+
+        if (in_array($statusFilter, ['active', 'inactive', 'terminated'], true)) {
+            $whereParts[] = 'e.status = ?';
+            $params[]     = $statusFilter;
+        }
+
+        $sql = "
+            SELECT e.*,
+                   d.name AS department_name,
+                   b.name AS branch_name,
+                   b.code AS branch_code,
+                   mgr.name AS manager_name,
+                   mgr.employee_code AS manager_code,
+                   (SELECT COUNT(*) FROM asset_assignments WHERE employee_id = e.id AND returned_at IS NULL) AS active_assets,
+                   (SELECT COUNT(*) FROM employees sub WHERE sub.manager_id = e.id) AS direct_reports
+            FROM employees e
+            LEFT JOIN departments d ON d.id = e.department_id
+            LEFT JOIN branches b ON b.id = e.branch_id
+            LEFT JOIN employees mgr ON mgr.id = e.manager_id
+            WHERE " . implode(' AND ', $whereParts) . "
+            ORDER BY e.is_manager DESC, e.name ASC
+        ";
+
+        $filters = [
+            'q'             => $search,
+            'role'          => $roleFilter,
+            'branch_id'     => $branchFilter,
+            'department_id' => $deptFilter,
+            'manager_id'    => $managerFilter,
+            'status'        => $statusFilter,
+        ];
+
+        return [$sql, $params, $filters];
+    }
     /**
      * Render the Employee Directory, Managers & Offboarding screen (?page=employees).
      */
@@ -868,76 +946,265 @@ final class OrganizationController extends BaseController
             }
         }
 
-        // Load all designated managers (plus anyone currently managing staff) with team & asset counts
+        // Global directory KPIs
+        $kpiRow = $pdo->query("
+            SELECT
+                COUNT(*) AS total_count,
+                SUM(CASE WHEN is_manager = 1 THEN 1 ELSE 0 END) AS manager_count,
+                SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_count,
+                (SELECT COUNT(*) FROM asset_assignments WHERE returned_at IS NULL) AS total_assigned_assets
+            FROM employees
+        ")->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        // Load all designated managers with team & asset counts
         $managers = $pdo->query("
-         SELECT m.id, m.employee_code, m.name, m.email, m.job_title, m.status,
-                b.code AS branch_code, d.name AS department_name,
-                (SELECT COUNT(*) FROM employees sub WHERE sub.manager_id = m.id) AS direct_reports_count,
-                (SELECT COUNT(*) FROM asset_assignments aa
-                 JOIN employees sub2 ON sub2.id = aa.employee_id
-                 WHERE aa.returned_at IS NULL AND (sub2.id = m.id OR sub2.manager_id = m.id)
-                ) AS team_assets_count
-         FROM employees m
-         LEFT JOIN branches b ON b.id = m.branch_id
-         LEFT JOIN departments d ON d.id = m.department_id
-         WHERE m.is_manager = 1
-            OR EXISTS (SELECT 1 FROM employees sub3 WHERE sub3.manager_id = m.id)
-         ORDER BY m.name ASC
-     ")->fetchAll();
+            SELECT m.id, m.employee_code, m.name, m.email, m.job_title, m.status,
+                   b.code AS branch_code, d.name AS department_name,
+                   (SELECT COUNT(*) FROM employees sub WHERE sub.manager_id = m.id) AS direct_reports_count,
+                   (SELECT COUNT(*) FROM asset_assignments aa
+                    JOIN employees sub2 ON sub2.id = aa.employee_id
+                    WHERE aa.returned_at IS NULL AND (sub2.id = m.id OR sub2.manager_id = m.id)
+                   ) AS team_assets_count
+            FROM employees m
+            LEFT JOIN branches b ON b.id = m.branch_id
+            LEFT JOIN departments d ON d.id = m.department_id
+            WHERE m.is_manager = 1
+               OR EXISTS (SELECT 1 FROM employees sub3 WHERE sub3.manager_id = m.id)
+            ORDER BY m.name ASC
+        ")->fetchAll();
 
-        $search    = trim((string)($_GET['q'] ?? ''));
-        $roleFilter = trim((string)($_GET['role'] ?? ''));
-        $managerFilter = (int)($_GET['manager_id'] ?? 0);
-
-        $whereParts = ['1=1'];
-        $params     = [];
-
-        if ($search !== '') {
-            $whereParts[] = '(e.name LIKE ? OR e.employee_code LIKE ? OR e.email LIKE ? OR e.job_title LIKE ? OR mgr.name LIKE ?)';
-            $term         = "%{$search}%";
-            $params       = array_merge($params, [$term, $term, $term, $term, $term]);
-        }
-
-        if ($roleFilter === 'managers') {
-            $whereParts[] = 'e.is_manager = 1';
-        }
-
-        if ($managerFilter > 0) {
-            $whereParts[] = 'e.manager_id = ?';
-            $params[]     = $managerFilter;
-        }
-
-        $where = implode(' AND ', $whereParts);
-
-        $stmt = $pdo->prepare("
-         SELECT e.*,
-                d.name AS department_name,
-                b.name AS branch_name,
-                b.code AS branch_code,
-                mgr.name AS manager_name,
-                mgr.employee_code AS manager_code,
-                (SELECT COUNT(*) FROM asset_assignments WHERE employee_id = e.id AND returned_at IS NULL) AS active_assets,
-                (SELECT COUNT(*) FROM employees sub WHERE sub.manager_id = e.id) AS direct_reports
-         FROM employees e
-         LEFT JOIN departments d ON d.id = e.department_id
-         LEFT JOIN branches b ON b.id = e.branch_id
-         LEFT JOIN employees mgr ON mgr.id = e.manager_id
-         WHERE {$where}
-         ORDER BY e.is_manager DESC, e.id DESC
-     ");
+        [$sql, $params, $filters] = self::buildEmployeeDirectoryQuery();
+        $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         $employees = $stmt->fetchAll();
 
+        $exportQuery = http_build_query(array_filter([
+            'q'             => $filters['q'],
+            'role'          => $filters['role'],
+            'branch_id'     => $filters['branch_id'] ?: '',
+            'department_id' => $filters['department_id'] ?: '',
+            'manager_id'    => $filters['manager_id'] ?: '',
+            'status'        => $filters['status'],
+        ], static fn($v): bool => $v !== '' && $v !== null));
+
         self::view('organization/employees', [
-            'employees'     => $employees,
-            'managers'      => $managers,
-            'branches'      => $branches,
-            'departments'   => $departments,
-            'search'        => $search,
-            'roleFilter'    => $roleFilter,
-            'managerFilter' => $managerFilter,
-            'prefixMax'     => $prefixMax,
+            'employees'   => $employees,
+            'managers'    => $managers,
+            'branches'    => $branches,
+            'departments' => $departments,
+            'filters'     => $filters,
+            'kpis'        => $kpiRow,
+            'exportQuery' => $exportQuery,
+            'prefixMax'   => $prefixMax,
         ], 'Employee Directory & Offboarding');
+    }
+
+    /**
+     * Export filtered Employee Directory to CSV (?page=employees-export-csv).
+     */
+    public static function exportEmployeesCsv(): never
+    {
+        self::requireAuth();
+
+        [$sql, $params] = self::buildEmployeeDirectoryQuery();
+        $stmt = self::db()->prepare($sql);
+        $stmt->execute($params);
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="nsg_employee_directory_' . date('Ymd_His') . '.csv"');
+
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+
+        fputcsv($out, [
+            'Employee Code',
+            'Full Name',
+            'Role Type',
+            'Designation / Job Title',
+            'Email Address',
+            'Phone Number',
+            'Branch',
+            'Department',
+            'Reporting Manager',
+            'Direct Reports',
+            'Assigned Assets',
+            'Status',
+        ]);
+
+        while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
+            fputcsv($out, [
+                (string)($r['employee_code'] ?? ''),
+                (string)($r['name'] ?? ''),
+                !empty($r['is_manager']) ? 'Reporting Manager' : 'Staff',
+                (string)($r['job_title'] ?? '—'),
+                (string)($r['email'] ?? '—'),
+                (string)($r['phone'] ?? '—'),
+                (string)($r['branch_code'] ?? '—'),
+                (string)($r['department_name'] ?? '—'),
+                !empty($r['manager_name']) ? $r['manager_name'] . ' (' . ($r['manager_code'] ?? '') . ')' : '—',
+                (int)($r['direct_reports'] ?? 0),
+                (int)($r['active_assets'] ?? 0),
+                ucfirst((string)($r['status'] ?? 'active')),
+            ]);
+        }
+
+        fclose($out);
+        exit;
+    }
+
+    /**
+     * Export filtered Employee Directory to branded PDF (?page=employees-export-pdf).
+     */
+    public static function exportEmployeesPdf(): never
+    {
+        self::requireAuth();
+
+        [$sql, $params] = self::buildEmployeeDirectoryQuery();
+        $stmt = self::db()->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $companyName = strtoupper(trim((string)setting('app_name', 'NOOR STAFFING GROUP')));
+
+        $opt = new \Dompdf\Options();
+        $opt->set('isRemoteEnabled', true);
+        $opt->set('defaultFont', 'Helvetica');
+        $dompdf = new \Dompdf\Dompdf($opt);
+
+        ob_start();
+?>
+        <!doctype html>
+        <html>
+
+        <head>
+            <meta charset="utf-8">
+            <style>
+                body {
+                    font-family: Helvetica, Arial, sans-serif;
+                    font-size: 8.5px;
+                    color: #222;
+                    margin: 14px;
+                }
+
+                .header {
+                    border-bottom: 2px solid #0d6efd;
+                    padding-bottom: 8px;
+                    margin-bottom: 12px;
+                }
+
+                .title {
+                    font-size: 15px;
+                    font-weight: bold;
+                    color: #111;
+                }
+
+                .subtitle {
+                    font-size: 10px;
+                    font-weight: bold;
+                    color: #0d6efd;
+                    margin-top: 2px;
+                }
+
+                .meta {
+                    font-size: 8px;
+                    color: #666;
+                    margin-top: 3px;
+                }
+
+                table {
+                    width: 100%;
+                    border-collapse: collapse;
+                    margin-top: 6px;
+                }
+
+                th {
+                    background-color: #f1f3f5;
+                    color: #333;
+                    text-align: left;
+                    padding: 5px 4px;
+                    border: 1px solid #dee2e6;
+                }
+
+                td {
+                    padding: 4.5px 4px;
+                    border: 1px solid #dee2e6;
+                    vertical-align: middle;
+                }
+
+                tr:nth-child(even) {
+                    background-color: #fafbfc;
+                }
+
+                .mono {
+                    font-family: "Courier New", Courier, monospace;
+                    font-weight: bold;
+                }
+
+                .badge {
+                    padding: 2px 4px;
+                    font-size: 7px;
+                    border-radius: 3px;
+                    font-weight: bold;
+                    background: #e9ecef;
+                }
+            </style>
+        </head>
+
+        <body>
+            <div class="header">
+                <div class="title"><?= htmlspecialchars($companyName) ?></div>
+                <div class="subtitle">CORPORATE EMPLOYEE &amp; REPORTING MANAGER DIRECTORY</div>
+                <div class="meta">Exported on <?= htmlspecialchars(format_dt(gmdate('Y-m-d H:i:s'))) ?> (<?= htmlspecialchars(tz_label()) ?>) | Total Records: <?= count($rows) ?></div>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Employee ID</th>
+                        <th>Full Name</th>
+                        <th>Role</th>
+                        <th>Designation</th>
+                        <th>Email</th>
+                        <th>Branch</th>
+                        <th>Department</th>
+                        <th>Reporting Manager</th>
+                        <th>Reports</th>
+                        <th>Assets</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($rows)): ?>
+                        <tr>
+                            <td colspan="11" style="text-align:center; padding:12px; color:#777;">No employee records match the selected filters.</td>
+                        </tr>
+                    <?php endif; ?>
+                    <?php foreach ($rows as $r): ?>
+                        <tr>
+                            <td class="mono"><?= htmlspecialchars((string)$r['employee_code']) ?></td>
+                            <td><strong><?= htmlspecialchars((string)$r['name']) ?></strong></td>
+                            <td><?= !empty($r['is_manager']) ? '<span class="badge">MANAGER</span>' : 'Staff' ?></td>
+                            <td><?= htmlspecialchars((string)($r['job_title'] ?? '—')) ?></td>
+                            <td><?= htmlspecialchars((string)($r['email'] ?? '—')) ?></td>
+                            <td><?= htmlspecialchars((string)($r['branch_code'] ?? '—')) ?></td>
+                            <td><?= htmlspecialchars((string)($r['department_name'] ?? '—')) ?></td>
+                            <td><?= htmlspecialchars((string)($r['manager_name'] ?? '—')) ?></td>
+                            <td style="text-align:center;"><?= (int)($r['direct_reports'] ?? 0) ?></td>
+                            <td style="text-align:center;"><?= (int)($r['active_assets'] ?? 0) ?></td>
+                            <td><?= strtoupper(htmlspecialchars((string)$r['status'])) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </body>
+
+        </html>
+<?php
+        $html = ob_get_clean();
+        $dompdf->loadHtml($html);
+        $dompdf->setPaper('A4', 'landscape');
+        $dompdf->render();
+        $dompdf->stream('nsg_employee_directory_' . date('Ymd_His') . '.pdf', ['Attachment' => 1]);
+        exit;
     }
 
     /**
