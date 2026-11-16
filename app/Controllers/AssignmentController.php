@@ -10,7 +10,7 @@ use Throwable;
 
 /**
  * AssignmentController
- * 
+ *
  * Manages corporate hardware custody assignments (`assign`) and printable
  * employee offboarding IT clearance certificates (`clearancePrint`).
  */
@@ -112,16 +112,19 @@ final class AssignmentController extends BaseController
     }
 
     /**
-     * Process an employee offboarding batch return and deactivate employee (?page=clearance-batch-return).
+     * Process an employee offboarding batch return with per-device condition & fault notes (?page=clearance-batch-return).
      */
     public static function clearanceBatchReturn(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $pdo   = self::db();
-        $uid   = self::userId();
-        $empId = (int)($_POST['employee_id'] ?? 0);
-        $notes = trim((string)($_POST['clearance_notes'] ?? ''));
+        $pdo          = self::db();
+        $uid          = self::userId();
+        $empId        = (int)($_POST['employee_id'] ?? 0);
+        $notes        = trim((string)($_POST['clearance_notes'] ?? ''));
+        $itemConds    = is_array($_POST['item_condition'] ?? null) ? $_POST['item_condition'] : [];
+        $itemNotes    = is_array($_POST['item_notes'] ?? null) ? $_POST['item_notes'] : [];
+        $deactivate   = !isset($_POST['keep_employee_active']) || $_POST['keep_employee_active'] !== '1';
 
         if ($empId <= 0) {
             flash('danger', 'Invalid employee specified for clearance.');
@@ -131,30 +134,90 @@ final class AssignmentController extends BaseController
 
         $pdo->beginTransaction();
         try {
-            $stmt = $pdo->prepare('SELECT id, asset_id FROM asset_assignments WHERE employee_id = ? AND returned_at IS NULL FOR UPDATE');
+            $stmt = $pdo->prepare('
+                SELECT aa.id, aa.asset_id, a.asset_tag
+                FROM asset_assignments aa
+                JOIN assets a ON a.id = aa.asset_id
+                WHERE aa.employee_id = ? AND aa.returned_at IS NULL
+                FOR UPDATE
+            ');
             $stmt->execute([$empId]);
             $assignments = $stmt->fetchAll();
 
+            $damagedCount = 0;
+            $damagedTags  = [];
+
             foreach ($assignments as $asn) {
+                $asnId   = (int)$asn['id'];
+                $assetId = (int)$asn['asset_id'];
+                $tag     = (string)$asn['asset_tag'];
+
+                $rawCond = strtolower(trim((string)($itemConds[$asnId] ?? 'good')));
+                $condIn  = in_array($rawCond, ['good', 'fair', 'damaged'], true) ? $rawCond : 'good';
+                $devNote = trim((string)($itemNotes[$asnId] ?? ''));
+
+                // Combine general clearance note + specific device condition/damage note
+                $noteParts = [];
+                if ($devNote !== '') {
+                    $noteParts[] = $devNote;
+                }
+                if ($notes !== '') {
+                    $noteParts[] = 'Clearance: ' . $notes;
+                }
+                $combinedNotes = !empty($noteParts) ? implode(' | ', $noteParts) : 'Employee clearance: Offboarding';
+
                 $upAsn = $pdo->prepare('
                     UPDATE asset_assignments
-                    SET returned_at = NOW(), condition_in = "good", return_notes = CONCAT("Employee clearance: ", ?), received_by = ?
+                    SET returned_at = NOW(), condition_in = ?, return_notes = ?, received_by = ?
                     WHERE id = ?
                 ');
-                $upAsn->execute([$notes !== '' ? $notes : 'Offboarding', $uid, $asn['id']]);
+                $upAsn->execute([$condIn, $combinedNotes, $uid, $asnId]);
 
-                $upAst = $pdo->prepare('UPDATE assets SET status = "available", updated_at = NOW() WHERE id = ?');
-                $upAst->execute([$asn['asset_id']]);
+                if ($condIn === 'damaged') {
+                    $damagedCount++;
+                    $damagedTags[] = $tag;
+                    $upAst = $pdo->prepare('
+                        UPDATE assets
+                        SET status = "maintenance", condition_status = "damaged", updated_at = NOW()
+                        WHERE id = ?
+                    ');
+                    $upAst->execute([$assetId]);
+                } else {
+                    $upAst = $pdo->prepare('
+                        UPDATE assets
+                        SET status = "available", condition_status = ?, updated_at = NOW()
+                        WHERE id = ?
+                    ');
+                    $upAst->execute([$condIn, $assetId]);
+                }
 
-                audit('clearance_return', 'asset', (int)$asn['asset_id'], ['employee_id' => $empId]);
+                audit('clearance_return', 'asset', $assetId, [
+                    'employee_id'  => $empId,
+                    'condition_in' => $condIn,
+                    'issue_note'   => $devNote,
+                ]);
             }
 
-            $upEmp = $pdo->prepare('UPDATE employees SET status = "inactive", updated_at = NOW() WHERE id = ?');
-            $upEmp->execute([$empId]);
+            if ($deactivate) {
+                $upEmp = $pdo->prepare('UPDATE employees SET status = "inactive", updated_at = NOW() WHERE id = ?');
+                $upEmp->execute([$empId]);
+            }
 
             $pdo->commit();
-            audit('employee_clearance_completed', 'employee', $empId, ['returned_count' => count($assignments)]);
-            flash('success', 'Clearance complete: ' . count($assignments) . ' devices returned to stock pool.');
+            audit('employee_clearance_completed', 'employee', $empId, [
+                'returned_count' => count($assignments),
+                'damaged_count'  => $damagedCount,
+            ]);
+
+            if ($damagedCount > 0) {
+                flash(
+                    'warning',
+                    'Clearance complete: ' . count($assignments) . ' device(s) processed. '
+                        . $damagedCount . ' damaged/faulty device(s) (' . implode(', ', $damagedTags) . ') moved to Maintenance for inspection.'
+                );
+            } else {
+                flash('success', 'Clearance complete: ' . count($assignments) . ' device(s) returned to available stock pool.');
+            }
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -297,11 +360,11 @@ final class AssignmentController extends BaseController
         $id  = (int)($_GET['id'] ?? 0);
         $pdo = self::db();
 
-        // If accessed from sidebar without ?id=X, render the IT Clearance Directory & Employee Selector
+        // If accessed from sidebar without ?id=X, render the paginated IT Clearance Directory & Employee Selector
         if ($id <= 0) {
             $allEmployees = $pdo->query('
                 SELECT e.id, e.employee_code, e.name, e.job_title, e.status,
-                       d.name AS department_name, b.code AS branch_code,
+                       d.name AS department_name, b.id AS branch_id, b.code AS branch_code,
                        (SELECT COUNT(*) FROM asset_assignments WHERE employee_id = e.id AND returned_at IS NULL) AS active_assets
                 FROM employees e
                 LEFT JOIN departments d ON d.id = e.department_id
@@ -309,8 +372,77 @@ final class AssignmentController extends BaseController
                 ORDER BY active_assets DESC, e.name ASC
             ')->fetchAll();
 
+            $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
+
+            $search          = trim((string)($_GET['q'] ?? ''));
+            $branchFilter    = (int)($_GET['branch_id'] ?? 0);
+            $clearanceFilter = trim((string)($_GET['clearance_status'] ?? ''));
+
+            $filteredEmployees = array_values(array_filter($allEmployees, static function (array $row) use ($search, $branchFilter, $clearanceFilter): bool {
+                if ($branchFilter > 0 && (int)($row['branch_id'] ?? 0) !== $branchFilter) {
+                    return false;
+                }
+                $activeCount = (int)($row['active_assets'] ?? 0);
+                if ($clearanceFilter === 'pending' && $activeCount === 0) {
+                    return false;
+                }
+                if ($clearanceFilter === 'cleared' && $activeCount > 0) {
+                    return false;
+                }
+                if ($search !== '') {
+                    $hay = strtolower(
+                        (string)($row['employee_code'] ?? '') . ' ' .
+                            (string)($row['name'] ?? '') . ' ' .
+                            (string)($row['department_name'] ?? '') . ' ' .
+                            (string)($row['branch_code'] ?? '')
+                    );
+                    if (!str_contains($hay, strtolower($search))) {
+                        return false;
+                    }
+                }
+                return true;
+            }));
+
+            // Pagination (defaults to 10 employees per page)
+            $allowedPerPage = ['10', '25', '50', '100', 'all'];
+            $perPageRaw     = strtolower(trim((string)($_GET['per_page'] ?? '10')));
+            if (!in_array($perPageRaw, $allowedPerPage, true)) {
+                $perPageRaw = '10';
+            }
+
+            $totalRows   = count($filteredEmployees);
+            $perPage     = ($perPageRaw === 'all') ? max(1, $totalRows) : (int)$perPageRaw;
+            $totalPages  = ($perPageRaw === 'all') ? 1 : max(1, (int)ceil($totalRows / $perPage));
+            $currentPage = max(1, (int)($_GET['p'] ?? 1));
+            if ($currentPage > $totalPages) {
+                $currentPage = $totalPages;
+            }
+            $offset        = ($currentPage - 1) * $perPage;
+            $pagedEmployees = ($perPageRaw === 'all') ? $filteredEmployees : array_slice($filteredEmployees, $offset, $perPage);
+
+            $paginationParams = array_filter([
+                'q'                => $search,
+                'branch_id'        => $branchFilter > 0 ? (string)$branchFilter : '',
+                'clearance_status' => $clearanceFilter,
+                'per_page'         => $perPageRaw,
+            ], static fn(string $v): bool => $v !== '');
+
             self::view('assignments/clearance_directory', [
-                'allEmployees' => $allEmployees,
+                'allEmployees'     => $allEmployees,
+                'employees'        => $pagedEmployees,
+                'branches'         => $branches,
+                'totalRows'        => $totalRows,
+                'totalPages'       => $totalPages,
+                'currentPage'      => $currentPage,
+                'perPage'          => $perPage,
+                'perPageRaw'       => $perPageRaw,
+                'offset'           => $offset,
+                'paginationParams' => $paginationParams,
+                'filters'          => [
+                    'q'                => $search,
+                    'branch_id'        => $branchFilter,
+                    'clearance_status' => $clearanceFilter,
+                ],
             ], 'IT Clearance & Offboarding');
             return;
         }

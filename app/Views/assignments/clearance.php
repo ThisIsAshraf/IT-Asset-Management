@@ -70,39 +70,74 @@
                         <strong>No outstanding assets!</strong> This employee has returned all company IT equipment and is cleared from an IT perspective.
                     </div>
                 <?php else: ?>
-                    <div class="table-responsive mb-3">
-                        <table class="table table-hover align-middle mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Asset ID</th>
-                                    <th>Device</th>
-                                    <th>Category</th>
-                                    <th>Serial Number</th>
-                                    <th>Assigned On</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($activeAssets as $a): ?>
-                                    <tr>
-                                        <td class="text-nowrap"><span class="font-monospace fw-bold"><?= e($a['asset_tag']) ?></span></td>
-                                        <td><?= e($a['asset_name']) ?></td>
-                                        <td><?= e($a['category_name']) ?></td>
-                                        <td class="font-monospace small"><?= e($a['serial_number'] ?? 'N/A') ?></td>
-                                        <td class="text-nowrap"><?= e($a['assigned_at']) ?></td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <form method="post" action="<?= url('clearance-batch-return') ?>" onsubmit="return confirm('Confirm batch return of all remaining assets? This will mark the employee as offboarded.');">
+                    <form method="post" action="<?= url('clearance-batch-return') ?>" id="clearanceHandoverForm" onsubmit="return validateClearanceConditions();">
                         <?= csrf_field() ?>
-                        <input type="hidden" name="employee_id" value="<?= $emp['id'] ?>">
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold">Clearance Handover Notes</label>
-                            <textarea class="form-control form-control-sm" name="clearance_notes" rows="2" placeholder="e.g. Returned in good condition with charger and bag." required></textarea>
+                        <input type="hidden" name="employee_id" value="<?= (int)$emp['id'] ?>">
+
+                        <div class="alert alert-light border small py-2 mb-3">
+                            <i class="bi bi-info-circle text-primary me-1"></i>
+                            Inspect each returned item below. Devices marked <strong>Damaged / Faulty</strong> are automatically routed to <strong>Maintenance</strong> instead of available stock.
                         </div>
-                        <button class="btn btn-danger w-100">Process Complete Equipment Handover</button>
+
+                        <div class="table-responsive mb-3">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Asset &amp; Device</th>
+                                        <th>Assigned On</th>
+                                        <th style="width: 155px;">Return Condition</th>
+                                        <th style="min-width: 210px;">Condition / Fault Notes</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($activeAssets as $a): ?>
+                                        <?php $asnId = (int)$a['id']; ?>
+                                        <tr id="clearance-row-<?= $asnId ?>">
+                                            <td>
+                                                <div class="font-monospace fw-bold"><?= e($a['asset_tag']) ?></div>
+                                                <div class="small fw-semibold"><?= e($a['asset_name']) ?> <span class="text-secondary fw-normal">(<?= e($a['category_name']) ?>)</span></div>
+                                                <?php if (!empty($a['serial_number'])): ?>
+                                                    <div class="small text-secondary font-monospace">S/N: <?= e($a['serial_number']) ?></div>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="text-nowrap small"><?= e($a['assigned_at']) ?></td>
+                                            <td>
+                                                <select class="form-select form-select-sm clearance-cond-select"
+                                                    name="item_condition[<?= $asnId ?>]"
+                                                    data-row-id="<?= $asnId ?>"
+                                                    data-tag="<?= e($a['asset_tag']) ?>"
+                                                    onchange="handleClearanceCondChange(this)">
+                                                    <option value="good" selected>Good (Stock)</option>
+                                                    <option value="fair">Fair (Stock)</option>
+                                                    <option value="damaged">Damaged / Faulty</option>
+                                                </select>
+                                            </td>
+                                            <td>
+                                                <input type="text"
+                                                    class="form-control form-control-sm clearance-item-note"
+                                                    id="clearance-note-<?= $asnId ?>"
+                                                    name="item_notes[<?= $asnId ?>]"
+                                                    placeholder="Optional note (e.g. charger ok)...">
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">Overall Clearance Handover Notes</label>
+                            <textarea class="form-control form-control-sm" name="clearance_notes" rows="2" placeholder="e.g. All items verified at IT desk; damaged laptop sent for screen repair." required></textarea>
+                        </div>
+
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" id="keepEmployeeActive" name="keep_employee_active" value="1">
+                            <label class="form-check-label small text-secondary" for="keepEmployeeActive">
+                                Keep employee status <strong>Active</strong> after device return (check this if reclaiming/swapping gear without offboarding the employee).
+                            </label>
+                        </div>
+
+                        <button class="btn btn-danger w-100 fw-semibold">Process Complete Equipment Handover</button>
                     </form>
                 <?php endif; ?>
             </div>
@@ -128,11 +163,19 @@
                             </tr>
                         <?php endif; ?>
                         <?php foreach ($historyAssets as $h): ?>
+                            <?php
+                            $cIn = strtolower(trim((string)($h['condition_in'] ?? 'good')));
+                            $cBadge = match ($cIn) {
+                                'damaged' => 'danger',
+                                'fair'    => 'warning',
+                                default   => 'success',
+                            };
+                            ?>
                             <tr>
                                 <td class="text-nowrap"><span class="font-monospace"><?= e($h['asset_tag']) ?></span></td>
                                 <td><?= e($h['asset_name']) ?></td>
                                 <td class="text-nowrap"><?= e($h['returned_at']) ?></td>
-                                <td><span class="badge text-bg-light border"><?= e($h['condition_in'] ?? '—') ?></span></td>
+                                <td><span class="badge text-bg-<?= $cBadge ?>"><?= ucfirst(e($cIn ?: '—')) ?></span></td>
                                 <td class="small text-secondary"><?= e($h['return_notes'] ?? '—') ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -142,3 +185,43 @@
         </div>
     </div>
 </div>
+
+<script>
+    function handleClearanceCondChange(sel) {
+        const rowId = sel.dataset.rowId;
+        const row = document.getElementById('clearance-row-' + rowId);
+        const noteInput = document.getElementById('clearance-note-' + rowId);
+        if (!row || !noteInput) return;
+
+        if (sel.value === 'damaged') {
+            row.classList.add('table-danger');
+            noteInput.required = true;
+            noteInput.placeholder = 'REQUIRED: Describe damage/fault...';
+            noteInput.focus();
+        } else {
+            row.classList.remove('table-danger');
+            noteInput.required = false;
+            noteInput.placeholder = 'Optional note (e.g. charger ok)...';
+        }
+    }
+
+    function validateClearanceConditions() {
+        const selects = document.querySelectorAll('.clearance-cond-select');
+        let damagedList = [];
+        for (const sel of selects) {
+            if (sel.value === 'damaged') {
+                const noteInput = document.getElementById('clearance-note-' + sel.dataset.rowId);
+                if (!noteInput || noteInput.value.trim() === '') {
+                    alert('Please enter the damage or fault description for asset ' + sel.dataset.tag + '.');
+                    if (noteInput) noteInput.focus();
+                    return false;
+                }
+                damagedList.push(sel.dataset.tag);
+            }
+        }
+        const msg = damagedList.length > 0 ?
+            'Confirm handover? Damaged/faulty asset(s) [' + damagedList.join(', ') + '] will be routed to Maintenance.' :
+            'Confirm batch return of all remaining assets?';
+        return confirm(msg);
+    }
+</script>
