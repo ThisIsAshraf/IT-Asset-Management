@@ -161,7 +161,7 @@ foreach ($rows as $r) {
                             <div class="col-12 col-md-7">
                                 <div class="input-group input-group-sm">
                                     <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
-                                    <input type="text" class="form-control" id="assetSearchInput" placeholder="Search asset ID, model, brand, serial, branch...">
+                                    <input type="text" class="form-control" id="assetSearchInput" placeholder="Search new tag, old tag, model, brand, serial, branch...">
                                     <button type="button" class="btn btn-outline-secondary d-none" id="clearAssetSearchBtn">
                                         <i class="bi bi-x"></i>
                                     </button>
@@ -214,8 +214,10 @@ foreach ($rows as $r) {
                                             <?php foreach ($catItems as $a): ?>
                                                 <?php
                                                 $makeModel = trim(($a['manufacturer'] ?? '') . ' ' . ($a['model'] ?? ''));
+                                                $prevTag   = trim((string)($a['previous_asset_tag'] ?? ''));
                                                 $assetSearchStr = strtolower(trim(
                                                     ($a['asset_tag'] ?? '') . ' ' .
+                                                        $prevTag . ' ' .
                                                         ($a['name'] ?? '') . ' ' .
                                                         $makeModel . ' ' .
                                                         ($a['serial_number'] ?? '') . ' ' .
@@ -232,11 +234,17 @@ foreach ($rows as $r) {
                                                         name="asset_ids[]"
                                                         value="<?= (int)$a['id'] ?>"
                                                         data-tag="<?= e($a['asset_tag']) ?>"
+                                                        data-old-tag="<?= e($prevTag) ?>"
                                                         data-name="<?= e($a['name']) ?>"
                                                         data-cat="<?= e($catName) ?>">
                                                     <div class="flex-grow-1 min-w-0">
                                                         <div class="d-flex flex-wrap align-items-center gap-2">
                                                             <span class="font-monospace fw-bold text-primary small"><?= e($a['asset_tag']) ?></span>
+                                                            <?php if ($prevTag !== ''): ?>
+                                                                <span class="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle font-monospace" style="font-size: 0.68rem;">
+                                                                    Old: <?= e($prevTag) ?>
+                                                                </span>
+                                                            <?php endif; ?>
                                                             <span class="fw-medium small text-dark"><?= e($a['name']) ?></span>
                                                             <span class="badge text-bg-light border font-monospace ms-auto" style="font-size: 0.68rem;">
                                                                 <?= e($a['branch_code']) ?>
@@ -304,10 +312,12 @@ foreach ($rows as $r) {
                 <?php else: ?>
                     <?php foreach ($rows as $r): ?>
                         <?php
+                        $prevTag   = trim((string)($r['previous_asset_tag'] ?? ''));
                         $rowSearch = strtolower(trim(
                             ($r['employee'] ?? '') . ' ' .
                                 ($r['employee_code'] ?? '') . ' ' .
                                 ($r['asset_tag'] ?? '') . ' ' .
+                                $prevTag . ' ' .
                                 ($r['asset_name'] ?? '') . ' ' .
                                 ($r['category_name'] ?? '') . ' ' .
                                 ($r['serial_number'] ?? '')
@@ -331,6 +341,13 @@ foreach ($rows as $r) {
                                 <a href="<?= url('asset', ['id' => $r['asset_id']]) ?>" class="fw-bold font-monospace text-decoration-none">
                                     <?= e($r['asset_tag']) ?>
                                 </a>
+                                <?php if ($prevTag !== ''): ?>
+                                    <div class="mt-0.5">
+                                        <span class="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle font-monospace" style="font-size: 0.68rem;">
+                                            Old: <?= e($prevTag) ?>
+                                        </span>
+                                    </div>
+                                <?php endif; ?>
                             </td>
                             <td>
                                 <div class="fw-medium"><?= e($r['asset_name']) ?></div>
@@ -493,7 +510,8 @@ foreach ($rows as $r) {
                 checked.forEach(cb => {
                     const chip = document.createElement('span');
                     chip.className = 'badge text-bg-primary d-inline-flex align-items-center gap-1 py-1 px-2';
-                    chip.innerHTML = `<span class="font-monospace">${cb.dataset.tag}</span> <span>(${cb.dataset.cat})</span>`;
+                    const oldTagSuffix = cb.dataset.oldTag ? ` [Old: ${cb.dataset.oldTag}]` : '';
+                    chip.innerHTML = `<span class="font-monospace">${cb.dataset.tag}${oldTagSuffix}</span> <span>(${cb.dataset.cat})</span>`;
                     const removeBtn = document.createElement('button');
                     removeBtn.type = 'button';
                     removeBtn.className = 'btn-close btn-close-white ms-1';

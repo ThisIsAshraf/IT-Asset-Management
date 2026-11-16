@@ -233,7 +233,7 @@ final class AssignmentController extends BaseController
         $pdo = self::db();
 
         $assets = $pdo->query("
-            SELECT a.id, a.asset_tag, a.name, a.serial_number, a.manufacturer, a.model,
+            SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, a.serial_number, a.manufacturer, a.model,
                    c.id AS category_id, c.name AS category_name,
                    b.code AS branch_code
             FROM assets a
@@ -262,7 +262,7 @@ final class AssignmentController extends BaseController
         ")->fetchAll();
 
         $rows = $pdo->query('
-            SELECT aa.*, a.asset_tag, a.name AS asset_name, a.serial_number,
+            SELECT aa.*, a.asset_tag, a.previous_asset_tag, a.name AS asset_name, a.serial_number,
                    c.name AS category_name, c.id AS category_id,
                    b.code AS branch_code,
                    e.name AS employee, e.employee_code, e.id AS employee_id,
