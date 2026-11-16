@@ -230,7 +230,8 @@ final class AssignmentController extends BaseController
     {
         self::requireAuth();
 
-        $pdo = self::db();
+        $pdo                 = self::db();
+        $preselectEmployeeId = (int)($_GET['employee_id'] ?? 0);
 
         $assets = $pdo->query("
             SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, a.serial_number, a.manufacturer, a.model,
@@ -274,14 +275,15 @@ final class AssignmentController extends BaseController
             JOIN employees e ON e.id = aa.employee_id
             LEFT JOIN departments d ON d.id = e.department_id
             WHERE aa.returned_at IS NULL
-            ORDER BY e.name ASC, c.name ASC, aa.assigned_at DESC
+            ORDER BY aa.id DESC
         ')->fetchAll();
 
         self::view('assignments/index', [
-            'assets'     => $assets,
-            'categories' => $categories,
-            'employees'  => $employees,
-            'rows'       => $rows,
+            'assets'              => $assets,
+            'categories'          => $categories,
+            'employees'           => $employees,
+            'rows'                => $rows,
+            'preselectEmployeeId' => $preselectEmployeeId,
         ], 'Device Assignments');
     }
 
