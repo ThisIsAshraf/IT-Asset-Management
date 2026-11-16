@@ -14,6 +14,7 @@ use App\Services\Exports;
 /** @var array<int, array<string, mixed>> $branches */
 /** @var array<int, array<string, mixed>> $categories */
 /** @var array<int, array<string, mixed>> $managers */
+/** @var array<int, array<string, mixed>> $employees */
 /** @var float $totalCost */
 /** @var int $availCount */
 /** @var int $assignCount */
@@ -30,36 +31,38 @@ use App\Services\Exports;
 /** @var bool $needsDep */
 /** @var string $labelSheetBaseUrl */
 
-$rows              = $rows ?? [];
-$totalRows         = (int)($totalRows ?? count($rows));
-$totalPages        = (int)($totalPages ?? 1);
-$currentPage       = (int)($currentPage ?? 1);
-$perPage           = (int)($perPage ?? 25);
-$perPageRaw        = (string)($perPageRaw ?? '25');
-$offset            = (int)($offset ?? 0);
-$paginationParams  = $paginationParams ?? [];
-$activeTab         = $activeTab ?? 'register';
-$branches          = $branches ?? [];
-$categories        = $categories ?? [];
-$managers          = $managers ?? [];
-$totalCost         = (float)($totalCost ?? 0.0);
-$availCount        = (int)($availCount ?? 0);
-$assignCount       = (int)($assignCount ?? 0);
-$maintCount        = (int)($maintCount ?? 0);
-$otherCount        = (int)($otherCount ?? 0);
-$byCategory        = $byCategory ?? [];
-$byBranch          = $byBranch ?? [];
-$byManufacturer    = $byManufacturer ?? [];
-$filterQuery       = $filterQuery ?? '';
-$reportType        = $reportType ?? 'register';
-$reportTypes       = $reportTypes ?? [];
-$allColumns        = $allColumns ?? [];
-$selectedCols      = $selectedCols ?? [];
-$needsDep          = (bool)($needsDep ?? false);
-$labelSheetBaseUrl = $labelSheetBaseUrl ?? url('label-sheet');
-$selectedManagerId = (int)($_GET['manager_id'] ?? 0);
-$selectedStatus    = (string)($_GET['status'] ?? '');
-$utilizationRate   = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 100) : 0;
+$rows               = $rows ?? [];
+$totalRows          = (int)($totalRows ?? count($rows));
+$totalPages         = (int)($totalPages ?? 1);
+$currentPage        = (int)($currentPage ?? 1);
+$perPage            = (int)($perPage ?? 25);
+$perPageRaw         = (string)($perPageRaw ?? '25');
+$offset             = (int)($offset ?? 0);
+$paginationParams   = $paginationParams ?? [];
+$activeTab          = $activeTab ?? 'register';
+$branches           = $branches ?? [];
+$categories         = $categories ?? [];
+$managers           = $managers ?? [];
+$employees          = $employees ?? [];
+$totalCost          = (float)($totalCost ?? 0.0);
+$availCount         = (int)($availCount ?? 0);
+$assignCount        = (int)($assignCount ?? 0);
+$maintCount         = (int)($maintCount ?? 0);
+$otherCount         = (int)($otherCount ?? 0);
+$byCategory         = $byCategory ?? [];
+$byBranch           = $byBranch ?? [];
+$byManufacturer     = $byManufacturer ?? [];
+$filterQuery        = $filterQuery ?? '';
+$reportType         = $reportType ?? 'register';
+$reportTypes        = $reportTypes ?? [];
+$allColumns         = $allColumns ?? [];
+$selectedCols       = $selectedCols ?? [];
+$needsDep           = (bool)($needsDep ?? false);
+$labelSheetBaseUrl  = $labelSheetBaseUrl ?? url('label-sheet');
+$selectedManagerId  = (int)($_GET['manager_id'] ?? 0);
+$selectedEmployeeId = (int)($_GET['employee_id'] ?? 0);
+$selectedStatus     = (string)($_GET['status'] ?? '');
+$utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 100) : 0;
 ?>
 
 <!-- Top Executive KPI Strip -->
@@ -134,20 +137,20 @@ $utilizationRate   = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 1
                     <input class="form-control form-control-sm" name="q" value="<?= e($_GET['q'] ?? '') ?>" placeholder="Tag, name, serial, staff...">
                 </div>
 
-                <div class="col-6 col-md-4 col-xl-2">
+                <div class="col-6 col-md-4 col-xl-1">
                     <label class="form-label small text-secondary mb-1">Branch</label>
                     <select class="form-select form-select-sm" name="branch_id">
-                        <option value="">All Branches</option>
+                        <option value="">All</option>
                         <?php foreach ($branches as $b): ?>
                             <option value="<?= $b['id'] ?>" <?= (($_GET['branch_id'] ?? '') == $b['id']) ? 'selected' : '' ?>>
-                                <?= e($b['code']) ?> — <?= e($b['name']) ?>
+                                <?= e($b['code']) ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
 
-                <div class="col-6 col-md-3 col-xl-2">
-                    <label class="form-label small text-secondary mb-1">Category</label>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <label class="form-label small text-secondary mb-1">Device / Category</label>
                     <select class="form-select form-select-sm" name="category_id">
                         <option value="">All Categories</option>
                         <?php foreach ($categories as $c): ?>
@@ -158,7 +161,19 @@ $utilizationRate   = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 1
                     </select>
                 </div>
 
-                <div class="col-6 col-md-3 col-xl-1">
+                <div class="col-6 col-md-4 col-xl-2">
+                    <label class="form-label small text-secondary mb-1">Employee / Location</label>
+                    <select class="form-select form-select-sm" name="employee_id">
+                        <option value="">All Custodians</option>
+                        <?php foreach ($employees as $emp): ?>
+                            <option value="<?= (int)$emp['id'] ?>" <?= $selectedEmployeeId === (int)$emp['id'] ? 'selected' : '' ?>>
+                                <?= e($emp['name']) ?> (<?= (int)$emp['active_assets_count'] ?>)
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-4 col-xl-1">
                     <label class="form-label small text-secondary mb-1">Status</label>
                     <select class="form-select form-select-sm" name="status">
                         <option value="">All</option>
@@ -168,10 +183,10 @@ $utilizationRate   = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 1
                     </select>
                 </div>
 
-                <div class="col-6 col-md-3 col-xl-2">
-                    <label class="form-label small text-secondary mb-1">Reporting Manager</label>
+                <div class="col-6 col-md-4 col-xl-1">
+                    <label class="form-label small text-secondary mb-1">Manager</label>
                     <select class="form-select form-select-sm" name="manager_id">
-                        <option value="">All Managers</option>
+                        <option value="">All</option>
                         <?php foreach ($managers as $m): ?>
                             <option value="<?= (int)$m['id'] ?>" <?= $selectedManagerId === (int)$m['id'] ? 'selected' : '' ?>>
                                 <?= e($m['name']) ?> (<?= (int)$m['team_assets_count'] ?>)
@@ -180,7 +195,7 @@ $utilizationRate   = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 1
                     </select>
                 </div>
 
-                <div class="col-12 col-md-3 col-xl-1 d-flex gap-1">
+                <div class="col-6 col-md-4 col-xl-1 d-flex gap-1">
                     <button type="submit" class="btn btn-sm btn-primary w-100">Apply</button>
                     <a class="btn btn-sm btn-outline-secondary" href="<?= url('reports') ?>" title="Reset all filters">Reset</a>
                 </div>
@@ -287,11 +302,14 @@ $utilizationRate   = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 1
             </div>
 
             <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#batchLabelByTargetModal">
+                    <i class="bi bi-person-badge me-1"></i> Print Labels By Employee / Device
+                </button>
                 <button type="button" class="btn btn-sm btn-dark" id="printSelectedLabelsBtn" disabled onclick="openSelectedLabels()">
                     <i class="bi bi-qr-code me-1"></i> Print Selected (<span id="selectedLabelCount">0</span>)
                 </button>
                 <a class="btn btn-sm btn-outline-dark" href="<?= url('label-sheet') . '&' . $filterQuery ?>" target="_blank">
-                    Print All Labels
+                    Print All Labels (<?= number_format($totalRows) ?>)
                 </a>
                 <a class="btn btn-sm btn-outline-primary" href="<?= url('export-csv') . '&' . $filterQuery ?>">
                     <i class="bi bi-filetype-csv me-1"></i> CSV
@@ -553,6 +571,88 @@ $utilizationRate   = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 1
     </div>
 </div>
 
+<!-- Modal: Print Labels Employee-Wise or Device/Category-Wise -->
+<div class="modal fade" id="batchLabelByTargetModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-qr-code-scan text-primary me-2"></i>Print Labels: Employee-Wise or Device-Wise
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <!-- Option A: Employee / Location Custodian Wise -->
+                <div class="p-3 rounded border bg-light mb-3">
+                    <label class="form-label fw-bold small text-uppercase text-secondary mb-1">
+                        1. Print All Labels Assigned to an Employee / Room Location
+                    </label>
+                    <p class="small text-secondary mb-2">
+                        Opens the sticker print sheet with every device currently in custody of the selected employee or room location.
+                    </p>
+                    <div class="input-group input-group-sm">
+                        <select class="form-select" id="quickLabelEmployeeSelect">
+                            <option value="">Select Employee or Location Custodian...</option>
+                            <?php foreach ($employees as $emp): ?>
+                                <?php $cnt = (int)($emp['active_assets_count'] ?? 0); ?>
+                                <option value="<?= (int)$emp['id'] ?>" <?= $cnt === 0 ? 'disabled' : '' ?>>
+                                    <?= e($emp['name']) ?> (<?= e($emp['employee_code']) ?>) — <?= $cnt ?> device<?= $cnt === 1 ? '' : 's' ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="button" class="btn btn-primary fw-semibold" onclick="launchEmployeeLabelSheet()">
+                            <i class="bi bi-printer me-1"></i> Print Labels
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Option B: Device Category Wise -->
+                <div class="p-3 rounded border bg-light">
+                    <label class="form-label fw-bold small text-uppercase text-secondary mb-1">
+                        2. Print Labels by Device Category
+                    </label>
+                    <p class="small text-secondary mb-2">
+                        Batch-print all stickers for a specific hardware type (e.g., all Laptops, Cameras, or Monitors), optionally narrowed by branch or status.
+                    </p>
+                    <div class="row g-2 mb-2">
+                        <div class="col-12 col-sm-6">
+                            <select class="form-select form-select-sm" id="quickLabelCategorySelect">
+                                <option value="">Select Device Category...</option>
+                                <?php foreach ($categories as $c): ?>
+                                    <option value="<?= (int)$c['id'] ?>"><?= e($c['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-3">
+                            <select class="form-select form-select-sm" id="quickLabelBranchSelect">
+                                <option value="">All Branches</option>
+                                <?php foreach ($branches as $b): ?>
+                                    <option value="<?= (int)$b['id'] ?>"><?= e($b['code']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-3">
+                            <select class="form-select form-select-sm" id="quickLabelStatusSelect">
+                                <option value="">Any Status</option>
+                                <option value="available">Available</option>
+                                <option value="assigned">Assigned</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="d-grid">
+                        <button type="button" class="btn btn-sm btn-dark fw-semibold" onclick="launchCategoryLabelSheet()">
+                            <i class="bi bi-printer me-1"></i> Print Device Category Labels
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script>
     function applyColPreset(preset) {
@@ -586,6 +686,30 @@ $utilizationRate   = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 1
         if (tabName === 'analytics') {
             renderAnalyticsCharts();
         }
+    }
+
+    function launchEmployeeLabelSheet() {
+        const empId = document.getElementById('quickLabelEmployeeSelect').value;
+        if (!empId) {
+            alert('Please select an employee or location custodian with assigned devices.');
+            return;
+        }
+        window.open('<?= e($labelSheetBaseUrl) ?>&employee_id=' + encodeURIComponent(empId), '_blank');
+    }
+
+    function launchCategoryLabelSheet() {
+        const catId = document.getElementById('quickLabelCategorySelect').value;
+        const brId = document.getElementById('quickLabelBranchSelect').value;
+        const st = document.getElementById('quickLabelStatusSelect').value;
+        if (!catId && !brId && !st) {
+            alert('Please select at least a device category, branch, or status.');
+            return;
+        }
+        const params = new URLSearchParams();
+        if (catId) params.set('category_id', catId);
+        if (brId) params.set('branch_id', brId);
+        if (st) params.set('status', st);
+        window.open('<?= e($labelSheetBaseUrl) ?>&' + params.toString(), '_blank');
     }
 
     // Label multi-select checkboxes

@@ -141,10 +141,10 @@ final class DashboardReportController extends BaseController
     {
         self::requireAuth();
 
-        $pdo          = self::db();
-        $branches     = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll();
-        $categories   = $pdo->query('SELECT id, name, code FROM asset_categories WHERE is_active=1 ORDER BY code')->fetchAll();
-        $managers     = $pdo->query("
+        $pdo        = self::db();
+        $branches   = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll();
+        $categories = $pdo->query('SELECT id, name, code FROM asset_categories WHERE is_active=1 ORDER BY code')->fetchAll();
+        $managers   = $pdo->query("
             SELECT m.id, m.name, m.employee_code, m.job_title,
                    (SELECT COUNT(*) FROM employees sub WHERE sub.manager_id = m.id) AS direct_reports_count,
                    (SELECT COUNT(*) FROM asset_assignments aa
@@ -157,6 +157,15 @@ final class DashboardReportController extends BaseController
             ORDER BY m.name ASC
         ")->fetchAll();
 
+        $employees = $pdo->query("
+            SELECT e.id, e.name, e.employee_code, d.name AS department_name,
+                   (SELECT COUNT(*) FROM asset_assignments aa WHERE aa.employee_id = e.id AND aa.returned_at IS NULL) AS active_assets_count
+            FROM employees e
+            LEFT JOIN departments d ON d.id = e.department_id
+            WHERE e.status = 'active'
+            ORDER BY e.name ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
         $reportType   = Exports::getReportType();
         $reportTypes  = Exports::REPORT_TYPES;
         $allColumns   = Exports::AVAILABLE_COLUMNS;
@@ -168,13 +177,13 @@ final class DashboardReportController extends BaseController
         $stmt->execute($params);
         $allRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $totalCost     = 0.0;
-        $availCount    = 0;
-        $assignCount   = 0;
-        $maintCount    = 0;
-        $otherCount    = 0;
-        $byCategory    = [];
-        $byBranch      = [];
+        $totalCost      = 0.0;
+        $availCount     = 0;
+        $assignCount    = 0;
+        $maintCount     = 0;
+        $otherCount     = 0;
+        $byCategory     = [];
+        $byBranch       = [];
         $byManufacturer = [];
 
         foreach ($allRows as $r) {
@@ -236,6 +245,7 @@ final class DashboardReportController extends BaseController
             'branch_id'   => (string)($_GET['branch_id'] ?? ''),
             'category_id' => (string)($_GET['category_id'] ?? ''),
             'manager_id'  => (string)($_GET['manager_id'] ?? ''),
+            'employee_id' => (string)($_GET['employee_id'] ?? ''),
             'status'      => (string)($_GET['status'] ?? ''),
             'q'           => (string)($_GET['q'] ?? ''),
             'cols'        => implode(',', $selectedCols),
@@ -258,6 +268,7 @@ final class DashboardReportController extends BaseController
             'branches'          => $branches,
             'categories'        => $categories,
             'managers'          => $managers,
+            'employees'         => $employees,
             'totalCost'         => $totalCost,
             'availCount'        => $availCount,
             'assignCount'       => $assignCount,

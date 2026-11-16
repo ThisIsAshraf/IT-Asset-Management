@@ -178,6 +178,12 @@ final class Exports
             $params[] = $managerId;
         }
 
+        $employeeId = (int)($_GET['employee_id'] ?? 0);
+        if ($employeeId > 0) {
+            $where[]  = 'e.id = ?';
+            $params[] = $employeeId;
+        }
+
         $status = trim((string)($_GET['status'] ?? ''));
         if ($status !== '' && in_array($status, ['available', 'assigned', 'maintenance', 'retired', 'missing'], true)) {
             $where[]  = 'a.status = ?';
