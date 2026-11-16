@@ -14,33 +14,91 @@ $devices       = $devices ?? [];
 $formPayload   = $formPayload ?? null;
 $loadedForm    = $loadedForm ?? null;
 $history       = $history ?? [];
+
+$selectedEmpLabel = '';
+foreach ($employees as $empOpt) {
+    if ((int)$empOpt['id'] === (int)$selectedEmpId) {
+        $selectedEmpLabel = $empOpt['name'] . ' (' . $empOpt['employee_code'] . ') — ' . (int)$empOpt['active_device_count'] . ' assigned device(s)';
+        break;
+    }
+}
 ?>
 <div class="row g-4">
     <div class="col-lg-8">
-        <!-- Step 1: Select Employee -->
+        <!-- Step 1: Search & Select Employee -->
         <div class="card shadow-sm mb-4">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+            <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span>1. Select Employee with Assigned Equipment</span>
                 <a href="<?= url('settings', ['tab' => 'templates']) ?>" class="btn btn-sm btn-outline-secondary">
                     <i class="bi bi-sliders me-1"></i> Manage Form &amp; Email Templates
                 </a>
             </div>
             <div class="card-body">
-                <form method="get" class="row g-2 align-items-end">
+                <form method="get" id="allocEmployeeSelectForm" class="row g-2 align-items-end">
                     <input type="hidden" name="page" value="allocation-forms">
-                    <div class="col-md-9">
-                        <label class="form-label small fw-semibold">Employee</label>
-                        <select class="form-select" name="employee_id" onchange="this.form.submit()" required>
-                            <option value="">Choose an employee...</option>
+                    <input type="hidden" name="employee_id" id="allocEmployeeIdInput" value="<?= (int)$selectedEmpId ?>">
+
+                    <div class="col-md-9 position-relative">
+                        <label for="allocEmployeeSearchInput" class="form-label small fw-semibold d-flex justify-content-between">
+                            <span>Search Employee or Room Custodian</span>
+                            <span class="text-secondary fw-normal"><?= count($employees) ?> available</span>
+                        </label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-white"><i class="bi bi-search text-secondary"></i></span>
+                            <input type="text"
+                                class="form-control"
+                                id="allocEmployeeSearchInput"
+                                value="<?= e($selectedEmpLabel) ?>"
+                                placeholder="Type name, employee code (e.g. NSG-HQ-GEN-002), or room..."
+                                autocomplete="off">
+                            <?php if ($selectedEmpId > 0): ?>
+                                <a href="<?= url('allocation-forms') ?>" class="btn btn-outline-secondary" title="Clear selection">
+                                    <i class="bi bi-x-lg"></i>
+                                </a>
+                            <?php endif; ?>
+                        </div>
+
+                        <!-- Live Filtered Dropdown Results -->
+                        <div id="allocEmployeeDropdown"
+                            class="list-group shadow position-absolute w-100 mt-1 d-none"
+                            style="z-index: 1050; max-height: 280px; overflow-y: auto;">
                             <?php foreach ($employees as $emp): ?>
-                                <option value="<?= $emp['id'] ?>" <?= (int)$emp['id'] === $selectedEmpId ? 'selected' : '' ?>>
-                                    <?= e($emp['name']) ?> (<?= e($emp['employee_code']) ?>) — <?= (int)$emp['active_device_count'] ?> assigned device(s)
-                                </option>
+                                <?php
+                                $empId      = (int)$emp['id'];
+                                $empName    = (string)($emp['name'] ?? '');
+                                $empCode    = (string)($emp['employee_code'] ?? '');
+                                $devCnt     = (int)($emp['active_device_count'] ?? 0);
+                                $deptName   = (string)($emp['department_name'] ?? '');
+                                $branchCode = (string)($emp['branch_code'] ?? '');
+                                $searchBlob = strtolower(trim($empName . ' ' . $empCode . ' ' . $deptName . ' ' . $branchCode));
+                                ?>
+                                <button type="button"
+                                    class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-2 alloc-emp-option <?= $empId === (int)$selectedEmpId ? 'active' : '' ?>"
+                                    data-id="<?= $empId ?>"
+                                    data-search="<?= e($searchBlob) ?>">
+                                    <div class="me-2 text-truncate">
+                                        <div class="fw-semibold text-truncate"><?= e($empName) ?></div>
+                                        <div class="small <?= $empId === (int)$selectedEmpId ? 'text-white-50' : 'text-secondary' ?>">
+                                            <span class="font-monospace"><?= e($empCode) ?></span>
+                                            <?php if ($branchCode !== ''): ?> · <?= e($branchCode) ?><?php endif; ?>
+                                                <?php if ($deptName !== ''): ?> · <?= e($deptName) ?><?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <span class="badge <?= $empId === (int)$selectedEmpId ? 'bg-light text-dark' : ($devCnt > 0 ? 'text-bg-primary' : 'text-bg-light border text-secondary') ?> flex-shrink-0">
+                                        <?= $devCnt ?> device<?= $devCnt === 1 ? '' : 's' ?>
+                                    </span>
+                                </button>
                             <?php endforeach; ?>
-                        </select>
+                            <div id="allocEmployeeNoMatch" class="list-group-item text-secondary small text-center py-3 d-none">
+                                No matching employees or room custodians found.
+                            </div>
+                        </div>
                     </div>
+
                     <div class="col-md-3">
-                        <button class="btn btn-primary w-100">Load Devices</button>
+                        <button type="submit" class="btn btn-primary w-100" id="allocLoadDevicesBtn" <?= $selectedEmpId <= 0 ? 'disabled' : '' ?>>
+                            Load Devices
+                        </button>
                     </div>
                 </form>
             </div>
@@ -282,4 +340,60 @@ $history       = $history ?? [];
             box.classList.remove('d-none');
         }
     }
+
+    // Live searchable employee selector
+    (function() {
+        const searchInput = document.getElementById('allocEmployeeSearchInput');
+        const dropdown = document.getElementById('allocEmployeeDropdown');
+        const hiddenId = document.getElementById('allocEmployeeIdInput');
+        const form = document.getElementById('allocEmployeeSelectForm');
+        const loadBtn = document.getElementById('allocLoadDevicesBtn');
+        const noMatchRow = document.getElementById('allocEmployeeNoMatch');
+        const options = dropdown ? Array.from(dropdown.querySelectorAll('.alloc-emp-option')) : [];
+
+        if (!searchInput || !dropdown || !hiddenId || !form) return;
+
+        function filterOptions(query) {
+            const q = query.trim().toLowerCase();
+            let visibleCount = 0;
+
+            options.forEach(btn => {
+                const hay = btn.dataset.search || '';
+                const match = (q === '' || hay.includes(q));
+                btn.classList.toggle('d-none', !match);
+                if (match) visibleCount++;
+            });
+
+            if (noMatchRow) {
+                noMatchRow.classList.toggle('d-none', visibleCount > 0);
+            }
+        }
+
+        searchInput.addEventListener('focus', function() {
+            // If an employee is already pre-filled, select text on focus so typing immediately searches
+            searchInput.select();
+            filterOptions('');
+            dropdown.classList.remove('d-none');
+        });
+
+        searchInput.addEventListener('input', function() {
+            filterOptions(searchInput.value);
+            dropdown.classList.remove('d-none');
+        });
+
+        options.forEach(btn => {
+            btn.addEventListener('click', function() {
+                hiddenId.value = btn.dataset.id;
+                if (loadBtn) loadBtn.disabled = false;
+                dropdown.classList.add('d-none');
+                form.submit();
+            });
+        });
+
+        document.addEventListener('click', function(e) {
+            if (!dropdown.contains(e.target) && e.target !== searchInput) {
+                dropdown.classList.add('d-none');
+            }
+        });
+    })();
 </script>
