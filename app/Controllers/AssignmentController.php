@@ -17,7 +17,7 @@ use Throwable;
 final class AssignmentController extends BaseController
 {
     /**
-     * Check out / assign an available asset to an employee (?page=assign).
+     * Check out / assign one or multiple available assets to an employee (?page=assign).
      * Uses row-level pessimistic locking (`FOR UPDATE`) to prevent double-assignment.
      */
     public static function assign(): void
@@ -26,35 +26,81 @@ final class AssignmentController extends BaseController
 
         $pdo        = self::db();
         $uid        = self::userId();
-        $assetId    = (int)($_POST['asset_id'] ?? 0);
         $employeeId = (int)($_POST['employee_id'] ?? 0);
         $assignedAt = !empty($_POST['assigned_at']) ? (string)$_POST['assigned_at'] : date('Y-m-d');
         $condOut    = (string)($_POST['condition_out'] ?? 'good');
-        $notes      = !empty($_POST['notes']) ? (string)$_POST['notes'] : null;
+        $notes      = trim((string)($_POST['notes'] ?? '')) !== '' ? trim((string)$_POST['notes']) : null;
+
+        // Collect single asset_id or array of asset_ids[]
+        $rawIds = $_POST['asset_ids'] ?? [];
+        if (!is_array($rawIds)) {
+            $rawIds = [$rawIds];
+        }
+        if (!empty($_POST['asset_id'])) {
+            $rawIds[] = $_POST['asset_id'];
+        }
+
+        $assetIds = array_values(array_unique(array_filter(
+            array_map('intval', $rawIds),
+            static fn(int $id): bool => $id > 0
+        )));
+
+        if ($employeeId <= 0) {
+            flash('danger', 'Please select an employee to assign devices to.');
+            redirect(url('assignments'));
+            return;
+        }
+
+        if (empty($assetIds)) {
+            flash('danger', 'Please select at least one available asset to assign.');
+            redirect(url('assignments'));
+            return;
+        }
+
+        sort($assetIds); // Consistent lock order prevents deadlocks
 
         $pdo->beginTransaction();
         try {
-            $a = $pdo->prepare('SELECT status FROM assets WHERE id = ? FOR UPDATE');
-            $a->execute([$assetId]);
-            $st = $a->fetchColumn();
-
-            if (!$st || $st !== 'available') {
-                throw new RuntimeException('Asset is not available.');
+            $empCheck = $pdo->prepare("SELECT id, name FROM employees WHERE id = ? AND status = 'active'");
+            $empCheck->execute([$employeeId]);
+            $empRow = $empCheck->fetch();
+            if (!$empRow) {
+                throw new RuntimeException('Selected employee is invalid or inactive.');
             }
 
-            $s = $pdo->prepare('
+            $lockStmt = $pdo->prepare('SELECT id, asset_tag, status FROM assets WHERE id = ? FOR UPDATE');
+            $insStmt  = $pdo->prepare('
                 INSERT INTO asset_assignments(asset_id, employee_id, assigned_by, assigned_at, condition_out, notes)
                 VALUES (?, ?, ?, ?, ?, ?)
             ');
-            $s->execute([$assetId, $employeeId, $uid, $assignedAt, $condOut, $notes]);
+            $updStmt  = $pdo->prepare("UPDATE assets SET status = 'assigned', updated_at = NOW() WHERE id = ?");
 
-            $pdo->prepare("UPDATE assets SET status = 'assigned', updated_at = NOW() WHERE id = ?")
-                ->execute([$assetId]);
+            $assignedTags = [];
+            foreach ($assetIds as $aid) {
+                $lockStmt->execute([$aid]);
+                $assetRow = $lockStmt->fetch();
+
+                if (!$assetRow || $assetRow['status'] !== 'available') {
+                    $tagLabel = $assetRow['asset_tag'] ?? ('#' . $aid);
+                    throw new RuntimeException("Asset {$tagLabel} is no longer available.");
+                }
+
+                $insStmt->execute([$aid, $employeeId, $uid, $assignedAt, $condOut, $notes]);
+                $updStmt->execute([$aid]);
+                $assignedTags[] = (string)$assetRow['asset_tag'];
+            }
 
             $pdo->commit();
 
-            audit('assign', 'asset', $assetId, ['employee_id' => $employeeId]);
-            flash('success', 'Asset assigned successfully.');
+            foreach ($assetIds as $aid) {
+                audit('assign', 'asset', $aid, ['employee_id' => $employeeId]);
+            }
+
+            $count = count($assignedTags);
+            $summary = $count === 1
+                ? "Asset {$assignedTags[0]} assigned to {$empRow['name']}."
+                : "{$count} assets (" . implode(', ', $assignedTags) . ") assigned to {$empRow['name']}.";
+            flash('success', $summary);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -184,22 +230,58 @@ final class AssignmentController extends BaseController
     {
         self::requireAuth();
 
-        $pdo       = self::db();
-        $assets    = $pdo->query("SELECT id, asset_tag, name FROM assets WHERE status = 'available' ORDER BY asset_tag")->fetchAll();
-        $employees = $pdo->query("SELECT id, name, employee_code FROM employees WHERE status = 'active' ORDER BY name")->fetchAll();
-        $rows      = $pdo->query('
-            SELECT aa.*, a.asset_tag, a.name AS asset_name, e.name AS employee, e.id AS employee_id
+        $pdo = self::db();
+
+        $assets = $pdo->query("
+            SELECT a.id, a.asset_tag, a.name, a.serial_number, a.manufacturer, a.model,
+                   c.id AS category_id, c.name AS category_name,
+                   b.code AS branch_code
+            FROM assets a
+            JOIN asset_categories c ON c.id = a.category_id
+            JOIN branches b ON b.id = a.branch_id
+            WHERE a.status = 'available'
+            ORDER BY c.name ASC, a.asset_tag ASC
+        ")->fetchAll();
+
+        $categories = $pdo->query("
+            SELECT id, name
+            FROM asset_categories
+            WHERE is_active = 1
+            ORDER BY name ASC
+        ")->fetchAll();
+
+        $employees = $pdo->query("
+            SELECT e.id, e.name, e.employee_code, e.job_title,
+                   d.name AS department_name, b.code AS branch_code,
+                   (SELECT COUNT(*) FROM asset_assignments WHERE employee_id = e.id AND returned_at IS NULL) AS active_assets
+            FROM employees e
+            LEFT JOIN departments d ON d.id = e.department_id
+            LEFT JOIN branches b ON b.id = e.branch_id
+            WHERE e.status = 'active'
+            ORDER BY e.name ASC
+        ")->fetchAll();
+
+        $rows = $pdo->query('
+            SELECT aa.*, a.asset_tag, a.name AS asset_name, a.serial_number,
+                   c.name AS category_name, c.id AS category_id,
+                   b.code AS branch_code,
+                   e.name AS employee, e.employee_code, e.id AS employee_id,
+                   d.name AS department_name
             FROM asset_assignments aa
             JOIN assets a ON a.id = aa.asset_id
+            JOIN asset_categories c ON c.id = a.category_id
+            JOIN branches b ON b.id = a.branch_id
             JOIN employees e ON e.id = aa.employee_id
+            LEFT JOIN departments d ON d.id = e.department_id
             WHERE aa.returned_at IS NULL
-            ORDER BY aa.assigned_at DESC
+            ORDER BY e.name ASC, c.name ASC, aa.assigned_at DESC
         ')->fetchAll();
 
         self::view('assignments/index', [
-            'assets'    => $assets,
-            'employees' => $employees,
-            'rows'      => $rows,
+            'assets'     => $assets,
+            'categories' => $categories,
+            'employees'  => $employees,
+            'rows'       => $rows,
         ], 'Device Assignments');
     }
 
