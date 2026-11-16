@@ -1,6 +1,13 @@
 <?php
 
 /** @var array<int, array<string, mixed>> $employees */
+/** @var int $totalRows */
+/** @var int $totalPages */
+/** @var int $currentPage */
+/** @var int $perPage */
+/** @var string $perPageRaw */
+/** @var int $offset */
+/** @var array<string, mixed> $paginationParams */
 /** @var array<int, array<string, mixed>> $managers */
 /** @var array<int, array<string, mixed>> $branches */
 /** @var array<int, array<string, mixed>> $departments */
@@ -8,23 +15,32 @@
 /** @var array<string, mixed> $kpis */
 /** @var string $exportQuery */
 /** @var array<string, int> $prefixMax */
-$employees   = $employees ?? [];
-$managers    = $managers ?? [];
-$branches    = $branches ?? [];
-$departments = $departments ?? [];
-$filters     = $filters ?? [];
-$kpis        = $kpis ?? [];
-$exportQuery = $exportQuery ?? '';
-$prefixMax   = $prefixMax ?? [];
 
-$q          = (string)($filters['q'] ?? '');
-$roleFilter = (string)($filters['role'] ?? '');
-$branchId   = (int)($filters['branch_id'] ?? 0);
-$deptId     = (int)($filters['department_id'] ?? 0);
-$managerId  = (int)($filters['manager_id'] ?? 0);
-$status     = (string)($filters['status'] ?? '');
+$employees        = $employees ?? [];
+$totalRows        = (int)($totalRows ?? count($employees));
+$totalPages       = (int)($totalPages ?? 1);
+$currentPage      = (int)($currentPage ?? 1);
+$perPage          = (int)($perPage ?? 10);
+$perPageRaw       = (string)($perPageRaw ?? '10');
+$offset           = (int)($offset ?? 0);
+$paginationParams = $paginationParams ?? [];
+$managers         = $managers ?? [];
+$branches         = $branches ?? [];
+$departments      = $departments ?? [];
+$filters          = $filters ?? [];
+$kpis             = $kpis ?? [];
+$exportQuery      = $exportQuery ?? '';
+$prefixMax        = $prefixMax ?? [];
 
-$hasActiveFilters = ($q !== '' || $roleFilter !== '' || $branchId > 0 || $deptId > 0 || $managerId > 0 || $status !== '');
+$q             = (string)($filters['q'] ?? '');
+$roleFilter    = (string)($filters['role'] ?? '');
+$branchId      = (int)($filters['branch_id'] ?? 0);
+$deptId        = (int)($filters['department_id'] ?? 0);
+$managerId     = (int)($filters['manager_id'] ?? 0);
+$status        = (string)($filters['status'] ?? '');
+$custodyFilter = (string)($filters['custody'] ?? '');
+
+$hasActiveFilters = ($q !== '' || $roleFilter !== '' || $branchId > 0 || $deptId > 0 || $managerId > 0 || $status !== '' || $custodyFilter !== '');
 $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
 ?>
 
@@ -103,7 +119,7 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
     </div>
 </div>
 
-<!-- Collapsible Manager Team Matrix (Hidden by default so Roster stays front-and-center) -->
+<!-- Collapsible Manager Team Matrix -->
 <?php if (!empty($managers)): ?>
     <div class="collapse mb-3" id="managerMatrixDrawer">
         <div class="card shadow-sm">
@@ -152,12 +168,16 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
 <!-- Advanced Search & Filter Bar -->
 <div class="card shadow-sm mb-3">
     <div class="card-body py-3">
-        <form method="get" class="row g-2 align-items-end">
+        <form method="get" id="employeeFilterForm" class="row g-2 align-items-end">
             <input type="hidden" name="page" value="employees">
+            <input type="hidden" name="per_page" id="empHiddenPerPage" value="<?= e($perPageRaw) ?>">
+            <?php if ($roleFilter !== ''): ?>
+                <input type="hidden" name="role" value="<?= e($roleFilter) ?>">
+            <?php endif; ?>
 
-            <div class="col-12 col-md-4 col-xl-3">
+            <div class="col-12 col-md-4 col-xl-2">
                 <label class="form-label small text-secondary mb-1">Search Directory</label>
-                <input class="form-control form-control-sm" name="q" value="<?= e($q) ?>" placeholder="Name, ID, email, phone, title...">
+                <input class="form-control form-control-sm" name="q" value="<?= e($q) ?>" placeholder="Name, ID, email, phone...">
             </div>
 
             <div class="col-6 col-md-4 col-xl-2">
@@ -196,6 +216,15 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                 </select>
             </div>
 
+            <div class="col-6 col-md-4 col-xl-2">
+                <label class="form-label small text-secondary mb-1">Hardware Custody</label>
+                <select class="form-select form-select-sm" name="custody">
+                    <option value="">All Staff</option>
+                    <option value="with_assets" <?= $custodyFilter === 'with_assets' ? 'selected' : '' ?>>Holding Devices (&gt;0)</option>
+                    <option value="no_assets" <?= $custodyFilter === 'no_assets' ? 'selected' : '' ?>>No Devices (0)</option>
+                </select>
+            </div>
+
             <div class="col-6 col-md-4 col-xl-1">
                 <label class="form-label small text-secondary mb-1">Status</label>
                 <select class="form-select form-select-sm" name="status">
@@ -206,10 +235,8 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                 </select>
             </div>
 
-            <div class="col-12 col-md-4 col-xl-2 d-flex gap-2">
-                <button type="submit" class="btn btn-sm btn-primary w-100">
-                    <i class="bi bi-funnel me-1"></i> Filter
-                </button>
+            <div class="col-6 col-md-4 col-xl-1 d-flex gap-1">
+                <button type="submit" class="btn btn-sm btn-primary w-100">Filter</button>
                 <?php if ($hasActiveFilters): ?>
                     <a href="<?= url('employees') ?>" class="btn btn-sm btn-outline-secondary" title="Clear all filters">Reset</a>
                 <?php endif; ?>
@@ -218,15 +245,34 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
     </div>
 </div>
 
-<!-- Full-Width Employee Roster Table -->
+<!-- Paginated Employee Roster Table -->
 <div class="card shadow-sm">
     <div class="card-header bg-white py-2.5 d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <span class="fw-bold">
-            Employee Roster
-            <span class="badge text-bg-light border text-dark ms-1"><?= count($employees) ?></span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="fw-bold">
+                Employee Roster
+                <span class="badge text-bg-light border text-dark ms-1"><?= number_format($totalRows) ?></span>
+            </span>
+
+            <div class="d-inline-flex align-items-center gap-1 ms-2">
+                <label for="empPerPageSelect" class="small text-secondary mb-0">Show:</label>
+                <select id="empPerPageSelect" class="form-select form-select-sm" style="width: auto;" onchange="changeEmpPerPage(this.value)">
+                    <?php foreach (['10' => '10 rows', '25' => '25 rows', '50' => '50 rows', '100' => '100 rows', 'all' => 'All (' . $totalRows . ')'] as $optVal => $optLabel): ?>
+                        <option value="<?= e($optVal) ?>" <?= $perPageRaw === $optVal ? 'selected' : '' ?>><?= e($optLabel) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+        </div>
+
+        <span class="small text-secondary">
+            <?php if ($totalRows > 0): ?>
+                Showing <strong><?= $offset + 1 ?></strong>–<strong><?= min($offset + $perPage, $totalRows) ?></strong> of <strong><?= number_format($totalRows) ?></strong> employee(s)
+            <?php else: ?>
+                0 matching records
+            <?php endif; ?>
         </span>
-        <span class="small text-secondary">Showing <?= count($employees) ?> matching record(s)</span>
     </div>
+
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead class="table-light">
@@ -309,6 +355,16 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                         </td>
                         <td class="text-nowrap text-end">
                             <div class="d-inline-flex gap-1">
+                                <?php if ($e['status'] === 'active'): ?>
+                                    <a class="btn btn-sm btn-outline-success" href="<?= url('assignments', ['employee_id' => $e['id']]) ?>" title="Assign devices to this employee">
+                                        + Assign
+                                    </a>
+                                <?php endif; ?>
+                                <?php if ((int)$e['active_assets'] > 0): ?>
+                                    <a class="btn btn-sm btn-outline-secondary" href="<?= url('allocation-forms', ['employee_id' => $e['id']]) ?>" title="Generate or view IT Handover Form">
+                                        Form
+                                    </a>
+                                <?php endif; ?>
                                 <button type="button"
                                     class="btn btn-sm btn-outline-primary edit-emp-btn"
                                     data-bs-toggle="modal"
@@ -336,6 +392,46 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
             </tbody>
         </table>
     </div>
+
+    <!-- Pagination Footer -->
+    <?php if ($totalRows > 0): ?>
+        <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2.5">
+            <div class="small text-secondary">
+                Showing <strong><?= $offset + 1 ?></strong>–<strong><?= min($offset + $perPage, $totalRows) ?></strong> of <strong><?= number_format($totalRows) ?></strong> employees
+                <?php if ($totalPages > 1): ?>
+                    (Page <strong><?= $currentPage ?></strong> of <strong><?= $totalPages ?></strong>)
+                <?php endif; ?>
+            </div>
+
+            <?php if ($totalPages > 1): ?>
+                <nav aria-label="Employee directory pagination">
+                    <ul class="pagination pagination-sm mb-0">
+                        <li class="page-item <?= $currentPage <= 1 ? 'disabled' : '' ?>">
+                            <a class="page-link" href="<?= e(url('employees', array_merge($paginationParams, ['p' => 1]))) ?>" title="First Page">&laquo;</a>
+                        </li>
+                        <li class="page-item <?= $currentPage <= 1 ? 'disabled' : '' ?>">
+                            <a class="page-link" href="<?= e(url('employees', array_merge($paginationParams, ['p' => max(1, $currentPage - 1)]))) ?>">Previous</a>
+                        </li>
+                        <?php
+                        $startPage = max(1, $currentPage - 2);
+                        $endPage   = min($totalPages, $currentPage + 2);
+                        for ($p = $startPage; $p <= $endPage; $p++):
+                        ?>
+                            <li class="page-item <?= $p === $currentPage ? 'active' : '' ?>">
+                                <a class="page-link" href="<?= e(url('employees', array_merge($paginationParams, ['p' => $p]))) ?>"><?= $p ?></a>
+                            </li>
+                        <?php endfor; ?>
+                        <li class="page-item <?= $currentPage >= $totalPages ? 'disabled' : '' ?>">
+                            <a class="page-link" href="<?= e(url('employees', array_merge($paginationParams, ['p' => min($totalPages, $currentPage + 1)]))) ?>">Next</a>
+                        </li>
+                        <li class="page-item <?= $currentPage >= $totalPages ? 'disabled' : '' ?>">
+                            <a class="page-link" href="<?= e(url('employees', array_merge($paginationParams, ['p' => $totalPages]))) ?>" title="Last Page">&raquo;</a>
+                        </li>
+                    </ul>
+                </nav>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
 </div>
 
 <!-- Slide-Over Drawer: Register New Employee / Manager -->
@@ -565,6 +661,12 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
 </div>
 
 <script>
+    function changeEmpPerPage(val) {
+        const hidden = document.getElementById('empHiddenPerPage');
+        if (hidden) hidden.value = val;
+        document.getElementById('employeeFilterForm').submit();
+    }
+
     (function() {
         const branchSelect = document.getElementById('empBranchSelect');
         const deptSelect = document.getElementById('empDeptSelect');

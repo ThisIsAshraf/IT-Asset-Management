@@ -976,26 +976,71 @@ final class OrganizationController extends BaseController
         [$sql, $params, $filters] = self::buildEmployeeDirectoryQuery();
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
-        $employees = $stmt->fetchAll();
+        $allEmployees = $stmt->fetchAll();
 
-        $exportQuery = http_build_query(array_filter([
+        // Optional Custody filter (all | with_assets | no_assets)
+        $custodyFilter = trim((string)($_GET['custody'] ?? ''));
+        if ($custodyFilter === 'with_assets') {
+            $allEmployees = array_values(array_filter(
+                $allEmployees,
+                static fn(array $row): bool => (int)($row['active_assets'] ?? 0) > 0
+            ));
+        } elseif ($custodyFilter === 'no_assets') {
+            $allEmployees = array_values(array_filter(
+                $allEmployees,
+                static fn(array $row): bool => (int)($row['active_assets'] ?? 0) === 0
+            ));
+        } else {
+            $custodyFilter = '';
+        }
+        $filters['custody'] = $custodyFilter;
+
+        // Pagination (defaults to 10 employees per page)
+        $allowedPerPage = ['10', '25', '50', '100', 'all'];
+        $perPageRaw     = strtolower(trim((string)($_GET['per_page'] ?? '10')));
+        if (!in_array($perPageRaw, $allowedPerPage, true)) {
+            $perPageRaw = '10';
+        }
+
+        $totalRows   = count($allEmployees);
+        $perPage     = ($perPageRaw === 'all') ? max(1, $totalRows) : (int)$perPageRaw;
+        $totalPages  = ($perPageRaw === 'all') ? 1 : max(1, (int)ceil($totalRows / $perPage));
+        $currentPage = max(1, (int)($_GET['p'] ?? 1));
+        if ($currentPage > $totalPages) {
+            $currentPage = $totalPages;
+        }
+        $offset    = ($currentPage - 1) * $perPage;
+        $employees = ($perPageRaw === 'all') ? $allEmployees : array_slice($allEmployees, $offset, $perPage);
+
+        $baseFilterParams = array_filter([
             'q'             => $filters['q'],
             'role'          => $filters['role'],
             'branch_id'     => $filters['branch_id'] ?: '',
             'department_id' => $filters['department_id'] ?: '',
             'manager_id'    => $filters['manager_id'] ?: '',
             'status'        => $filters['status'],
-        ], static fn($v): bool => $v !== '' && $v !== null));
+            'custody'       => $custodyFilter,
+        ], static fn($v): bool => $v !== '' && $v !== null);
+
+        $exportQuery      = http_build_query($baseFilterParams);
+        $paginationParams = array_merge($baseFilterParams, ['per_page' => $perPageRaw]);
 
         self::view('organization/employees', [
-            'employees'   => $employees,
-            'managers'    => $managers,
-            'branches'    => $branches,
-            'departments' => $departments,
-            'filters'     => $filters,
-            'kpis'        => $kpiRow,
-            'exportQuery' => $exportQuery,
-            'prefixMax'   => $prefixMax,
+            'employees'        => $employees,
+            'totalRows'        => $totalRows,
+            'totalPages'       => $totalPages,
+            'currentPage'      => $currentPage,
+            'perPage'          => $perPage,
+            'perPageRaw'       => $perPageRaw,
+            'offset'           => $offset,
+            'paginationParams' => $paginationParams,
+            'managers'         => $managers,
+            'branches'         => $branches,
+            'departments'      => $departments,
+            'filters'          => $filters,
+            'kpis'             => $kpiRow,
+            'exportQuery'      => $exportQuery,
+            'prefixMax'        => $prefixMax,
         ], 'Employee Directory & Offboarding');
     }
 
