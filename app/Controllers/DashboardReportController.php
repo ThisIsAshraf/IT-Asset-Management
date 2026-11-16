@@ -166,44 +166,106 @@ final class DashboardReportController extends BaseController
         [$sql, $params] = Exports::buildFilterQuery();
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $allRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $totalCost   = 0.0;
-        $availCount  = 0;
-        $assignCount = 0;
+        $totalCost     = 0.0;
+        $availCount    = 0;
+        $assignCount   = 0;
+        $maintCount    = 0;
+        $otherCount    = 0;
+        $byCategory    = [];
+        $byBranch      = [];
+        $byManufacturer = [];
 
-        foreach ($rows as $r) {
-            if ($r['unit_cost']) {
+        foreach ($allRows as $r) {
+            if (!empty($r['unit_cost'])) {
                 $totalCost += (float)$r['unit_cost'];
             }
-            if ($r['status'] === 'available') {
+            $st = (string)($r['status'] ?? '');
+            if ($st === 'available') {
                 $availCount++;
-            }
-            if ($r['status'] === 'assigned') {
+            } elseif ($st === 'assigned') {
                 $assignCount++;
+            } elseif ($st === 'maintenance') {
+                $maintCount++;
+            } else {
+                $otherCount++;
             }
+
+            $catLabel = trim((string)($r['category_name'] ?? $r['category'] ?? 'Uncategorized')) ?: 'Uncategorized';
+            $byCategory[$catLabel] = ($byCategory[$catLabel] ?? 0) + 1;
+
+            $brLabel = trim((string)($r['branch_name'] ?? $r['branch_code'] ?? 'Unassigned')) ?: 'Unassigned';
+            $byBranch[$brLabel] = ($byBranch[$brLabel] ?? 0) + 1;
+
+            $mfgLabel = trim((string)($r['manufacturer'] ?? ''));
+            if ($mfgLabel === '') {
+                $mfgLabel = 'Unspecified';
+            }
+            $byManufacturer[$mfgLabel] = ($byManufacturer[$mfgLabel] ?? 0) + 1;
         }
 
-        $filterQuery = http_build_query([
-            'report_type' => $reportType,
-            'branch_id'   => $_GET['branch_id'] ?? '',
-            'category_id' => $_GET['category_id'] ?? '',
-            'manager_id'  => $_GET['manager_id'] ?? '',
-            'status'      => $_GET['status'] ?? '',
-            'q'           => $_GET['q'] ?? '',
-            'cols'        => implode(',', $selectedCols),
-        ]);
+        arsort($byCategory);
+        arsort($byBranch);
+        arsort($byManufacturer);
 
+        // Pagination & Page Size control (15, 25, 50, 100, 250, or 'all')
+        $allowedPerPage = ['15', '25', '50', '100', '250', 'all'];
+        $perPageRaw     = strtolower(trim((string)($_GET['per_page'] ?? '25')));
+        if (!in_array($perPageRaw, $allowedPerPage, true)) {
+            $perPageRaw = '25';
+        }
+
+        $totalRows   = count($allRows);
+        $perPage     = ($perPageRaw === 'all') ? max(1, $totalRows) : (int)$perPageRaw;
+        $totalPages  = ($perPageRaw === 'all') ? 1 : max(1, (int)ceil($totalRows / $perPage));
+        $currentPage = max(1, (int)($_GET['p'] ?? 1));
+        if ($currentPage > $totalPages) {
+            $currentPage = $totalPages;
+        }
+        $offset = ($currentPage - 1) * $perPage;
+        $rows   = ($perPageRaw === 'all') ? $allRows : array_slice($allRows, $offset, $perPage);
+
+        $activeTab = trim((string)($_GET['tab'] ?? 'register'));
+        if (!in_array($activeTab, ['register', 'analytics', 'managers'], true)) {
+            $activeTab = 'register';
+        }
+
+        $baseQueryParams = array_filter([
+            'report_type' => $reportType,
+            'branch_id'   => (string)($_GET['branch_id'] ?? ''),
+            'category_id' => (string)($_GET['category_id'] ?? ''),
+            'manager_id'  => (string)($_GET['manager_id'] ?? ''),
+            'status'      => (string)($_GET['status'] ?? ''),
+            'q'           => (string)($_GET['q'] ?? ''),
+            'cols'        => implode(',', $selectedCols),
+        ], static fn(string $v): bool => $v !== '');
+
+        $filterQuery       = http_build_query($baseQueryParams);
+        $paginationParams  = array_merge($baseQueryParams, ['per_page' => $perPageRaw, 'tab' => 'register']);
         $labelSheetBaseUrl = url('label-sheet');
 
         self::view('dashboard/reports', [
             'rows'              => $rows,
+            'totalRows'         => $totalRows,
+            'totalPages'        => $totalPages,
+            'currentPage'       => $currentPage,
+            'perPage'           => $perPage,
+            'perPageRaw'        => $perPageRaw,
+            'offset'            => $offset,
+            'paginationParams'  => $paginationParams,
+            'activeTab'         => $activeTab,
             'branches'          => $branches,
             'categories'        => $categories,
             'managers'          => $managers,
             'totalCost'         => $totalCost,
             'availCount'        => $availCount,
             'assignCount'       => $assignCount,
+            'maintCount'        => $maintCount,
+            'otherCount'        => $otherCount,
+            'byCategory'        => $byCategory,
+            'byBranch'          => $byBranch,
+            'byManufacturer'    => array_slice($byManufacturer, 0, 8, true),
             'filterQuery'       => $filterQuery,
             'reportType'        => $reportType,
             'reportTypes'       => $reportTypes,
