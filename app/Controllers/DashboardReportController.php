@@ -83,15 +83,42 @@ final class DashboardReportController extends BaseController
             }
         }
 
-        // Category & Branch breakdown for chart switcher
-        $catRows = $pdo->query('
-            SELECT c.name, COUNT(a.id) AS cnt
+        // Category & Branch breakdown for chart switcher + Category Inventory Matrix
+        $catBranchMixMap = [];
+        $catBranchStmt = $pdo->query("
+            SELECT a.category_id, b.code AS branch_code, COUNT(*) AS b_cnt
+            FROM assets a
+            JOIN branches b ON b.id = a.branch_id
+            GROUP BY a.category_id, b.id, b.code
+            ORDER BY b_cnt DESC, b.code ASC
+        ");
+        while ($cb = $catBranchStmt->fetch(PDO::FETCH_ASSOC)) {
+            $cid = (int)$cb['category_id'];
+            $catBranchMixMap[$cid][] = $cb['branch_code'] . ':' . (int)$cb['b_cnt'];
+        }
+
+        $catRows = $pdo->query("
+            SELECT c.id,
+                   c.code,
+                   c.name,
+                   COUNT(a.id) AS cnt,
+                   COALESCE(SUM(CASE WHEN a.status = 'available' THEN 1 ELSE 0 END), 0) AS available_cnt,
+                   COALESCE(SUM(CASE WHEN a.status = 'assigned' THEN 1 ELSE 0 END), 0) AS assigned_cnt,
+                   COALESCE(SUM(CASE WHEN a.status = 'maintenance' THEN 1 ELSE 0 END), 0) AS maintenance_cnt,
+                   COALESCE(SUM(CASE WHEN a.condition_status = 'damaged' THEN 1 ELSE 0 END), 0) AS damaged_cnt,
+                   COALESCE(SUM(CASE WHEN a.status IN ('retired', 'missing') THEN 1 ELSE 0 END), 0) AS retired_missing_cnt
             FROM asset_categories c
             LEFT JOIN assets a ON a.category_id = c.id
-            GROUP BY c.id, c.name
-            HAVING cnt > 0
-            ORDER BY cnt DESC
-        ')->fetchAll(PDO::FETCH_ASSOC);
+            WHERE c.is_active = 1 OR a.id IS NOT NULL
+            GROUP BY c.id, c.code, c.name
+            ORDER BY cnt DESC, c.code ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($catRows as &$catRow) {
+            $cid = (int)$catRow['id'];
+            $catRow['branch_mix'] = !empty($catBranchMixMap[$cid]) ? implode('|', $catBranchMixMap[$cid]) : '';
+        }
+        unset($catRow);
 
         $branchRows = $pdo->query('
             SELECT b.code, b.name, COUNT(a.id) AS cnt
