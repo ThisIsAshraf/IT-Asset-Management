@@ -1193,8 +1193,10 @@ final class OrganizationController extends BaseController
         $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $companyName = strtoupper(trim((string)setting('app_name', 'NOOR STAFFING GROUP')));
-        $logoDataUri = self::getLogoDataUri();
+        $customSub = trim((string)setting('report_sub_employees', ''));
+        $subTitle  = $customSub !== '' ? $customSub : 'CORPORATE EMPLOYEE & REPORTING MANAGER DIRECTORY';
+        $pdfCfg    = \App\Services\Exports::getPdfBrandingConfig();
+        $metaLine  = 'Exported on ' . format_dt(gmdate('Y-m-d H:i:s')) . ' (' . tz_label() . ') | Total Records: ' . count($rows);
 
         $opt = new \Dompdf\Options();
         $opt->set('isRemoteEnabled', true);
@@ -1216,38 +1218,6 @@ final class OrganizationController extends BaseController
                     margin: 14px;
                 }
 
-                .header-table {
-                    width: 100%;
-                    border-collapse: collapse;
-                    border-bottom: 2px solid #0d6efd;
-                    margin-bottom: 12px;
-                }
-
-                .header-table td {
-                    border: none;
-                    padding: 0 0 8px 0;
-                    vertical-align: middle;
-                }
-
-                .title {
-                    font-size: 15px;
-                    font-weight: bold;
-                    color: #111;
-                }
-
-                .subtitle {
-                    font-size: 10px;
-                    font-weight: bold;
-                    color: #0d6efd;
-                    margin-top: 2px;
-                }
-
-                .meta {
-                    font-size: 8px;
-                    color: #666;
-                    margin-top: 3px;
-                }
-
                 table.data-table {
                     width: 100%;
                     border-collapse: collapse;
@@ -1255,7 +1225,7 @@ final class OrganizationController extends BaseController
                 }
 
                 table.data-table th {
-                    background-color: #f1f3f5;
+                    background-color: <?= htmlspecialchars($pdfCfg['table_header_bg']) ?>;
                     color: #333;
                     text-align: left;
                     padding: 5px 4px;
@@ -1288,20 +1258,8 @@ final class OrganizationController extends BaseController
         </head>
 
         <body>
-            <table class="header-table">
-                <tr>
-                    <td>
-                        <div class="title"><?= htmlspecialchars($companyName) ?></div>
-                        <div class="subtitle">CORPORATE EMPLOYEE &amp; REPORTING MANAGER DIRECTORY</div>
-                        <div class="meta">Exported on <?= htmlspecialchars(format_dt(gmdate('Y-m-d H:i:s'))) ?> (<?= htmlspecialchars(tz_label()) ?>) | Total Records: <?= count($rows) ?></div>
-                    </td>
-                    <?php if ($logoDataUri !== ''): ?>
-                        <td style="text-align: right; width: 180px;">
-                            <img src="<?= $logoDataUri ?>" alt="Logo" style="max-height: 46px; max-width: 170px;">
-                        </td>
-                    <?php endif; ?>
-                </tr>
-            </table>
+            <?= \App\Services\Exports::renderPdfHeaderHtml($subTitle, $metaLine) ?>
+
             <table class="data-table">
                 <thead>
                     <tr>
@@ -1343,6 +1301,8 @@ final class OrganizationController extends BaseController
                     <?php endforeach; ?>
                 </tbody>
             </table>
+
+            <?= \App\Services\Exports::renderPdfFooterHtml() ?>
         </body>
 
         </html>

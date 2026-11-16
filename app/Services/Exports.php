@@ -234,7 +234,7 @@ final class Exports
     /**
      * Resolve uploaded company logo into a Dompdf-safe Base64 Data URI.
      */
-    private static function getLogoDataUri(): string
+    public static function getLogoDataUri(): string
     {
         $appLogo = trim((string)setting('app_logo', ''));
         if ($appLogo === '') {
@@ -258,6 +258,86 @@ final class Exports
 
         $raw = @file_get_contents($diskPath);
         return $raw !== false ? ('data:' . $mime . ';base64,' . base64_encode($raw)) : '';
+    }
+
+    /**
+     * Resolve global PDF report header/title/subtitle/color settings from system_settings.
+     *
+     * @return array{header_title: string, subtitle_prefix: string, accent_color: string, table_header_bg: string, show_logo: bool, logo_height: int, logo_uri: string, footer_note: string}
+     */
+    public static function getPdfBrandingConfig(): array
+    {
+        $customHeader = trim((string)setting('report_header_title', ''));
+        $headerTitle  = $customHeader !== ''
+            ? $customHeader
+            : strtoupper(trim((string)setting('app_name', 'NOOR STAFFING GROUP')));
+
+        $accentRaw = trim((string)setting('report_accent_color', '#0d6efd'));
+        $accent    = preg_match('/^#[0-9A-Fa-f]{6}$/', $accentRaw) ? $accentRaw : '#0d6efd';
+
+        $thBgRaw = trim((string)setting('report_table_header_bg', '#f1f3f5'));
+        $thBg    = preg_match('/^#[0-9A-Fa-f]{6}$/', $thBgRaw) ? $thBgRaw : '#f1f3f5';
+
+        $showLogo   = setting('report_show_logo', '1') === '1';
+        $logoHeight = max(24, min(110, (int)setting('report_logo_height', '46')));
+
+        return [
+            'header_title'    => $headerTitle,
+            'subtitle_prefix' => trim((string)setting('report_subtitle_prefix', '')),
+            'accent_color'    => $accent,
+            'table_header_bg' => $thBg,
+            'show_logo'       => $showLogo,
+            'logo_height'     => $logoHeight,
+            'logo_uri'        => $showLogo ? self::getLogoDataUri() : '',
+            'footer_note'     => trim((string)setting('report_footer_note', '')),
+        ];
+    }
+
+    /**
+     * Render standardized HTML header banner shared across all PDF report exports.
+     */
+    public static function renderPdfHeaderHtml(string $defaultReportTitle, string $metaLine): string
+    {
+        $cfg = self::getPdfBrandingConfig();
+
+        $subtitleText = $defaultReportTitle;
+        if ($cfg['subtitle_prefix'] !== '') {
+            $subtitleText = $cfg['subtitle_prefix'] . ' — ' . $defaultReportTitle;
+        }
+
+        ob_start();
+?>
+        <table class="header-table" style="width: 100%; border-collapse: collapse; border-bottom: 2px solid <?= htmlspecialchars($cfg['accent_color']) ?>; margin-bottom: 12px;">
+            <tr>
+                <td style="border: none; padding: 0 0 8px 0; vertical-align: middle;">
+                    <div class="title" style="font-size: 15px; font-weight: bold; color: #111;"><?= htmlspecialchars($cfg['header_title']) ?></div>
+                    <div class="subtitle" style="font-size: 10px; font-weight: bold; color: <?= htmlspecialchars($cfg['accent_color']) ?>; margin-top: 2px;"><?= htmlspecialchars($subtitleText) ?></div>
+                    <div class="meta" style="font-size: 8px; color: #666; margin-top: 3px;"><?= htmlspecialchars($metaLine) ?></div>
+                </td>
+                <?php if ($cfg['show_logo'] && $cfg['logo_uri'] !== ''): ?>
+                    <td style="border: none; padding: 0 0 8px 0; vertical-align: middle; text-align: right; width: 190px;">
+                        <img src="<?= $cfg['logo_uri'] ?>" alt="Logo" style="max-height: <?= $cfg['logo_height'] ?>px; max-width: 180px;">
+                    </td>
+                <?php endif; ?>
+            </tr>
+        </table>
+    <?php
+        return (string)ob_get_clean();
+    }
+
+    /**
+     * Render optional footer note at the bottom of exported PDF reports.
+     */
+    public static function renderPdfFooterHtml(): string
+    {
+        $cfg = self::getPdfBrandingConfig();
+        if ($cfg['footer_note'] === '') {
+            return '';
+        }
+
+        return '<div style="margin-top: 10px; padding-top: 6px; border-top: 1px solid #dee2e6; font-size: 7.5px; color: #666; text-align: center;">'
+            . htmlspecialchars($cfg['footer_note'])
+            . '</div>';
     }
 
     public static function csv(): never
@@ -304,10 +384,10 @@ final class Exports
     public static function pdf(): never
     {
         $reportType   = self::getReportType();
-        $reportTitle  = strtoupper(self::REPORT_TYPES[$reportType]);
+        $customSub    = trim((string)setting('report_sub_' . $reportType, ''));
+        $reportTitle  = $customSub !== '' ? $customSub : strtoupper(self::REPORT_TYPES[$reportType]);
         $selectedCols = self::getSelectedColumns();
-        $companyName  = strtoupper(trim((string)setting('app_name', 'NOOR STAFFING GROUP')));
-        $logoDataUri  = self::getLogoDataUri();
+        $pdfCfg       = self::getPdfBrandingConfig();
         $needsDep     = in_array('accum_deprec', $selectedCols, true) || in_array('book_value', $selectedCols, true);
 
         [$sql, $params] = self::buildFilterQuery();
@@ -321,9 +401,10 @@ final class Exports
         $dompdf = new Dompdf($opt);
 
         $fontSize = count($selectedCols) > 10 ? '7.5px' : '8.5px';
+        $metaLine = 'Exported on ' . format_dt(gmdate('Y-m-d H:i:s')) . ' (' . tz_label() . ') | Total Records: ' . count($rows) . ' | Columns: ' . count($selectedCols);
 
         ob_start();
-?>
+    ?>
         <!doctype html>
         <html>
 
@@ -337,38 +418,6 @@ final class Exports
                     margin: 14px;
                 }
 
-                .header-table {
-                    width: 100%;
-                    border-collapse: collapse;
-                    border-bottom: 2px solid #0d6efd;
-                    margin-bottom: 12px;
-                }
-
-                .header-table td {
-                    border: none;
-                    padding: 0 0 8px 0;
-                    vertical-align: middle;
-                }
-
-                .title {
-                    font-size: 15px;
-                    font-weight: bold;
-                    color: #111;
-                }
-
-                .subtitle {
-                    font-size: 10px;
-                    font-weight: bold;
-                    color: #0d6efd;
-                    margin-top: 2px;
-                }
-
-                .meta {
-                    font-size: 8px;
-                    color: #666;
-                    margin-top: 3px;
-                }
-
                 table.data-table {
                     width: 100%;
                     border-collapse: collapse;
@@ -376,7 +425,7 @@ final class Exports
                 }
 
                 table.data-table th {
-                    background-color: #f1f3f5;
+                    background-color: <?= htmlspecialchars($pdfCfg['table_header_bg']) ?>;
                     color: #333;
                     text-align: left;
                     padding: 5px 4px;
@@ -429,20 +478,7 @@ final class Exports
         </head>
 
         <body>
-            <table class="header-table">
-                <tr>
-                    <td>
-                        <div class="title"><?= htmlspecialchars($companyName) ?></div>
-                        <div class="subtitle"><?= htmlspecialchars($reportTitle) ?></div>
-                        <div class="meta">Exported on <?= htmlspecialchars(format_dt(gmdate('Y-m-d H:i:s'))) ?> (<?= htmlspecialchars(tz_label()) ?>) | Total Records: <?= count($rows) ?> | Columns: <?= count($selectedCols) ?></div>
-                    </td>
-                    <?php if ($logoDataUri !== ''): ?>
-                        <td style="text-align: right; width: 180px;">
-                            <img src="<?= $logoDataUri ?>" alt="Logo" style="max-height: 46px; max-width: 170px;">
-                        </td>
-                    <?php endif; ?>
-                </tr>
-            </table>
+            <?= self::renderPdfHeaderHtml($reportTitle, $metaLine) ?>
 
             <table class="data-table">
                 <thead>
@@ -497,6 +533,8 @@ final class Exports
                     <?php endforeach; ?>
                 </tbody>
             </table>
+
+            <?= self::renderPdfFooterHtml() ?>
         </body>
 
         </html>

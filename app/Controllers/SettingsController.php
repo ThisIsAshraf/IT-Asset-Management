@@ -134,6 +134,20 @@ final class SettingsController extends BaseController
             'backup_include_uploads'      => '1',
             'backup_last_auto_ts'         => '0',
             'backup_last_status'          => '',
+            'report_show_logo'            => '1',
+            'report_logo_height'          => '46',
+            'report_header_title'         => '',
+            'report_subtitle_prefix'      => '',
+            'report_accent_color'         => '#0d6efd',
+            'report_table_header_bg'      => '#f1f3f5',
+            'report_footer_note'          => '',
+            'report_sub_register'         => 'COMPLETE ASSET REGISTER',
+            'report_sub_custody'          => 'ASSIGNED HARDWARE & EMPLOYEE CUSTODY',
+            'report_sub_available'        => 'AVAILABLE STOCK POOL (UNASSIGNED)',
+            'report_sub_valuation'        => 'FINANCIAL VALUATION & DEPRECIATION SCHEDULE',
+            'report_sub_maintenance'      => 'MAINTENANCE, REPAIR & MISSING WATCHLIST',
+            'report_sub_decommission'     => 'DECOMMISSIONED & RETIRED ASSETS',
+            'report_sub_employees'        => 'CORPORATE EMPLOYEE & REPORTING MANAGER DIRECTORY',
         ];
 
         $ins = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
@@ -352,6 +366,33 @@ final class SettingsController extends BaseController
 
             if ($section === 'labels') {
                 flash('success', 'Default label & sticker style saved.');
+            }
+        }
+
+        // Section 4C: Exported PDF Reports Header, Title & Subtitles
+        if ($section === 'reports_pdf' || $section === 'all') {
+            $stmt->execute(['report_show_logo', !empty($_POST['report_show_logo']) ? '1' : '0']);
+            $reportPdfKeys = [
+                'report_logo_height',
+                'report_header_title',
+                'report_subtitle_prefix',
+                'report_accent_color',
+                'report_table_header_bg',
+                'report_footer_note',
+                'report_sub_register',
+                'report_sub_custody',
+                'report_sub_available',
+                'report_sub_valuation',
+                'report_sub_maintenance',
+                'report_sub_decommission',
+                'report_sub_employees',
+            ];
+            foreach ($reportPdfKeys as $k) {
+                $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
+            }
+            if ($section === 'reports_pdf') {
+                $tab = 'templates';
+                flash('success', 'PDF Report Header, Titles & Subtitles saved.');
             }
         }
 

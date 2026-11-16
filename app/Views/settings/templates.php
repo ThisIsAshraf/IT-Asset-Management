@@ -1,4 +1,101 @@
 <div class="row g-4">
+    <!-- Full-Width Card: Exported PDF Reports Header, Title & Subtitles -->
+    <div class="col-12">
+        <form method="post" action="<?= url('settings-save') ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="section" value="reports_pdf">
+            <input type="hidden" name="return_tab" value="templates">
+            <div class="card shadow-sm">
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                        <h6 class="mb-0 fw-bold"><i class="bi bi-file-earmark-pdf text-primary me-1"></i> Exported PDF Reports — Header, Title &amp; Subtitles</h6>
+                        <small class="text-secondary">Control the organization banner, logo, colors, footer, and custom subtitles across all Asset &amp; Employee Directory PDF exports.</small>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-primary px-3">
+                        <i class="bi bi-check2 me-1"></i> Save Report Headers
+                    </button>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3 mb-3 align-items-end">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Main Header / Organization Title</label>
+                            <input class="form-control" name="report_header_title" value="<?= e($settings['report_header_title'] ?? '') ?>" placeholder="Leave blank to inherit Application Title">
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Optional Subtitle Prefix / Tagline</label>
+                            <input class="form-control" name="report_subtitle_prefix" value="<?= e($settings['report_subtitle_prefix'] ?? '') ?>" placeholder="e.g. IT ASSET AUDIT">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label fw-semibold">Logo Height (px)</label>
+                            <input type="number" min="24" max="110" class="form-control" name="report_logo_height" value="<?= e($settings['report_logo_height'] ?? '46') ?>" required>
+                        </div>
+                        <div class="col-6 col-md-2 pb-1">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="reportShowLogo" name="report_show_logo" value="1" <?= ($settings['report_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>>
+                                <label class="form-check-label fw-semibold" for="reportShowLogo">Show Logo</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-md-3">
+                            <label class="form-label fw-semibold">Subtitle &amp; Divider Color</label>
+                            <div class="input-group">
+                                <input type="color" class="form-control form-control-color" name="report_accent_color" value="<?= e($settings['report_accent_color'] ?? '#0d6efd') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['report_accent_color'] ?? '#0d6efd')) ?>" readonly>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label fw-semibold">Table Header Background</label>
+                            <div class="input-group">
+                                <input type="color" class="form-control form-control-color" name="report_table_header_bg" value="<?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['report_table_header_bg'] ?? '#f1f3f5')) ?>" readonly>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold">Optional PDF Footer Disclaimer / Note</label>
+                            <input class="form-control" name="report_footer_note" value="<?= e($settings['report_footer_note'] ?? '') ?>" placeholder="e.g. Confidential — Internal Noor Staffing Group Audit Document">
+                        </div>
+                    </div>
+
+                    <div class="border-top pt-3">
+                        <div class="small fw-bold text-uppercase text-secondary mb-2">Individual Report Subtitles</div>
+                        <div class="row g-2">
+                            <div class="col-12 col-md-6 col-xl-4">
+                                <label class="form-label small mb-1">Complete Asset Register</label>
+                                <input class="form-control form-control-sm" name="report_sub_register" value="<?= e($settings['report_sub_register'] ?? 'COMPLETE ASSET REGISTER') ?>">
+                            </div>
+                            <div class="col-12 col-md-6 col-xl-4">
+                                <label class="form-label small mb-1">Assigned Hardware &amp; Custody</label>
+                                <input class="form-control form-control-sm" name="report_sub_custody" value="<?= e($settings['report_sub_custody'] ?? 'ASSIGNED HARDWARE & EMPLOYEE CUSTODY') ?>">
+                            </div>
+                            <div class="col-12 col-md-6 col-xl-4">
+                                <label class="form-label small mb-1">Available Stock Pool</label>
+                                <input class="form-control form-control-sm" name="report_sub_available" value="<?= e($settings['report_sub_available'] ?? 'AVAILABLE STOCK POOL (UNASSIGNED)') ?>">
+                            </div>
+                            <div class="col-12 col-md-6 col-xl-4">
+                                <label class="form-label small mb-1">Financial Valuation &amp; Depreciation</label>
+                                <input class="form-control form-control-sm" name="report_sub_valuation" value="<?= e($settings['report_sub_valuation'] ?? 'FINANCIAL VALUATION & DEPRECIATION SCHEDULE') ?>">
+                            </div>
+                            <div class="col-12 col-md-6 col-xl-4">
+                                <label class="form-label small mb-1">Maintenance &amp; Watchlist</label>
+                                <input class="form-control form-control-sm" name="report_sub_maintenance" value="<?= e($settings['report_sub_maintenance'] ?? 'MAINTENANCE, REPAIR & MISSING WATCHLIST') ?>">
+                            </div>
+                            <div class="col-12 col-md-6 col-xl-4">
+                                <label class="form-label small mb-1">Decommissioned &amp; Retired</label>
+                                <input class="form-control form-control-sm" name="report_sub_decommission" value="<?= e($settings['report_sub_decommission'] ?? 'DECOMMISSIONED & RETIRED ASSETS') ?>">
+                            </div>
+                            <div class="col-12 col-md-6 col-xl-4">
+                                <label class="form-label small mb-1">Employee &amp; Manager Directory</label>
+                                <input class="form-control form-control-sm" name="report_sub_employees" value="<?= e($settings['report_sub_employees'] ?? 'CORPORATE EMPLOYEE & REPORTING MANAGER DIRECTORY') ?>">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
+
     <div class="col-12 col-lg-6">
         <form method="post" action="<?= url('settings-save') ?>">
             <?= csrf_field() ?>
