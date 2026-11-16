@@ -248,10 +248,12 @@ final class AssetController extends BaseController
         $search      = trim((string)($_GET['q'] ?? ''));
         $status      = trim((string)($_GET['status'] ?? ''));
         $branchId    = (int)($_GET['branch_id'] ?? 0);
+        $categoryId  = (int)($_GET['category_id'] ?? 0);
 
         if ($search !== '') {
-            $whereParts[] = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR e.name LIKE ?)';
-            $args         = array_merge($args, ["%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%", "%{$search}%"]);
+            $whereParts[] = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR a.manufacturer LIKE ? OR a.model LIKE ? OR e.name LIKE ?)';
+            $term         = "%{$search}%";
+            $args         = array_merge($args, [$term, $term, $term, $term, $term, $term, $term]);
         }
 
         if ($status !== '' && in_array($status, ['available', 'assigned', 'maintenance', 'retired', 'missing'], true)) {
@@ -262,6 +264,11 @@ final class AssetController extends BaseController
         if ($branchId > 0) {
             $whereParts[] = 'a.branch_id = ?';
             $args[]       = $branchId;
+        }
+
+        if ($categoryId > 0) {
+            $whereParts[] = 'a.category_id = ?';
+            $args[]       = $categoryId;
         }
 
         $whereSql = implode(' AND ', $whereParts);
@@ -299,19 +306,24 @@ final class AssetController extends BaseController
         $s->execute($args);
         $rows = $s->fetchAll();
 
-        $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
+        $branches   = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
+        $categories = $pdo->query('SELECT id, code, name FROM asset_categories WHERE is_active = 1 ORDER BY name')->fetchAll();
+
         $baseFilterParams = array_filter([
-            'q'         => $search,
-            'status'    => $status,
-            'branch_id' => $branchId > 0 ? (string)$branchId : '',
+            'q'           => $search,
+            'status'      => $status,
+            'branch_id'   => $branchId > 0 ? (string)$branchId : '',
+            'category_id' => $categoryId > 0 ? (string)$categoryId : '',
         ], static fn(string $v): bool => $v !== '');
 
         self::view('assets/index', [
             'rows'             => $rows,
             'branches'         => $branches,
+            'categories'       => $categories,
             'search'           => $search,
             'statusFilter'     => $status,
             'branchFilter'     => $branchId,
+            'categoryFilter'   => $categoryId,
             'totalRows'        => $totalRows,
             'totalPages'       => $totalPages,
             'currentPage'      => $currentPage,
