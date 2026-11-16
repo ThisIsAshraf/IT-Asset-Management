@@ -1153,6 +1153,35 @@ final class OrganizationController extends BaseController
     }
 
     /**
+     * Resolve uploaded company logo into a Dompdf-safe Base64 Data URI.
+     */
+    private static function getLogoDataUri(): string
+    {
+        $appLogo = trim((string)setting('app_logo', ''));
+        if ($appLogo === '') {
+            return '';
+        }
+
+        $diskPath = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($appLogo, '/\\');
+        if (!file_exists($diskPath) || !is_file($diskPath)) {
+            return '';
+        }
+
+        $ext  = strtolower(pathinfo($diskPath, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'png'         => 'image/png',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'gif'         => 'image/gif',
+            'webp'        => 'image/webp',
+            'svg'         => 'image/svg+xml',
+            default       => 'image/png',
+        };
+
+        $raw = @file_get_contents($diskPath);
+        return $raw !== false ? ('data:' . $mime . ';base64,' . base64_encode($raw)) : '';
+    }
+
+    /**
      * Export filtered Employee Directory to branded PDF (?page=employees-export-pdf).
      */
     public static function exportEmployeesPdf(): never
@@ -1165,6 +1194,7 @@ final class OrganizationController extends BaseController
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         $companyName = strtoupper(trim((string)setting('app_name', 'NOOR STAFFING GROUP')));
+        $logoDataUri = self::getLogoDataUri();
 
         $opt = new \Dompdf\Options();
         $opt->set('isRemoteEnabled', true);
@@ -1186,10 +1216,17 @@ final class OrganizationController extends BaseController
                     margin: 14px;
                 }
 
-                .header {
+                .header-table {
+                    width: 100%;
+                    border-collapse: collapse;
                     border-bottom: 2px solid #0d6efd;
-                    padding-bottom: 8px;
                     margin-bottom: 12px;
+                }
+
+                .header-table td {
+                    border: none;
+                    padding: 0 0 8px 0;
+                    vertical-align: middle;
                 }
 
                 .title {
@@ -1211,13 +1248,13 @@ final class OrganizationController extends BaseController
                     margin-top: 3px;
                 }
 
-                table {
+                table.data-table {
                     width: 100%;
                     border-collapse: collapse;
                     margin-top: 6px;
                 }
 
-                th {
+                table.data-table th {
                     background-color: #f1f3f5;
                     color: #333;
                     text-align: left;
@@ -1225,13 +1262,13 @@ final class OrganizationController extends BaseController
                     border: 1px solid #dee2e6;
                 }
 
-                td {
+                table.data-table td {
                     padding: 4.5px 4px;
                     border: 1px solid #dee2e6;
                     vertical-align: middle;
                 }
 
-                tr:nth-child(even) {
+                table.data-table tr:nth-child(even) {
                     background-color: #fafbfc;
                 }
 
@@ -1251,12 +1288,21 @@ final class OrganizationController extends BaseController
         </head>
 
         <body>
-            <div class="header">
-                <div class="title"><?= htmlspecialchars($companyName) ?></div>
-                <div class="subtitle">CORPORATE EMPLOYEE &amp; REPORTING MANAGER DIRECTORY</div>
-                <div class="meta">Exported on <?= htmlspecialchars(format_dt(gmdate('Y-m-d H:i:s'))) ?> (<?= htmlspecialchars(tz_label()) ?>) | Total Records: <?= count($rows) ?></div>
-            </div>
-            <table>
+            <table class="header-table">
+                <tr>
+                    <td>
+                        <div class="title"><?= htmlspecialchars($companyName) ?></div>
+                        <div class="subtitle">CORPORATE EMPLOYEE &amp; REPORTING MANAGER DIRECTORY</div>
+                        <div class="meta">Exported on <?= htmlspecialchars(format_dt(gmdate('Y-m-d H:i:s'))) ?> (<?= htmlspecialchars(tz_label()) ?>) | Total Records: <?= count($rows) ?></div>
+                    </td>
+                    <?php if ($logoDataUri !== ''): ?>
+                        <td style="text-align: right; width: 180px;">
+                            <img src="<?= $logoDataUri ?>" alt="Logo" style="max-height: 46px; max-width: 170px;">
+                        </td>
+                    <?php endif; ?>
+                </tr>
+            </table>
+            <table class="data-table">
                 <thead>
                     <tr>
                         <th>Employee ID</th>
