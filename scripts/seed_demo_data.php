@@ -39,15 +39,25 @@ $tables = [
     'roles',
 ];
 
-foreach ($tables as $t) {
-    try {
-        $pdo->exec("DELETE FROM `{$t}`");
-        $pdo->exec("ALTER TABLE `{$t}` AUTO_INCREMENT = 1");
-    } catch (\Throwable $e) {
-        // Fallback if table doesn't have auto-increment
+try {
+    foreach ($tables as $t) {
+        try {
+            $pdo->exec("DELETE FROM `{$t}`");
+            $pdo->exec("ALTER TABLE `{$t}` AUTO_INCREMENT = 1");
+        } catch (\Throwable $e) {
+            // Fallback if table doesn't have auto-increment
+        }
     }
+
+    // Ensure employees.work_mode column exists on older/fresh schemas
+    $hasWorkMode = (bool)$pdo->query("SHOW COLUMNS FROM `employees` LIKE 'work_mode'")->fetch();
+    if (!$hasWorkMode) {
+        $pdo->exec("ALTER TABLE `employees` ADD COLUMN `work_mode` ENUM('onsite', 'wfh', 'hybrid') NOT NULL DEFAULT 'onsite' AFTER `branch_id`");
+        echo "✓ Schema sync: Added 'work_mode' column to employees.\n";
+    }
+} finally {
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 }
-$pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 echo "✓ Previous tables wiped cleanly.\n";
 
 // 0. Ensure baseline system_settings defaults exist (without overwriting existing branding/SMTP)
@@ -126,25 +136,37 @@ $userInsert->execute([2, 'Dhaka IT Lead', 'it.dhk@noorstaffing.com', $pwHash, 2]
 $userInsert->execute([3, 'NYC Support Specialist', 'it.nyc@noorstaffing.com', $pwHash, 2]);
 echo "✓ Users seeded (admin@noorstaffing.com / admin123).\n";
 
-// 5. Employees (Aligned with NSG-[BRANCH]-[DEPT]-[SEQ] convention)
+// 5. Employees (Aligned with NSG-[BRANCH]-[DEPT]-[SEQ] convention & Work Mode tracking)
+// Columns: [id, employee_code, name, email, phone, department_id, branch_id, work_mode, job_title, is_manager, manager_id]
 $employees = [
-    ['NSG-DHK-IT-001',  'Zubair Hossain',   'zubair.hossain@noorstaffing.com', '+880 1711-000101', 1, 1, 'Senior Systems Engineer'],
-    ['NSG-DHK-HRT-001', 'Afsana Begum',     'afsana.begum@noorstaffing.com',   '+880 1819-000102', 2, 1, 'Talent Acquisition Manager'],
-    ['NSG-DHK-FA-001',  'Tanvir Ahmed',     'tanvir.ahmed@noorstaffing.com',   '+880 1912-000103', 3, 1, 'Senior Financial Analyst'],
-    ['NSG-NYC-EM-001',  'Michael Reynolds', 'm.reynolds@noorstaffing.com',     '+1 212-555-0201',  4, 2, 'Managing Director'],
-    ['NSG-NYC-CRO-001', 'Sarah Jenkins',    's.jenkins@noorstaffing.com',      '+1 212-555-0202',  5, 2, 'Lead Staffing Consultant'],
-    ['NSG-MNL-CRO-001', 'Maria Santos',     'm.santos@noorstaffing.com',       '+63 2-8123-4567',  5, 3, 'Technical Recruiter'],
+    [1, 'NSG-DHK-IT-001',  'Zubair Hossain',   'zubair.hossain@noorstaffing.com', '+880 1711-000101', 1, 1, 'wfh',    'Senior Systems Engineer',    1, null],
+    [2, 'NSG-DHK-HRT-001', 'Afsana Begum',     'afsana.begum@noorstaffing.com',   '+880 1819-000102', 2, 1, 'wfh',    'Talent Acquisition Manager', 1, 4],
+    [3, 'NSG-DHK-FA-001',  'Tanvir Ahmed',     'tanvir.ahmed@noorstaffing.com',   '+880 1912-000103', 3, 1, 'wfh',    'Senior Financial Analyst',   0, 4],
+    [4, 'NSG-NYC-EM-001',  'Michael Reynolds', 'm.reynolds@noorstaffing.com',     '+1 212-555-0201',  4, 2, 'onsite', 'Managing Director',          1, null],
+    [5, 'NSG-NYC-CRO-001', 'Sarah Jenkins',    's.jenkins@noorstaffing.com',      '+1 212-555-0202',  5, 2, 'onsite', 'Lead Staffing Consultant',   1, 4],
+    [6, 'NSG-MNL-CRO-001', 'Maria Santos',     'm.santos@noorstaffing.com',       '+63 2-8123-4567',  5, 3, 'hybrid', 'Technical Recruiter',        0, 5],
 ];
 
 $empStmt = $pdo->prepare("
-    INSERT INTO employees (employee_code, name, email, phone, department_id, branch_id, job_title, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'active')
-    ON DUPLICATE KEY UPDATE name=VALUES(name), job_title=VALUES(job_title)
+    INSERT INTO employees (id, employee_code, name, email, phone, department_id, branch_id, work_mode, job_title, is_manager, manager_id, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 'active')
+    ON DUPLICATE KEY UPDATE
+        name=VALUES(name),
+        work_mode=VALUES(work_mode),
+        job_title=VALUES(job_title),
+        is_manager=VALUES(is_manager)
 ");
 foreach ($employees as $e) {
-    $empStmt->execute($e);
+    $empStmt->execute(array_slice($e, 0, 10));
 }
-echo "✓ Employees seeded with NSG-[BRANCH]-[DEPT]-[SEQ] codes.\n";
+
+$mgrLinkStmt = $pdo->prepare("UPDATE employees SET manager_id = ? WHERE id = ?");
+foreach ($employees as $e) {
+    if ($e[10] !== null) {
+        $mgrLinkStmt->execute([$e[10], $e[0]]);
+    }
+}
+echo "✓ Employees seeded with NSG-[BRANCH]-[DEPT]-[SEQ] codes, Managers & Work Modes (Onsite/WFH/Hybrid).\n";
 
 // 6. Asset Categories
 $pdo->exec("

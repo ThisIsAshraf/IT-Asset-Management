@@ -11,8 +11,6 @@ echo "=======================================================\n";
 echo "NSG IT Assets: Clearing Database (Except Users & Roles)\n";
 echo "=======================================================\n";
 
-$pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-
 // 'users', 'roles', and 'system_settings' are intentionally preserved
 $tablesToClear = [
     'audit_logs',
@@ -37,17 +35,27 @@ $tablesToClear = [
     'asset_categories',
 ];
 
-foreach ($tablesToClear as $table) {
-    try {
-        $pdo->exec("DELETE FROM `{$table}`");
-        $pdo->exec("ALTER TABLE `{$table}` AUTO_INCREMENT = 1");
-        echo "✓ Cleared and reset: {$table}\n";
-    } catch (\Throwable $e) {
-        echo "! Skipped/Error on {$table}: " . $e->getMessage() . "\n";
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+try {
+    foreach ($tablesToClear as $table) {
+        try {
+            $pdo->exec("DELETE FROM `{$table}`");
+            $pdo->exec("ALTER TABLE `{$table}` AUTO_INCREMENT = 1");
+            echo "✓ Cleared and reset: {$table}\n";
+        } catch (\Throwable $e) {
+            echo "! Skipped/Error on {$table}: " . $e->getMessage() . "\n";
+        }
     }
-}
 
-$pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    // Ensure employees.work_mode column exists before seeding
+    $hasWorkMode = (bool)$pdo->query("SHOW COLUMNS FROM `employees` LIKE 'work_mode'")->fetch();
+    if (!$hasWorkMode) {
+        $pdo->exec("ALTER TABLE `employees` ADD COLUMN `work_mode` ENUM('onsite', 'wfh', 'hybrid') NOT NULL DEFAULT 'onsite' AFTER `branch_id`");
+        echo "✓ Schema sync: Added 'work_mode' column to employees\n";
+    }
+} finally {
+    $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+}
 
 // Record baseline reset event in audit_logs
 audit('database_reset', 'system', 1, ['mode' => 'clear_except_users_and_settings']);
