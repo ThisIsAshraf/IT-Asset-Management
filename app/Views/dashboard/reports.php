@@ -22,6 +22,7 @@ use App\Services\Exports;
 /** @var int $otherCount */
 /** @var array<string, int> $byCategory */
 /** @var array<string, int> $byBranch */
+/** @var array<string, int> $byWorkMode */
 /** @var array<string, int> $byManufacturer */
 /** @var string $filterQuery */
 /** @var string $reportType */
@@ -51,6 +52,7 @@ $maintCount         = (int)($maintCount ?? 0);
 $otherCount         = (int)($otherCount ?? 0);
 $byCategory         = $byCategory ?? [];
 $byBranch           = $byBranch ?? [];
+$byWorkMode         = $byWorkMode ?? [];
 $byManufacturer     = $byManufacturer ?? [];
 $filterQuery        = $filterQuery ?? '';
 $reportType         = $reportType ?? 'register';
@@ -61,6 +63,7 @@ $needsDep           = (bool)($needsDep ?? false);
 $labelSheetBaseUrl  = $labelSheetBaseUrl ?? url('label-sheet');
 $selectedManagerId  = (int)($_GET['manager_id'] ?? 0);
 $selectedEmployeeId = (int)($_GET['employee_id'] ?? 0);
+$selectedWorkMode   = strtolower(trim((string)($_GET['work_mode'] ?? '')));
 $selectedStatus     = (string)($_GET['status'] ?? '');
 $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 100) : 0;
 ?>
@@ -149,10 +152,20 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                     </select>
                 </div>
 
-                <div class="col-6 col-md-4 col-xl-2">
-                    <label class="form-label small text-secondary mb-1">Device / Category</label>
+                <div class="col-6 col-md-4 col-xl-1">
+                    <label class="form-label small text-secondary mb-1">Work Mode</label>
+                    <select class="form-select form-select-sm" name="work_mode">
+                        <option value="">All</option>
+                        <option value="onsite" <?= $selectedWorkMode === 'onsite' ? 'selected' : '' ?>>Onsite</option>
+                        <option value="wfh" <?= $selectedWorkMode === 'wfh' ? 'selected' : '' ?>>WFH</option>
+                        <option value="hybrid" <?= $selectedWorkMode === 'hybrid' ? 'selected' : '' ?>>Hybrid</option>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-4 col-xl-1">
+                    <label class="form-label small text-secondary mb-1">Category</label>
                     <select class="form-select form-select-sm" name="category_id">
-                        <option value="">All Categories</option>
+                        <option value="">All</option>
                         <?php foreach ($categories as $c): ?>
                             <option value="<?= $c['id'] ?>" <?= (($_GET['category_id'] ?? '') == $c['id']) ? 'selected' : '' ?>>
                                 <?= e($c['name']) ?>
@@ -195,7 +208,7 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                     </select>
                 </div>
 
-                <div class="col-6 col-md-4 col-xl-1 d-flex gap-1">
+                <div class="col-12 col-md-4 col-xl-1 d-flex gap-1">
                     <button type="submit" class="btn btn-sm btn-primary w-100">Apply</button>
                     <a class="btn btn-sm btn-outline-secondary" href="<?= url('reports') ?>" title="Reset all filters">Reset</a>
                 </div>
@@ -361,6 +374,21 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                                         </td>
                                     <?php elseif ($colKey === 'branch_code'): ?>
                                         <td><span class="badge text-bg-light border font-monospace"><?= e($r['branch_code']) ?></span></td>
+                                    <?php elseif ($colKey === 'work_mode'): ?>
+                                        <td class="text-nowrap">
+                                            <?php if (!empty($r['assigned_to'])): ?>
+                                                <?php
+                                                $wm = strtolower(trim((string)($r['work_mode'] ?? 'onsite')));
+                                                echo match ($wm) {
+                                                    'wfh'    => '<span class="badge text-bg-info-subtle text-info-emphasis border border-info-subtle">WFH</span>',
+                                                    'hybrid' => '<span class="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle">Hybrid</span>',
+                                                    default  => '<span class="badge text-bg-light text-secondary border">Onsite</span>',
+                                                };
+                                                ?>
+                                            <?php else: ?>
+                                                <span class="text-secondary">—</span>
+                                            <?php endif; ?>
+                                        </td>
                                     <?php elseif ($colKey === 'serial_number'): ?>
                                         <td class="font-monospace small"><?= e($r['serial_number'] ?? '—') ?></td>
                                     <?php elseif ($colKey === 'assigned_to'): ?>
@@ -477,17 +505,17 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                 </div>
             </div>
 
-            <!-- Chart 3: Fleet Lifecycle Status (Donut) -->
+            <!-- Chart 3: Hardware Distribution by Work Mode (Onsite vs WFH vs Hybrid) -->
             <div class="col-12 col-lg-6">
                 <div class="card shadow-sm h-100">
                     <div class="card-header bg-white fw-bold small text-uppercase text-secondary">
-                        Fleet Lifecycle Status Distribution
+                        Hardware Distribution by Work Mode (Onsite vs. WFH)
                     </div>
                     <div class="card-body d-flex align-items-center justify-content-center" style="min-height: 290px;">
-                        <?php if ($totalRows === 0): ?>
+                        <?php if (empty($byWorkMode)): ?>
                             <span class="text-secondary small">No matching assets to chart.</span>
                         <?php else: ?>
-                            <canvas id="chartByStatus"></canvas>
+                            <canvas id="chartByWorkMode"></canvas>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -833,15 +861,17 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
             });
         }
 
-        const stCtx = document.getElementById('chartByStatus');
-        if (stCtx) {
-            new Chart(stCtx, {
+        const wmLabels = <?= json_encode(array_keys($byWorkMode), JSON_UNESCAPED_UNICODE) ?>;
+        const wmValues = <?= json_encode(array_values($byWorkMode)) ?>;
+        const wmCtx = document.getElementById('chartByWorkMode');
+        if (wmCtx && wmLabels.length > 0) {
+            new Chart(wmCtx, {
                 type: 'doughnut',
                 data: {
-                    labels: ['Available', 'Assigned', 'Maintenance', 'Retired / Missing'],
+                    labels: wmLabels,
                     datasets: [{
-                        data: [<?= $availCount ?>, <?= $assignCount ?>, <?= $maintCount ?>, <?= $otherCount ?>],
-                        backgroundColor: ['#16a34a', '#2563eb', '#f59e0b', '#6b7280'],
+                        data: wmValues,
+                        backgroundColor: ['#2563eb', '#0891b2', '#f59e0b', '#9ca3af'],
                         borderWidth: 2
                     }]
                 },

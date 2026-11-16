@@ -32,15 +32,16 @@ $kpis             = $kpis ?? [];
 $exportQuery      = $exportQuery ?? '';
 $prefixMax        = $prefixMax ?? [];
 
-$q             = (string)($filters['q'] ?? '');
-$roleFilter    = (string)($filters['role'] ?? '');
-$branchId      = (int)($filters['branch_id'] ?? 0);
-$deptId        = (int)($filters['department_id'] ?? 0);
-$managerId     = (int)($filters['manager_id'] ?? 0);
-$status        = (string)($filters['status'] ?? '');
-$custodyFilter = (string)($filters['custody'] ?? '');
+$q              = (string)($filters['q'] ?? '');
+$roleFilter     = (string)($filters['role'] ?? '');
+$branchId       = (int)($filters['branch_id'] ?? 0);
+$workModeFilter = (string)($filters['work_mode'] ?? '');
+$deptId         = (int)($filters['department_id'] ?? 0);
+$managerId      = (int)($filters['manager_id'] ?? 0);
+$status         = (string)($filters['status'] ?? '');
+$custodyFilter  = (string)($filters['custody'] ?? '');
 
-$hasActiveFilters = ($q !== '' || $roleFilter !== '' || $branchId > 0 || $deptId > 0 || $managerId > 0 || $status !== '' || $custodyFilter !== '');
+$hasActiveFilters = ($q !== '' || $roleFilter !== '' || $branchId > 0 || $workModeFilter !== '' || $deptId > 0 || $managerId > 0 || $status !== '' || $custodyFilter !== '');
 $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
 ?>
 
@@ -180,15 +181,25 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                 <input class="form-control form-control-sm" name="q" value="<?= e($q) ?>" placeholder="Name, ID, email, phone...">
             </div>
 
-            <div class="col-6 col-md-4 col-xl-2">
+            <div class="col-6 col-md-4 col-xl-1">
                 <label class="form-label small text-secondary mb-1">Branch</label>
                 <select class="form-select form-select-sm" name="branch_id">
-                    <option value="">All Branches</option>
+                    <option value="">All</option>
                     <?php foreach ($branches as $b): ?>
                         <option value="<?= (int)$b['id'] ?>" <?= $branchId === (int)$b['id'] ? 'selected' : '' ?>>
-                            <?= e($b['code']) ?> — <?= e($b['name']) ?>
+                            <?= e($b['code']) ?>
                         </option>
                     <?php endforeach; ?>
+                </select>
+            </div>
+
+            <div class="col-6 col-md-4 col-xl-2">
+                <label class="form-label small text-secondary mb-1">Work Mode</label>
+                <select class="form-select form-select-sm" name="work_mode">
+                    <option value="">All Modes</option>
+                    <option value="onsite" <?= $workModeFilter === 'onsite' ? 'selected' : '' ?>>Onsite / Office</option>
+                    <option value="wfh" <?= $workModeFilter === 'wfh' ? 'selected' : '' ?>>Work From Home (WFH)</option>
+                    <option value="hybrid" <?= $workModeFilter === 'hybrid' ? 'selected' : '' ?>>Hybrid</option>
                 </select>
             </div>
 
@@ -216,12 +227,12 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                 </select>
             </div>
 
-            <div class="col-6 col-md-4 col-xl-2">
-                <label class="form-label small text-secondary mb-1">Hardware Custody</label>
+            <div class="col-6 col-md-4 col-xl-1">
+                <label class="form-label small text-secondary mb-1">Custody</label>
                 <select class="form-select form-select-sm" name="custody">
-                    <option value="">All Staff</option>
-                    <option value="with_assets" <?= $custodyFilter === 'with_assets' ? 'selected' : '' ?>>Holding Devices (&gt;0)</option>
-                    <option value="no_assets" <?= $custodyFilter === 'no_assets' ? 'selected' : '' ?>>No Devices (0)</option>
+                    <option value="">All</option>
+                    <option value="with_assets" <?= $custodyFilter === 'with_assets' ? 'selected' : '' ?>>&gt;0 Assets</option>
+                    <option value="no_assets" <?= $custodyFilter === 'no_assets' ? 'selected' : '' ?>>0 Assets</option>
                 </select>
             </div>
 
@@ -235,7 +246,7 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                 </select>
             </div>
 
-            <div class="col-6 col-md-4 col-xl-1 d-flex gap-1">
+            <div class="col-12 col-md-4 col-xl-1 d-flex gap-1">
                 <button type="submit" class="btn btn-sm btn-primary w-100">Filter</button>
                 <?php if ($hasActiveFilters): ?>
                     <a href="<?= url('employees') ?>" class="btn btn-sm btn-outline-secondary" title="Clear all filters">Reset</a>
@@ -280,7 +291,7 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                     <th>Employee ID</th>
                     <th>Name &amp; Contact</th>
                     <th>Designation &amp; Dept</th>
-                    <th>Branch</th>
+                    <th>Branch &amp; Mode</th>
                     <th>Reporting Manager</th>
                     <th>Custody &amp; Team</th>
                     <th>Status</th>
@@ -297,6 +308,14 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                     </tr>
                 <?php endif; ?>
                 <?php foreach ($employees as $e): ?>
+                    <?php
+                    $wm = strtolower(trim((string)($e['work_mode'] ?? 'onsite')));
+                    $wmBadge = match ($wm) {
+                        'wfh'    => '<span class="badge text-bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 0.68rem;">WFH</span>',
+                        'hybrid' => '<span class="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle" style="font-size: 0.68rem;">Hybrid</span>',
+                        default  => '<span class="badge text-bg-light text-secondary border" style="font-size: 0.68rem;">Onsite</span>',
+                    };
+                    ?>
                     <tr>
                         <td class="text-nowrap">
                             <span class="badge text-bg-light border font-monospace"><?= e($e['employee_code']) ?></span>
@@ -320,7 +339,10 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                             <div class="small text-secondary"><?= e($e['department_name'] ?? 'Unassigned') ?></div>
                         </td>
                         <td class="text-nowrap">
-                            <span class="badge text-bg-light border font-monospace"><?= e($e['branch_code'] ?? '—') ?></span>
+                            <div class="d-flex flex-column align-items-start gap-1">
+                                <span class="badge text-bg-light border font-monospace"><?= e($e['branch_code'] ?? '—') ?></span>
+                                <?= $wmBadge ?>
+                            </div>
                         </td>
                         <td>
                             <?php if (!empty($e['manager_name'])): ?>
@@ -376,6 +398,7 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                                     data-phone="<?= e($e['phone'] ?? '') ?>"
                                     data-job="<?= e($e['job_title'] ?? '') ?>"
                                     data-branch="<?= (int)($e['branch_id'] ?? 0) ?>"
+                                    data-work-mode="<?= e($wm) ?>"
                                     data-dept="<?= (int)($e['department_id'] ?? 0) ?>"
                                     data-is-manager="<?= (int)($e['is_manager'] ?? 0) ?>"
                                     data-manager-id="<?= (int)($e['manager_id'] ?? 0) ?>"
@@ -505,6 +528,15 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                 </div>
             </div>
 
+            <div class="mb-3">
+                <label class="form-label">Work Mode <span class="text-danger">*</span></label>
+                <select class="form-select" name="work_mode" required>
+                    <option value="onsite" selected>Onsite / Office</option>
+                    <option value="wfh">Work From Home (WFH)</option>
+                    <option value="hybrid">Hybrid</option>
+                </select>
+            </div>
+
             <div class="mb-4">
                 <label class="form-label">Reporting Manager (Optional)</label>
                 <select class="form-select" name="manager_id">
@@ -537,14 +569,14 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                 <div class="modal-body">
                     <?= csrf_field() ?>
                     <p class="small text-secondary mb-3">
-                        Upload a CSV file containing employees and managers. Leave <code>employee_code</code> blank to auto-generate <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code> IDs, and set <code>is_manager</code> to <code>yes</code> for reporting managers.
+                        Upload a CSV file containing employees and managers. Leave <code>employee_code</code> blank to auto-generate <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code> IDs, and set <code>work_mode</code> to <code>onsite</code>, <code>wfh</code>, or <code>hybrid</code>.
                     </p>
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Select CSV File <span class="text-danger">*</span></label>
                         <input type="file" class="form-control" name="csv_file" accept=".csv,text/csv" required>
                     </div>
                     <div class="alert alert-light border small mb-0">
-                        <strong>Columns:</strong> <code>employee_code</code>, <code>name</code>, <code>email</code>, <code>phone</code>, <code>job_title</code>, <code>branch_code</code>, <code>department_name</code>, <code>is_manager</code>, <code>manager_email_or_code</code>, <code>status</code>.
+                        <strong>Columns:</strong> <code>employee_code</code>, <code>name</code>, <code>email</code>, <code>phone</code>, <code>job_title</code>, <code>branch_code</code>, <code>work_mode</code>, <code>department_name</code>, <code>is_manager</code>, <code>manager_email_or_code</code>, <code>status</code>.
                         <div class="mt-2">
                             <a href="<?= url('employees-template') ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download me-1"></i>Download Sample CSV Template</a>
                         </div>
@@ -629,6 +661,17 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                             </select>
                         </div>
                         <div class="col-12 col-sm-6">
+                            <label class="form-label">Work Mode</label>
+                            <select class="form-select" name="work_mode" id="editEmpWorkMode">
+                                <option value="onsite">Onsite / Office</option>
+                                <option value="wfh">Work From Home (WFH)</option>
+                                <option value="hybrid">Hybrid</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-12 col-sm-6">
                             <label class="form-label">Department</label>
                             <select class="form-select" name="department_id" id="editEmpDept">
                                 <option value="">Select Department...</option>
@@ -637,18 +680,17 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                    </div>
-
-                    <div>
-                        <label class="form-label">Reporting Manager</label>
-                        <select class="form-select" name="manager_id" id="editEmpManager">
-                            <option value="">No Reporting Manager</option>
-                            <?php foreach ($managers as $mgr): ?>
-                                <option value="<?= (int)$mgr['id'] ?>">
-                                    <?= e($mgr['name']) ?> (<?= e($mgr['job_title'] ?: $mgr['employee_code']) ?>)
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
+                        <div class="col-12 col-sm-6">
+                            <label class="form-label">Reporting Manager</label>
+                            <select class="form-select" name="manager_id" id="editEmpManager">
+                                <option value="">No Reporting Manager</option>
+                                <?php foreach ($managers as $mgr): ?>
+                                    <option value="<?= (int)$mgr['id'] ?>">
+                                        <?= e($mgr['name']) ?> (<?= e($mgr['job_title'] ?: $mgr['employee_code']) ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -701,6 +743,7 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                 document.getElementById('editEmpPhone').value = this.dataset.phone || '';
                 document.getElementById('editEmpJob').value = this.dataset.job || '';
                 document.getElementById('editEmpBranch').value = this.dataset.branch && this.dataset.branch !== '0' ? this.dataset.branch : '';
+                document.getElementById('editEmpWorkMode').value = this.dataset.workMode || 'onsite';
                 document.getElementById('editEmpDept').value = this.dataset.dept && this.dataset.dept !== '0' ? this.dataset.dept : '';
                 document.getElementById('editEmpIsManager').checked = (this.dataset.isManager === '1');
                 document.getElementById('editEmpManager').value = this.dataset.managerId && this.dataset.managerId !== '0' ? this.dataset.managerId : '';

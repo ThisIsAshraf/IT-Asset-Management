@@ -184,6 +184,7 @@ final class DashboardReportController extends BaseController
         $otherCount     = 0;
         $byCategory     = [];
         $byBranch       = [];
+        $byWorkMode     = [];
         $byManufacturer = [];
 
         foreach ($allRows as $r) {
@@ -207,6 +208,17 @@ final class DashboardReportController extends BaseController
             $brLabel = trim((string)($r['branch_name'] ?? $r['branch_code'] ?? 'Unassigned')) ?: 'Unassigned';
             $byBranch[$brLabel] = ($byBranch[$brLabel] ?? 0) + 1;
 
+            if (!empty($r['assigned_to'])) {
+                $wmLabel = match (strtolower(trim((string)($r['work_mode'] ?? 'onsite')))) {
+                    'wfh'    => 'Work From Home (WFH)',
+                    'hybrid' => 'Hybrid',
+                    default  => 'Onsite / Office',
+                };
+            } else {
+                $wmLabel = 'Unassigned (In Stock)';
+            }
+            $byWorkMode[$wmLabel] = ($byWorkMode[$wmLabel] ?? 0) + 1;
+
             $mfgLabel = trim((string)($r['manufacturer'] ?? ''));
             if ($mfgLabel === '') {
                 $mfgLabel = 'Unspecified';
@@ -216,6 +228,7 @@ final class DashboardReportController extends BaseController
 
         arsort($byCategory);
         arsort($byBranch);
+        arsort($byWorkMode);
         arsort($byManufacturer);
 
         // Pagination & Page Size control (15, 25, 50, 100, 250, or 'all')
@@ -243,6 +256,7 @@ final class DashboardReportController extends BaseController
         $baseQueryParams = array_filter([
             'report_type' => $reportType,
             'branch_id'   => (string)($_GET['branch_id'] ?? ''),
+            'work_mode'   => (string)($_GET['work_mode'] ?? ''),
             'category_id' => (string)($_GET['category_id'] ?? ''),
             'manager_id'  => (string)($_GET['manager_id'] ?? ''),
             'employee_id' => (string)($_GET['employee_id'] ?? ''),
@@ -276,6 +290,7 @@ final class DashboardReportController extends BaseController
             'otherCount'        => $otherCount,
             'byCategory'        => $byCategory,
             'byBranch'          => $byBranch,
+            'byWorkMode'        => $byWorkMode,
             'byManufacturer'    => array_slice($byManufacturer, 0, 8, true),
             'filterQuery'       => $filterQuery,
             'reportType'        => $reportType,

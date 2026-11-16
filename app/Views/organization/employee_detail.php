@@ -10,6 +10,13 @@ $activeAssets  = $activeAssets ?? [];
 $historyAssets = $historyAssets ?? [];
 $branches      = $branches ?? [];
 $departments   = $departments ?? [];
+
+$wm = strtolower(trim((string)($emp['work_mode'] ?? 'onsite')));
+$wmBadge = match ($wm) {
+    'wfh'    => '<span class="badge text-bg-info-subtle text-info-emphasis border border-info-subtle">Work From Home (WFH)</span>',
+    'hybrid' => '<span class="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle">Hybrid</span>',
+    default  => '<span class="badge text-bg-light text-secondary border">Onsite / Office</span>',
+};
 ?>
 <div class="row g-4">
     <div class="col-12 col-lg-4">
@@ -32,6 +39,10 @@ $departments   = $departments ?? [];
                     <li class="list-group-item d-flex justify-content-between px-0">
                         <span class="text-secondary">Branch</span>
                         <span><?= e($emp['branch_name'] ?? '—') ?> (<?= e($emp['branch_code'] ?? '—') ?>)</span>
+                    </li>
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <span class="text-secondary">Work Mode</span>
+                        <span><?= $wmBadge ?></span>
                     </li>
                     <li class="list-group-item d-flex justify-content-between px-0">
                         <span class="text-secondary">Department</span>
@@ -159,6 +170,8 @@ $departments   = $departments ?? [];
                     <?= csrf_field() ?>
                     <input type="hidden" name="id" value="<?= (int)$emp['id'] ?>">
                     <input type="hidden" name="return_to" value="employee">
+                    <input type="hidden" name="is_manager" value="<?= (int)($emp['is_manager'] ?? 0) ?>">
+                    <input type="hidden" name="manager_id" value="<?= (int)($emp['manager_id'] ?? 0) ?>">
 
                     <div class="row g-3 mb-3">
                         <div class="col-12 col-sm-6">
@@ -196,7 +209,7 @@ $departments   = $departments ?? [];
                         <input class="form-control" name="job_title" value="<?= e($emp['job_title'] ?? '') ?>">
                     </div>
 
-                    <div class="row g-3">
+                    <div class="row g-3 mb-3">
                         <div class="col-12 col-sm-6">
                             <label class="form-label">Primary Office / Branch</label>
                             <select class="form-select" name="branch_id">
@@ -209,16 +222,25 @@ $departments   = $departments ?? [];
                             </select>
                         </div>
                         <div class="col-12 col-sm-6">
-                            <label class="form-label">Department</label>
-                            <select class="form-select" name="department_id">
-                                <option value="">Select Department...</option>
-                                <?php foreach ($departments as $d): ?>
-                                    <option value="<?= $d['id'] ?>" <?= (int)$d['id'] === (int)($emp['department_id'] ?? 0) ? 'selected' : '' ?>>
-                                        <?= e($d['name']) ?>
-                                    </option>
-                                <?php endforeach; ?>
+                            <label class="form-label">Work Mode</label>
+                            <select class="form-select" name="work_mode">
+                                <option value="onsite" <?= $wm === 'onsite' ? 'selected' : '' ?>>Onsite / Office</option>
+                                <option value="wfh" <?= $wm === 'wfh' ? 'selected' : '' ?>>Work From Home (WFH)</option>
+                                <option value="hybrid" <?= $wm === 'hybrid' ? 'selected' : '' ?>>Hybrid</option>
                             </select>
                         </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label">Department</label>
+                        <select class="form-select" name="department_id">
+                            <option value="">Select Department...</option>
+                            <?php foreach ($departments as $d): ?>
+                                <option value="<?= $d['id'] ?>" <?= (int)$d['id'] === (int)($emp['department_id'] ?? 0) ? 'selected' : '' ?>>
+                                    <?= e($d['name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                 </div>
                 <div class="modal-footer">

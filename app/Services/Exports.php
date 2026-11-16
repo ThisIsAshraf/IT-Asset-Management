@@ -26,6 +26,7 @@ final class Exports
         'name'             => ['label' => 'Device Name',         'default' => true,  'valuation' => true],
         'category'         => ['label' => 'Category',            'default' => true,  'valuation' => true],
         'branch_code'      => ['label' => 'Branch',              'default' => true,  'valuation' => true],
+        'work_mode'        => ['label' => 'Work Mode',           'default' => true,  'valuation' => false],
         'manufacturer'     => ['label' => 'Make / Model',        'default' => false, 'valuation' => false],
         'serial_number'    => ['label' => 'Serial Number',       'default' => true,  'valuation' => false],
         'condition_status' => ['label' => 'Condition',           'default' => false, 'valuation' => false],
@@ -100,6 +101,13 @@ final class Exports
             'name'             => (string)($r['name'] ?? ''),
             'category'         => (string)($r['category'] ?? ''),
             'branch_code'      => (string)($r['branch_code'] ?? ''),
+            'work_mode'        => !empty($r['assigned_to'])
+                ? match (strtolower(trim((string)($r['work_mode'] ?? 'onsite')))) {
+                    'wfh'    => 'Work From Home (WFH)',
+                    'hybrid' => 'Hybrid',
+                    default  => 'Onsite / Office',
+                }
+                : '—',
             'manufacturer'     => trim(($r['manufacturer'] ?? '') . ' ' . ($r['model'] ?? '')) ?: '—',
             'serial_number'    => (string)($r['serial_number'] ?? '—'),
             'condition_status' => ucfirst((string)($r['condition_status'] ?? '—')),
@@ -128,7 +136,7 @@ final class Exports
     }
 
     /**
-     * Builds standard filter query and parameters from GET input (supports report_type, manager_id & asset_ids).
+     * Builds standard filter query and parameters from GET input (supports report_type, manager_id, employee_id, work_mode & asset_ids).
      */
     public static function buildFilterQuery(): array
     {
@@ -184,6 +192,12 @@ final class Exports
             $params[] = $employeeId;
         }
 
+        $workMode = strtolower(trim((string)($_GET['work_mode'] ?? '')));
+        if (in_array($workMode, ['onsite', 'wfh', 'hybrid'], true)) {
+            $where[]  = 'e.work_mode = ?';
+            $params[] = $workMode;
+        }
+
         $status = trim((string)($_GET['status'] ?? ''));
         if ($status !== '' && in_array($status, ['available', 'assigned', 'maintenance', 'retired', 'missing'], true)) {
             $where[]  = 'a.status = ?';
@@ -200,7 +214,7 @@ final class Exports
         $sql = "SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, c.code AS category_code, c.name AS category,
                        b.code AS branch_code, b.name AS branch_name,
                        a.manufacturer, a.model, a.serial_number, a.unit_cost, a.currency,
-                       a.status, a.condition_status, e.name AS assigned_to, e.employee_code,
+                       a.status, a.condition_status, e.name AS assigned_to, e.employee_code, e.work_mode,
                        mgr.name AS manager_name, mgr.employee_code AS manager_code,
                        d.name AS employee_dept, aa.assigned_at, p.po_number, p.purchase_date, a.created_at
                 FROM assets a

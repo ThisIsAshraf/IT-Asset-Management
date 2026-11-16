@@ -21,6 +21,18 @@ use Throwable;
 final class OrganizationController extends BaseController
 {
     /**
+     * Format a work_mode enum key into a human-readable label.
+     */
+    public static function formatWorkMode(?string $mode): string
+    {
+        return match (strtolower(trim((string)$mode))) {
+            'wfh'    => 'Work From Home (WFH)',
+            'hybrid' => 'Hybrid',
+            default  => 'Onsite / Office',
+        };
+    }
+
+    /**
      * Derive a clean 2-4 letter department code from a department name
      * (e.g., "Information Technology" -> "IT", "Human Resources" -> "HR", "Finance" -> "FIN").
      */
@@ -113,6 +125,10 @@ final class OrganizationController extends BaseController
         $phone     = trim((string)($_POST['phone'] ?? ''));
         $deptId    = (int)($_POST['department_id'] ?? 0) ?: null;
         $branchId  = (int)($_POST['branch_id'] ?? 0) ?: null;
+        $workMode  = strtolower(trim((string)($_POST['work_mode'] ?? 'onsite')));
+        if (!in_array($workMode, ['onsite', 'wfh', 'hybrid'], true)) {
+            $workMode = 'onsite';
+        }
         $jobTitle  = trim((string)($_POST['job_title'] ?? ''));
         $isManager = !empty($_POST['is_manager']) ? 1 : 0;
         $managerId = (int)($_POST['manager_id'] ?? 0) ?: null;
@@ -145,9 +161,9 @@ final class OrganizationController extends BaseController
             }
 
             $stmt = $pdo->prepare('
-             INSERT INTO employees(employee_code, name, email, phone, department_id, branch_id, job_title, is_manager, manager_id, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "active")
-         ');
+                INSERT INTO employees(employee_code, name, email, phone, department_id, branch_id, work_mode, job_title, is_manager, manager_id, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "active")
+            ');
             $stmt->execute([
                 $code,
                 $name,
@@ -155,6 +171,7 @@ final class OrganizationController extends BaseController
                 $phone !== '' ? $phone : null,
                 $deptId,
                 $branchId,
+                $workMode,
                 $jobTitle !== '' ? $jobTitle : null,
                 $isManager,
                 $managerId,
@@ -164,6 +181,7 @@ final class OrganizationController extends BaseController
             audit('create', 'employee', $id, [
                 'employee_code' => $code,
                 'name'          => $name,
+                'work_mode'     => $workMode,
                 'is_manager'    => $isManager,
                 'manager_id'    => $managerId,
             ]);
@@ -188,6 +206,10 @@ final class OrganizationController extends BaseController
         $code      = strtoupper(trim((string)($_POST['employee_code'] ?? '')));
         $name      = trim((string)($_POST['name'] ?? ''));
         $email     = trim((string)($_POST['email'] ?? ''));
+        $workMode  = strtolower(trim((string)($_POST['work_mode'] ?? 'onsite')));
+        if (!in_array($workMode, ['onsite', 'wfh', 'hybrid'], true)) {
+            $workMode = 'onsite';
+        }
         $phone     = trim((string)($_POST['phone'] ?? ''));
         $deptId    = (int)($_POST['department_id'] ?? 0) ?: null;
         $branchId  = (int)($_POST['branch_id'] ?? 0) ?: null;
@@ -221,12 +243,12 @@ final class OrganizationController extends BaseController
             }
 
             $stmt = $pdo->prepare('
-             UPDATE employees
-             SET employee_code = ?, name = ?, email = ?, phone = ?,
-                 department_id = ?, branch_id = ?, job_title = ?,
-                 is_manager = ?, manager_id = ?, status = ?, updated_at = NOW()
-             WHERE id = ?
-         ');
+                UPDATE employees
+                SET employee_code = ?, name = ?, email = ?, phone = ?,
+                    department_id = ?, branch_id = ?, work_mode = ?, job_title = ?,
+                    is_manager = ?, manager_id = ?, status = ?, updated_at = NOW()
+                WHERE id = ?
+            ');
             $stmt->execute([
                 $code,
                 $name,
@@ -234,6 +256,7 @@ final class OrganizationController extends BaseController
                 $phone !== '' ? $phone : null,
                 $deptId,
                 $branchId,
+                $workMode,
                 $jobTitle !== '' ? $jobTitle : null,
                 $isManager,
                 $managerId,
@@ -244,6 +267,7 @@ final class OrganizationController extends BaseController
             audit('update', 'employee', $id, [
                 'employee_code' => $code,
                 'name'          => $name,
+                'work_mode'     => $workMode,
                 'is_manager'    => $isManager,
                 'manager_id'    => $managerId,
                 'status'        => $status,
@@ -280,6 +304,7 @@ final class OrganizationController extends BaseController
             'phone',
             'job_title',
             'branch_code',
+            'work_mode',
             'department_name',
             'is_manager',
             'manager_email_or_code',
@@ -293,6 +318,7 @@ final class OrganizationController extends BaseController
             '+1 555-0101',
             'Head of IT Operations',
             'DHK',
+            'onsite',
             'Information Technology',
             'yes',
             '',
@@ -306,6 +332,7 @@ final class OrganizationController extends BaseController
             '+1 555-0102',
             'Senior Systems Administrator',
             'DHK',
+            'wfh',
             'Information Technology',
             'no',
             'alex.morgan@company.com',
@@ -379,6 +406,15 @@ final class OrganizationController extends BaseController
                 continue;
             }
             $get = static fn(string $key): string => isset($colIdx[$key], $line[$colIdx[$key]]) ? trim((string)$line[$colIdx[$key]]) : '';
+            $rawWm = strtolower($get('work_mode'));
+            if (in_array($rawWm, ['wfh', 'work from home', 'remote', 'home'], true)) {
+                $parsedWm = 'wfh';
+            } elseif (in_array($rawWm, ['hybrid'], true)) {
+                $parsedWm = 'hybrid';
+            } else {
+                $parsedWm = 'onsite';
+            }
+
             $rows[] = [
                 'code'       => strtoupper($get('employee_code')),
                 'name'       => $get('name'),
@@ -386,6 +422,8 @@ final class OrganizationController extends BaseController
                 'phone'      => $get('phone'),
                 'job_title'  => $get('job_title'),
                 'branch'     => $get('branch_code'),
+                'work_mode'  => $parsedWm,
+                'has_wm_col' => isset($colIdx['work_mode']) && $get('work_mode') !== '',
                 'department' => $get('department_name'),
                 'is_manager' => in_array(strtolower($get('is_manager')), ['1', 'yes', 'true', 'y', 'manager'], true) ? 1 : 0,
                 'manager'    => trim($get('manager_email_or_code')),
@@ -443,24 +481,26 @@ final class OrganizationController extends BaseController
                 if ($existingId !== null) {
                     $empId = (int)$existingId;
                     $upd = $pdo->prepare('
-                     UPDATE employees
-                     SET name = ?,
-                         email = COALESCE(NULLIF(?, ""), email),
-                         phone = COALESCE(NULLIF(?, ""), phone),
-                         job_title = COALESCE(NULLIF(?, ""), job_title),
-                         branch_id = COALESCE(?, branch_id),
-                         department_id = COALESCE(?, department_id),
-                         is_manager = GREATEST(is_manager, ?),
-                         status = ?,
-                         updated_at = NOW()
-                     WHERE id = ?
-                 ');
+                        UPDATE employees
+                        SET name = ?,
+                            email = COALESCE(NULLIF(?, ""), email),
+                            phone = COALESCE(NULLIF(?, ""), phone),
+                            job_title = COALESCE(NULLIF(?, ""), job_title),
+                            branch_id = COALESCE(?, branch_id),
+                            work_mode = COALESCE(NULLIF(?, ""), work_mode),
+                            department_id = COALESCE(?, department_id),
+                            is_manager = GREATEST(is_manager, ?),
+                            status = ?,
+                            updated_at = NOW()
+                        WHERE id = ?
+                    ');
                     $upd->execute([
                         $r['name'],
                         $r['email'],
                         $r['phone'],
                         $r['job_title'],
                         $branchId,
+                        $r['has_wm_col'] ? $r['work_mode'] : '',
                         $deptId,
                         $r['is_manager'],
                         $r['status'],
@@ -470,9 +510,9 @@ final class OrganizationController extends BaseController
                 } else {
                     $code = $r['code'] !== '' ? $r['code'] : self::generateEmployeeCode($pdo, $branchId, $deptId);
                     $ins  = $pdo->prepare('
-                     INSERT INTO employees(employee_code, name, email, phone, department_id, branch_id, job_title, is_manager, status)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 ');
+                        INSERT INTO employees(employee_code, name, email, phone, department_id, branch_id, work_mode, job_title, is_manager, status)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ');
                     $ins->execute([
                         $code,
                         $r['name'],
@@ -480,6 +520,7 @@ final class OrganizationController extends BaseController
                         $r['phone'] !== '' ? $r['phone'] : null,
                         $deptId,
                         $branchId,
+                        $r['work_mode'],
                         $r['job_title'] !== '' ? $r['job_title'] : null,
                         $r['is_manager'],
                         $r['status'],
@@ -497,10 +538,10 @@ final class OrganizationController extends BaseController
             foreach ($deferredMgrs as $link) {
                 $ref = $link['ref'];
                 $mStmt = $pdo->prepare('
-                 SELECT id FROM employees
-                 WHERE UPPER(employee_code) = UPPER(?) OR LOWER(email) = LOWER(?)
-                 LIMIT 1
-             ');
+                    SELECT id FROM employees
+                    WHERE UPPER(employee_code) = UPPER(?) OR LOWER(email) = LOWER(?)
+                    LIMIT 1
+                ');
                 $mStmt->execute([$ref, $ref]);
                 $mgrId = (int)$mStmt->fetchColumn();
 
@@ -848,12 +889,13 @@ final class OrganizationController extends BaseController
      */
     private static function buildEmployeeDirectoryQuery(): array
     {
-        $search        = trim((string)($_GET['q'] ?? ''));
-        $roleFilter    = trim((string)($_GET['role'] ?? ''));
-        $branchFilter  = (int)($_GET['branch_id'] ?? 0);
-        $deptFilter    = (int)($_GET['department_id'] ?? 0);
-        $managerFilter = (int)($_GET['manager_id'] ?? 0);
-        $statusFilter  = trim((string)($_GET['status'] ?? ''));
+        $search         = trim((string)($_GET['q'] ?? ''));
+        $roleFilter     = trim((string)($_GET['role'] ?? ''));
+        $branchFilter   = (int)($_GET['branch_id'] ?? 0);
+        $workModeFilter = strtolower(trim((string)($_GET['work_mode'] ?? '')));
+        $deptFilter     = (int)($_GET['department_id'] ?? 0);
+        $managerFilter  = (int)($_GET['manager_id'] ?? 0);
+        $statusFilter   = trim((string)($_GET['status'] ?? ''));
 
         $whereParts = ['1=1'];
         $params     = [];
@@ -873,6 +915,13 @@ final class OrganizationController extends BaseController
         if ($branchFilter > 0) {
             $whereParts[] = 'e.branch_id = ?';
             $params[]     = $branchFilter;
+        }
+
+        if (in_array($workModeFilter, ['onsite', 'wfh', 'hybrid'], true)) {
+            $whereParts[] = 'e.work_mode = ?';
+            $params[]     = $workModeFilter;
+        } else {
+            $workModeFilter = '';
         }
 
         if ($deptFilter > 0) {
@@ -911,6 +960,7 @@ final class OrganizationController extends BaseController
             'q'             => $search,
             'role'          => $roleFilter,
             'branch_id'     => $branchFilter,
+            'work_mode'     => $workModeFilter,
             'department_id' => $deptFilter,
             'manager_id'    => $managerFilter,
             'status'        => $statusFilter,
@@ -918,6 +968,7 @@ final class OrganizationController extends BaseController
 
         return [$sql, $params, $filters];
     }
+
     /**
      * Render the Employee Directory, Managers & Offboarding screen (?page=employees).
      */
@@ -952,6 +1003,7 @@ final class OrganizationController extends BaseController
                 COUNT(*) AS total_count,
                 SUM(CASE WHEN is_manager = 1 THEN 1 ELSE 0 END) AS manager_count,
                 SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_count,
+                SUM(CASE WHEN work_mode = 'wfh' THEN 1 ELSE 0 END) AS wfh_count,
                 (SELECT COUNT(*) FROM asset_assignments WHERE returned_at IS NULL) AS total_assigned_assets
             FROM employees
         ")->fetch(PDO::FETCH_ASSOC) ?: [];
@@ -1016,6 +1068,7 @@ final class OrganizationController extends BaseController
             'q'             => $filters['q'],
             'role'          => $filters['role'],
             'branch_id'     => $filters['branch_id'] ?: '',
+            'work_mode'     => $filters['work_mode'],
             'department_id' => $filters['department_id'] ?: '',
             'manager_id'    => $filters['manager_id'] ?: '',
             'status'        => $filters['status'],
@@ -1069,6 +1122,7 @@ final class OrganizationController extends BaseController
             'Email Address',
             'Phone Number',
             'Branch',
+            'Work Mode',
             'Department',
             'Reporting Manager',
             'Direct Reports',
@@ -1085,6 +1139,7 @@ final class OrganizationController extends BaseController
                 (string)($r['email'] ?? '—'),
                 (string)($r['phone'] ?? '—'),
                 (string)($r['branch_code'] ?? '—'),
+                self::formatWorkMode((string)($r['work_mode'] ?? 'onsite')),
                 (string)($r['department_name'] ?? '—'),
                 !empty($r['manager_name']) ? $r['manager_name'] . ' (' . ($r['manager_code'] ?? '') . ')' : '—',
                 (int)($r['direct_reports'] ?? 0),
@@ -1210,6 +1265,7 @@ final class OrganizationController extends BaseController
                         <th>Designation</th>
                         <th>Email</th>
                         <th>Branch</th>
+                        <th>Work Mode</th>
                         <th>Department</th>
                         <th>Reporting Manager</th>
                         <th>Reports</th>
@@ -1220,7 +1276,7 @@ final class OrganizationController extends BaseController
                 <tbody>
                     <?php if (empty($rows)): ?>
                         <tr>
-                            <td colspan="11" style="text-align:center; padding:12px; color:#777;">No employee records match the selected filters.</td>
+                            <td colspan="12" style="text-align:center; padding:12px; color:#777;">No employee records match the selected filters.</td>
                         </tr>
                     <?php endif; ?>
                     <?php foreach ($rows as $r): ?>
@@ -1231,6 +1287,7 @@ final class OrganizationController extends BaseController
                             <td><?= htmlspecialchars((string)($r['job_title'] ?? '—')) ?></td>
                             <td><?= htmlspecialchars((string)($r['email'] ?? '—')) ?></td>
                             <td><?= htmlspecialchars((string)($r['branch_code'] ?? '—')) ?></td>
+                            <td><?= htmlspecialchars(self::formatWorkMode((string)($r['work_mode'] ?? 'onsite'))) ?></td>
                             <td><?= htmlspecialchars((string)($r['department_name'] ?? '—')) ?></td>
                             <td><?= htmlspecialchars((string)($r['manager_name'] ?? '—')) ?></td>
                             <td style="text-align:center;"><?= (int)($r['direct_reports'] ?? 0) ?></td>
