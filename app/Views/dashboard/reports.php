@@ -610,24 +610,24 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
     </div>
 </div>
 
-<!-- Modal: Print Labels Employee-Wise or Device/Category-Wise -->
+<!-- Modal: Print Labels Employee-Wise, Rule-Wise, or Specific Asset-Wise -->
 <div class="modal fade" id="batchLabelByTargetModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title fw-bold">
-                    <i class="bi bi-qr-code-scan text-primary me-2"></i>Print Labels: Employee-Wise or Device-Wise
+                    <i class="bi bi-qr-code-scan text-primary me-2"></i>Print Labels: Employee, Rule, or Specific Devices
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <!-- Option A: Employee / Location Custodian Wise -->
+                <!-- 1. Employee / Location Custodian Wise -->
                 <div class="p-3 rounded border bg-light mb-3">
                     <label class="form-label fw-bold small text-uppercase text-secondary mb-1">
                         1. Print All Labels Assigned to an Employee / Room Location
                     </label>
                     <p class="small text-secondary mb-2">
-                        Opens the sticker print sheet with every device currently in custody of the selected employee or room location.
+                        Search by employee name, code, or room location to print every sticker currently in their custody.
                     </p>
                     <div class="input-group input-group-sm mb-2">
                         <span class="input-group-text bg-white text-secondary"><i class="bi bi-search"></i></span>
@@ -649,7 +649,6 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                                 ?>
                                 <option value="<?= (int)$emp['id'] ?>"
                                     data-search="<?= e(strtolower($emp['name'] . ' ' . $emp['employee_code'])) ?>"
-                                    data-count="<?= $cnt ?>"
                                     <?= $cnt === 0 ? 'disabled' : '' ?>>
                                     <?= e($empText) ?>
                                 </option>
@@ -662,19 +661,18 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                     <div class="form-text small" id="quickLabelEmployeeMatchInfo"></div>
                 </div>
 
-
-                <!-- Option B: Device Category Wise -->
-                <div class="p-3 rounded border bg-light">
+                <!-- 2. Filter Rule: Device Type + Location + Status (including Retired) -->
+                <div class="p-3 rounded border bg-light mb-3">
                     <label class="form-label fw-bold small text-uppercase text-secondary mb-1">
-                        2. Print Labels by Device Category
+                        2. Print Labels by Filter Rule (Asset Type, Location &amp; Status)
                     </label>
                     <p class="small text-secondary mb-2">
-                        Batch-print all stickers for a specific hardware type (e.g., all Laptops, Cameras, or Monitors), optionally narrowed by branch or status.
+                        Batch-print stickers by hardware type, branch location, and lifecycle status (including Retired devices).
                     </p>
                     <div class="row g-2 mb-2">
-                        <div class="col-12 col-sm-6">
+                        <div class="col-12 col-sm-5">
                             <select class="form-select form-select-sm" id="quickLabelCategorySelect">
-                                <option value="">Select Device Category...</option>
+                                <option value="">All Asset Types / Categories</option>
                                 <?php foreach ($categories as $c): ?>
                                     <option value="<?= (int)$c['id'] ?>"><?= e($c['name']) ?></option>
                                 <?php endforeach; ?>
@@ -682,23 +680,115 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                         </div>
                         <div class="col-6 col-sm-3">
                             <select class="form-select form-select-sm" id="quickLabelBranchSelect">
-                                <option value="">All Branches</option>
+                                <option value="">All Locations</option>
                                 <?php foreach ($branches as $b): ?>
-                                    <option value="<?= (int)$b['id'] ?>"><?= e($b['code']) ?></option>
+                                    <option value="<?= (int)$b['id'] ?>"><?= e($b['code']) ?> — <?= e($b['name']) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-6 col-sm-3">
+                        <div class="col-6 col-sm-4">
                             <select class="form-select form-select-sm" id="quickLabelStatusSelect">
-                                <option value="">Any Status</option>
+                                <option value="">Any Status (All)</option>
                                 <option value="available">Available</option>
                                 <option value="assigned">Assigned</option>
+                                <option value="maintenance">Maintenance</option>
+                                <option value="retired">Retired</option>
+                                <option value="missing">Missing</option>
                             </select>
                         </div>
                     </div>
                     <div class="d-grid">
                         <button type="button" class="btn btn-sm btn-dark fw-semibold" onclick="launchCategoryLabelSheet()">
-                            <i class="bi bi-printer me-1"></i> Print Device Category Labels
+                            <i class="bi bi-printer me-1"></i> Print Matching Rule Labels
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. Search & Pick Specific Individual Devices / Assets -->
+                <div class="p-3 rounded border bg-light">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label fw-bold small text-uppercase text-secondary mb-0">
+                            3. Search &amp; Select Specific Devices / Assets
+                        </label>
+                        <span class="badge text-bg-primary" id="modalPickedAssetBadge">0 selected</span>
+                    </div>
+                    <p class="small text-secondary mb-2">
+                        Search by asset tag, device name, serial number, branch, or status (including Retired) and check specific items to print.
+                    </p>
+                    <div class="row g-2 mb-2">
+                        <div class="col-12 col-sm-6">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-white text-secondary"><i class="bi bi-search"></i></span>
+                                <input type="text" class="form-control" id="modalAssetSearchInput"
+                                    placeholder="Tag, device name, serial..."
+                                    oninput="filterModalAssetList()">
+                            </div>
+                        </div>
+                        <div class="col-6 col-sm-3">
+                            <select class="form-select form-select-sm" id="modalAssetBranchFilter" onchange="filterModalAssetList()">
+                                <option value="">All Branches</option>
+                                <?php foreach ($branches as $b): ?>
+                                    <option value="<?= e(strtolower($b['code'])) ?>"><?= e($b['code']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-3">
+                            <select class="form-select form-select-sm" id="modalAssetStatusFilter" onchange="filterModalAssetList()">
+                                <option value="">All Statuses</option>
+                                <option value="available">Available</option>
+                                <option value="assigned">Assigned</option>
+                                <option value="maintenance">Maintenance</option>
+                                <option value="retired">Retired</option>
+                                <option value="missing">Missing</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="border rounded bg-white p-2 mb-2" style="max-height: 210px; overflow-y: auto;" id="modalAssetChecklist">
+                        <?php foreach ($rows as $mr): ?>
+                            <?php
+                            $mId     = (int)($mr['id'] ?? 0);
+                            $mTag    = (string)($mr['asset_tag'] ?? '');
+                            $mName   = (string)($mr['name'] ?? '');
+                            $mCat    = (string)($mr['category_name'] ?? $mr['category'] ?? '');
+                            $mBranch = (string)($mr['branch_code'] ?? '');
+                            $mSerial = (string)($mr['serial_number'] ?? '');
+                            $mStatus = strtolower(trim((string)($mr['status'] ?? '')));
+                            $mSearch = strtolower(trim("{$mTag} {$mName} {$mCat} {$mBranch} {$mSerial} {$mStatus}"));
+                            ?>
+                            <label class="d-flex align-items-center justify-content-between gap-2 px-2 py-1 border-bottom small modal-asset-item"
+                                style="cursor: pointer;"
+                                data-search="<?= e($mSearch) ?>"
+                                data-branch="<?= e(strtolower($mBranch)) ?>"
+                                data-status="<?= e($mStatus) ?>">
+                                <span class="d-flex align-items-center gap-2 text-truncate">
+                                    <input type="checkbox" class="form-check-input mt-0 modal-asset-cb"
+                                        value="<?= $mId ?>" onchange="updateModalPickedCount()">
+                                    <span class="font-monospace fw-semibold text-primary"><?= e($mTag) ?></span>
+                                    <span class="text-truncate"><?= e($mName) ?></span>
+                                </span>
+                                <span class="d-flex align-items-center gap-1 flex-shrink-0">
+                                    <?php if ($mBranch !== ''): ?>
+                                        <span class="badge text-bg-light border text-dark"><?= e($mBranch) ?></span>
+                                    <?php endif; ?>
+                                    <span class="badge <?= $mStatus === 'retired' ? 'text-bg-secondary' : ($mStatus === 'available' ? 'text-bg-success' : 'text-bg-primary') ?>">
+                                        <?= e(ucfirst($mStatus)) ?>
+                                    </span>
+                                </span>
+                            </label>
+                        <?php endforeach; ?>
+                        <?php if (empty($rows)): ?>
+                            <div class="text-center text-secondary small py-3">No assets loaded in current view.</div>
+                        <?php endif; ?>
+                    </div>
+
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-secondary" onclick="toggleVisibleModalAssets(true)">Select Visible</button>
+                            <button type="button" class="btn btn-outline-secondary" onclick="toggleVisibleModalAssets(false)">Clear</button>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-primary fw-semibold" id="printModalPickedBtn" disabled onclick="launchModalPickedLabels()">
+                            <i class="bi bi-printer me-1"></i> Print Selected Devices
                         </button>
                     </div>
                 </div>
@@ -789,17 +879,55 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
 
     function launchCategoryLabelSheet() {
         const catId = document.getElementById('quickLabelCategorySelect').value;
-        const brId = document.getElementById('quickLabelBranchSelect').value;
-        const st = document.getElementById('quickLabelStatusSelect').value;
-        if (!catId && !brId && !st) {
-            alert('Please select at least a device category, branch, or status.');
+        const branchId = document.getElementById('quickLabelBranchSelect').value;
+        const status = document.getElementById('quickLabelStatusSelect').value;
+        if (!catId && !branchId && !status) {
+            alert('Please select at least one rule (Asset Type, Location, or Status).');
             return;
         }
-        const params = new URLSearchParams();
-        if (catId) params.set('category_id', catId);
-        if (brId) params.set('branch_id', brId);
-        if (st) params.set('status', st);
-        window.open('<?= e($labelSheetBaseUrl) ?>&' + params.toString(), '_blank');
+        let targetUrl = '<?= e($labelSheetBaseUrl) ?>';
+        if (catId) targetUrl += '&category_id=' + encodeURIComponent(catId);
+        if (branchId) targetUrl += '&branch_id=' + encodeURIComponent(branchId);
+        if (status) targetUrl += '&status=' + encodeURIComponent(status);
+        window.open(targetUrl, '_blank');
+    }
+
+    function filterModalAssetList() {
+        const q = (document.getElementById('modalAssetSearchInput')?.value || '').trim().toLowerCase();
+        const branch = (document.getElementById('modalAssetBranchFilter')?.value || '').trim().toLowerCase();
+        const status = (document.getElementById('modalAssetStatusFilter')?.value || '').trim().toLowerCase();
+
+        document.querySelectorAll('.modal-asset-item').forEach(row => {
+            const hay = row.dataset.search || '';
+            const rBr = row.dataset.branch || '';
+            const rSt = row.dataset.status || '';
+            const okQ = (q === '' || hay.includes(q));
+            const okBr = (branch === '' || rBr === branch);
+            const okSt = (status === '' || rSt === status);
+            row.classList.toggle('d-none', !(okQ && okBr && okSt));
+            row.classList.toggle('d-flex', (okQ && okBr && okSt));
+        });
+    }
+
+    function updateModalPickedCount() {
+        const checked = document.querySelectorAll('.modal-asset-cb:checked').length;
+        const badge = document.getElementById('modalPickedAssetBadge');
+        const btn = document.getElementById('printModalPickedBtn');
+        if (badge) badge.textContent = checked + ' selected';
+        if (btn) btn.disabled = (checked === 0);
+    }
+
+    function toggleVisibleModalAssets(state) {
+        document.querySelectorAll('.modal-asset-item:not(.d-none) .modal-asset-cb').forEach(cb => {
+            cb.checked = state;
+        });
+        updateModalPickedCount();
+    }
+
+    function launchModalPickedLabels() {
+        const ids = Array.from(document.querySelectorAll('.modal-asset-cb:checked')).map(cb => cb.value);
+        if (ids.length === 0) return;
+        window.open('<?= e($labelSheetBaseUrl) ?>&ids=' + encodeURIComponent(ids.join(',')), '_blank');
     }
 
     // Label multi-select checkboxes
