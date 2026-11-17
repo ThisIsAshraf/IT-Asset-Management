@@ -1,3 +1,6 @@
+<?php
+$currPrefix = strtoupper(trim((string)($settings['org_id_prefix'] ?? 'NSG'))) ?: 'NSG';
+?>
 <div class="row g-4">
     <div class="col-12 col-lg-8">
         <form method="post" action="<?= url('settings-save') ?>" enctype="multipart/form-data">
@@ -6,15 +9,24 @@
             <input type="hidden" name="return_tab" value="branding">
             <div class="card shadow-sm">
                 <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <h6 class="mb-0 fw-bold">Branding &amp; Sidebar Theme</h6>
+                    <h6 class="mb-0 fw-bold">Branding, ID Prefix &amp; Sidebar Theme</h6>
                     <button type="submit" class="btn btn-sm btn-primary px-3">
                         <i class="bi bi-check2 me-1"></i> Save Branding
                     </button>
                 </div>
                 <div class="card-body">
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold">Application Title</label>
-                        <input class="form-control" name="app_name" value="<?= e($settings['app_name'] ?? 'NSG IT Assets') ?>" required>
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-md-7">
+                            <label class="form-label fw-semibold">Application Title</label>
+                            <input class="form-control" name="app_name" value="<?= e($settings['app_name'] ?? 'NSG IT Assets') ?>" required>
+                        </div>
+                        <div class="col-12 col-md-5">
+                            <label class="form-label fw-semibold">Global Asset &amp; Employee ID Prefix</label>
+                            <input class="form-control font-monospace text-uppercase" id="orgIdPrefixInput" name="org_id_prefix" maxlength="12" pattern="[A-Za-z0-9]+" value="<?= e($currPrefix) ?>" oninput="updateIdPrefixPreview(this.value)" required>
+                            <div class="form-text">
+                                Preview: <code id="assetTagPreview"><?= e($currPrefix) ?>-DHK-100001</code> &middot; <code id="empIdPreview"><?= e($currPrefix) ?>-HQ-GEN-001</code>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="mb-3">
@@ -119,3 +131,10 @@
         </form>
     </div>
 </div>
+<script>
+    function updateIdPrefixPreview(val) {
+        const clean = (val || '').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'NSG';
+        document.getElementById('assetTagPreview').textContent = clean + '-DHK-100001';
+        document.getElementById('empIdPreview').textContent = clean + '-HQ-GEN-001';
+    }
+</script>

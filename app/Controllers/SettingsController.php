@@ -10,7 +10,7 @@ use Throwable;
 /**
  * SettingsController
  *
- * Manages global system configuration, white-label branding, login screen customization,
+ * Manages global system configuration, white-label branding, organization ID prefix,
  * selectable base currency & dynamic exchange rates, Allocation Form styling/templates,
  * Offboarding Clearance Certificate customization, and outgoing SMTP mail dispatch.
  */
@@ -32,8 +32,18 @@ final class SettingsController extends BaseController
         'labels'    => ['label' => 'Label & Sticker Style', 'icon' => 'bi-upc-scan'],
         'smtp'      => ['label' => 'SMTP & Test Email',     'icon' => 'bi-envelope-at'],
         'sso'       => ['label' => 'Google & Microsoft SSO', 'icon' => 'bi-shield-lock'],
-        'backup'    => ['label' => 'Backup & Recovery',      'icon' => 'bi-database-down'],
+        'backup'    => ['label' => 'Backup & Recovery',     'icon' => 'bi-database-down'],
     ];
+
+    /**
+     * Resolve global organization prefix for Asset Tags & Employee IDs (e.g., "NSG").
+     */
+    public static function getIdPrefix(): string
+    {
+        $raw   = function_exists('setting') ? (string)setting('org_id_prefix', 'NSG') : 'NSG';
+        $clean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', trim($raw)) ?? '');
+        return $clean !== '' ? substr($clean, 0, 12) : 'NSG';
+    }
 
     public static function getBaseCurrency(): string
     {
@@ -78,6 +88,7 @@ final class SettingsController extends BaseController
         ");
 
         $defaults = [
+            'org_id_prefix'               => 'NSG',
             'app_name'                    => 'NSG IT Assets',
             'app_logo'                    => '',
             'app_show_logo'               => '1',
@@ -187,8 +198,12 @@ final class SettingsController extends BaseController
         $stmt    = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
         $uid     = self::userId();
 
-        // Section 1: Branding & Theme
+        // Section 1: Branding, Organization ID Prefix & Theme
         if ($section === 'branding' || $section === 'all') {
+            $rawPrefix = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', trim((string)($_POST['org_id_prefix'] ?? 'NSG'))) ?? '');
+            $idPrefix  = $rawPrefix !== '' ? substr($rawPrefix, 0, 12) : 'NSG';
+            $stmt->execute(['org_id_prefix', $idPrefix]);
+
             $stmt->execute(['app_show_logo', !empty($_POST['app_show_logo']) ? '1' : '0']);
             $logoH = max(20, min(140, (int)($_POST['app_logo_height'] ?? 38)));
             $logoW = max(50, min(320, (int)($_POST['app_logo_width'] ?? 170)));
@@ -291,7 +306,7 @@ final class SettingsController extends BaseController
 
         // Section 2: Base Currency & Exchange Rates
         if ($section === 'currency' || $section === 'all') {
-            $baseCurrency = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)($_POST['base_currency'] ?? 'USD'))));
+            $baseCurrency = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)($_POST['base_currency'] ?? 'USD'))) ?? 'USD');
             if ($baseCurrency === '') {
                 $baseCurrency = 'USD';
             }
@@ -302,7 +317,7 @@ final class SettingsController extends BaseController
 
             if (is_array($codes) && is_array($rates)) {
                 foreach ($codes as $idx => $rawCode) {
-                    $iso     = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)$rawCode)));
+                    $iso     = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)$rawCode)) ?? '');
                     $rateVal = isset($rates[$idx]) && is_numeric($rates[$idx]) ? (float)$rates[$idx] : 0.0;
 
                     if ($iso !== '' && $iso !== $baseCurrency && $rateVal > 0) {
@@ -445,6 +460,7 @@ final class SettingsController extends BaseController
                 flash('success', 'Google & Microsoft Sign-In settings saved.');
             }
         }
+
         // Section 7: System Backup
         if ($section === 'backup') {
             $freq = trim((string)($_POST['backup_schedule_freq'] ?? 'daily'));

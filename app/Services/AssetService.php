@@ -18,7 +18,7 @@ use Throwable;
 final class AssetService
 {
     /**
-     * Format: NSG-{BRANCH_CODE}-{CATEGORY_CODE}{5-digit sequence}
+     * Format: {ORG_PREFIX}-{BRANCH_CODE}-{CATEGORY_CODE}{5-digit sequence}
      * Uses a row-level pessimistic lock (`FOR UPDATE`) to prevent duplicate tags under concurrency.
      */
     public static function nextAssetTag(PDO $pdo, int $branchId, int $categoryId): string
@@ -64,7 +64,8 @@ final class AssetService
             ');
             $up->execute([$n, $branchId, $categoryId]);
 
-            $tag = 'NSG-' . strtoupper($r['branch_code']) . '-' . (int)$r['category_code'] . str_pad((string)$n, 5, '0', STR_PAD_LEFT);
+            $prefix = SettingsController::getIdPrefix();
+            $tag    = $prefix . '-' . strtoupper($r['branch_code']) . '-' . (int)$r['category_code'] . str_pad((string)$n, 5, '0', STR_PAD_LEFT);
             $pdo->commit();
             return $tag;
         } catch (Throwable $e) {
