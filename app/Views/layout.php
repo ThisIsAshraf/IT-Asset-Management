@@ -222,10 +222,13 @@
                 <div class="sidebar-brand">
                     <a href="<?= url('dashboard') ?>" class="d-flex align-items-center gap-2 text-white text-decoration-none">
                         <?php
-                        $logoFsPath = ROOT_PATH . '/public/' . ltrim($appLogo ?? '', '/');
-                        if (!empty($appLogo) && file_exists($logoFsPath)):
+                        $showAppLogo = setting('app_show_logo', '1') === '1';
+                        $logoMaxH    = max(20, min(140, (int)setting('app_logo_height', '38')));
+                        $logoMaxW    = max(50, min(320, (int)setting('app_logo_width', '170')));
+                        $logoFsPath  = ROOT_PATH . '/public/' . ltrim($appLogo ?? '', '/');
+                        if ($showAppLogo && !empty($appLogo) && file_exists($logoFsPath)):
                         ?>
-                            <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 38px; max-width: 170px; object-fit: contain;">
+                            <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: <?= $logoMaxH ?>px; max-width: <?= $logoMaxW ?>px; object-fit: contain;">
                         <?php else: ?>
                             <i class="bi bi-cpu fs-4 text-primary"></i>
                             <span class="fw-bold tracking-tight"><?= e($appName) ?></span>

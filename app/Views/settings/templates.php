@@ -112,6 +112,12 @@
                     </button>
                 </div>
                 <div class="card-body">
+                    <div class="mb-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="allocationShowLogo" name="allocation_show_logo" value="1" <?= ($settings['allocation_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>>
+                            <label class="form-check-label fw-semibold" for="allocationShowLogo">Show Company Logo on Allocation Form PDF</label>
+                        </div>
+                    </div>
                     <div class="row g-3 mb-3">
                         <div class="col-12 col-md-6">
                             <label class="form-label fw-semibold">Heading Color</label>

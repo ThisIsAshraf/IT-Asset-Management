@@ -80,6 +80,10 @@ final class SettingsController extends BaseController
         $defaults = [
             'app_name'                    => 'NSG IT Assets',
             'app_logo'                    => '',
+            'app_show_logo'               => '1',
+            'app_logo_height'             => '38',
+            'app_logo_width'              => '170',
+            'allocation_show_logo'        => '1',
             'sidebar_bg'                  => '#1e293b',
             'sidebar_text'                => '#e2e8f0',
             'sidebar_active'              => '#0284c7',
@@ -185,6 +189,12 @@ final class SettingsController extends BaseController
 
         // Section 1: Branding & Theme
         if ($section === 'branding' || $section === 'all') {
+            $stmt->execute(['app_show_logo', !empty($_POST['app_show_logo']) ? '1' : '0']);
+            $logoH = max(20, min(140, (int)($_POST['app_logo_height'] ?? 38)));
+            $logoW = max(50, min(320, (int)($_POST['app_logo_width'] ?? 170)));
+            $stmt->execute(['app_logo_height', (string)$logoH]);
+            $stmt->execute(['app_logo_width', (string)$logoW]);
+
             $brandingKeys = [
                 'app_name',
                 'sidebar_bg',
@@ -311,6 +321,7 @@ final class SettingsController extends BaseController
 
         // Section 3: IT Equipment Allocation Form Design & Email Template
         if ($section === 'allocation' || $section === 'all') {
+            $stmt->execute(['allocation_show_logo', !empty($_POST['allocation_show_logo']) ? '1' : '0']);
             $allocKeys = [
                 'allocation_heading_color',
                 'allocation_label_bg',

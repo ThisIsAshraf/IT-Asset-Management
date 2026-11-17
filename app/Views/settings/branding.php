@@ -32,30 +32,59 @@
                         <input class="form-control" name="login_footer" value="<?= e($settings['login_footer'] ?? 'Authorized Personnel Only. All activities are monitored and audited.') ?>">
                     </div>
 
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold">Current Logo</label>
-                        <div class="d-flex flex-wrap align-items-center gap-3">
-                            <?php
-                            $logoVal      = $settings['app_logo'] ?? '';
-                            $logoDiskPath = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($logoVal, '/\\');
-                            if (!empty($logoVal) && file_exists($logoDiskPath)):
-                            ?>
-                                <div class="p-2 border rounded bg-light">
-                                    <img src="<?= e(ltrim($logoVal, '/')) ?>" alt="Logo" style="max-height: 48px; max-width: 160px; object-fit: contain;">
-                                </div>
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="remove_logo" id="rmLogo" value="1">
-                                    <label class="form-check-label text-danger" for="rmLogo">Remove logo</label>
-                                </div>
-                            <?php else: ?>
-                                <div class="text-secondary small">No logo uploaded. Defaulting to system icon.</div>
-                            <?php endif; ?>
+                    <div class="border rounded p-3 bg-light-subtle mb-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <div class="fw-semibold">Application &amp; Login Logo Display</div>
+                                <small class="text-secondary">Control whether your uploaded logo appears in the sidebar and login screen, along with its max dimensions.</small>
+                            </div>
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" role="switch" id="appShowLogo" name="app_show_logo" value="1" <?= ($settings['app_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>>
+                                <label class="form-check-label fw-semibold" for="appShowLogo">Show Company Logo</label>
+                            </div>
                         </div>
-                    </div>
 
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold">Upload New Logo (PNG, SVG, JPG, WebP)</label>
-                        <input class="form-control" type="file" name="app_logo" accept="image/*">
+                        <div class="row g-3 mb-3">
+                            <div class="col-6 col-md-4">
+                                <label class="form-label small fw-semibold">Logo Max Height (px)</label>
+                                <input type="number" min="20" max="140" class="form-control form-control-sm" name="app_logo_height" value="<?= e($settings['app_logo_height'] ?? '38') ?>" required>
+                            </div>
+                            <div class="col-6 col-md-4">
+                                <label class="form-label small fw-semibold">Logo Max Width (px)</label>
+                                <input type="number" min="50" max="320" class="form-control form-control-sm" name="app_logo_width" value="<?= e($settings['app_logo_width'] ?? '170') ?>" required>
+                            </div>
+                            <div class="col-12 col-md-4 d-flex align-items-end">
+                                <div class="small text-secondary pb-1">Default: 38px &times; 170px</div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold">Current Logo</label>
+                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                <?php
+                                $logoVal      = $settings['app_logo'] ?? '';
+                                $logoDiskPath = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($logoVal, '/\\');
+                                $prevH        = max(20, min(140, (int)($settings['app_logo_height'] ?? 38)));
+                                $prevW        = max(50, min(320, (int)($settings['app_logo_width'] ?? 170)));
+                                if (!empty($logoVal) && file_exists($logoDiskPath)):
+                                ?>
+                                    <div class="p-2 border rounded bg-white">
+                                        <img src="<?= e(ltrim($logoVal, '/')) ?>" alt="Logo" style="max-height: <?= $prevH ?>px; max-width: <?= $prevW ?>px; object-fit: contain;">
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="remove_logo" id="rmLogo" value="1">
+                                        <label class="form-check-label text-danger" for="rmLogo">Remove logo</label>
+                                    </div>
+                                <?php else: ?>
+                                    <div class="text-secondary small">No logo uploaded. Defaulting to system icon + Application Title.</div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="form-label small fw-semibold">Upload New Logo (PNG, SVG, JPG, WebP)</label>
+                            <input class="form-control form-control-sm" type="file" name="app_logo" accept="image/*">
+                        </div>
                     </div>
 
                     <div class="row g-3 pt-2">

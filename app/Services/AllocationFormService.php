@@ -149,12 +149,13 @@ final class AllocationFormService
         $logoWidth  = max(60, min(320, (int)setting('allocation_logo_width', '190')));
         $footerNote = trim((string)setting('allocation_footer_note', ''));
 
+        $showLogo    = setting('allocation_show_logo', '1') === '1';
         $logoDataUri = '';
         $appLogo     = (string)setting('app_logo', '');
         $logoPath    = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($appLogo, '/\\');
-        if ($appLogo !== '' && file_exists($logoPath) && is_file($logoPath)) {
+        if ($showLogo && $appLogo !== '' && file_exists($logoPath) && is_file($logoPath)) {
             $ext         = strtolower(pathinfo($logoPath, PATHINFO_EXTENSION));
-            $mime        = $ext === 'svg' ? 'image/svg+xml' : ($ext === 'png' ? 'image/png' : 'image/jpeg');
+            $mime        = $ext === 'svg' ? 'image/svg+xml' : ($ext === 'png' ? 'image/png' : ($ext === 'webp' ? 'image/webp' : 'image/jpeg'));
             $logoDataUri = 'data:' . $mime . ';base64,' . base64_encode((string)file_get_contents($logoPath));
         }
 
@@ -446,20 +447,16 @@ final class AllocationFormService
         <body>
             <table class="header-table">
                 <tr>
-                    <td style="width: 70%;">
+                    <td style="width: <?= $logoDataUri !== '' ? '70%' : '100%' ?>;">
                         <div class="doc-title">
                             <?= $formType === 'multi' ? 'IT EQUIPMENT ALLOCATION FORM (MULTI-ITEM)' : 'IT EQUIPMENT ALLOCATION FORM' ?>
                         </div>
                     </td>
-                    <td style="width: 30%; text-align: right;">
-                        <?php if ($logoDataUri !== ''): ?>
+                    <?php if ($logoDataUri !== ''): ?>
+                        <td style="width: 30%; text-align: right;">
                             <img src="<?= $logoDataUri ?>" style="height: <?= $logoHeight ?>px; max-width: <?= $logoWidth ?>px;">
-                        <?php else: ?>
-                            <div style="background:#b91c1c;color:#fff;font-weight:bold;padding:6px 12px;display:inline-block;font-size:11pt;line-height:1.1;">
-                                NOOR<br><span style="font-size:6.5pt;letter-spacing:1px;">STAFFING GROUP</span>
-                            </div>
-                        <?php endif; ?>
-                    </td>
+                        </td>
+                    <?php endif; ?>
                 </tr>
             </table>
 
