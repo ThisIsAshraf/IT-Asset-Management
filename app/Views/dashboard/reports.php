@@ -45,7 +45,9 @@ $branches           = $branches ?? [];
 $categories         = $categories ?? [];
 $managers           = $managers ?? [];
 $employees          = $employees ?? [];
+$baseCurrency       = $baseCurrency ?? \App\Controllers\SettingsController::getBaseCurrency();
 $totalCost          = (float)($totalCost ?? 0.0);
+$totalBookValue     = (float)($totalBookValue ?? $totalCost);
 $availCount         = (int)($availCount ?? 0);
 $assignCount        = (int)($assignCount ?? 0);
 $maintCount         = (int)($maintCount ?? 0);
@@ -108,8 +110,17 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
     <div class="col-12 col-md-6 col-xl">
         <div class="card shadow-sm h-100 border-start border-4 border-info">
             <div class="card-body py-2.5 px-3">
-                <div class="text-secondary small fw-medium">Total Inventory Value</div>
-                <div class="fs-4 fw-bold text-dark">$<?= number_format($totalCost, 2) ?></div>
+                <div class="text-secondary small fw-medium">
+                    <?= $reportType === 'decommission' ? 'Retired Write-Off Cost' : 'Active Net Book Value' ?>
+                </div>
+                <div class="fs-4 fw-bold text-dark">
+                    <?= e($baseCurrency ?? 'USD') ?> <?= number_format($reportType === 'decommission' ? $totalCost : ($totalBookValue ?? $totalCost), 2) ?>
+                </div>
+                <?php if ($reportType !== 'decommission'): ?>
+                    <div class="text-secondary" style="font-size: 0.72rem;">
+                        Initial Cost: <?= e($baseCurrency ?? 'USD') ?> <?= number_format($totalCost, 2) ?>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     </div>

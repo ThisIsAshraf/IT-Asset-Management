@@ -45,9 +45,9 @@ final class DashboardReportController extends BaseController
         $damagedCount = (int)$pdo->query("SELECT COUNT(*) FROM assets WHERE condition_status = 'damaged' AND status NOT IN ('retired', 'missing')")->fetchColumn();
 
         // Financial valuation (active fleet only: excludes retired & missing assets)
-        $baseCurrency    = SettingsController::getBaseCurrency();
-        $rates           = SettingsController::getCurrencyRates();
-        $costRows        = $pdo->query("
+        $baseCurrency = SettingsController::getBaseCurrency();
+        $rates        = SettingsController::getCurrencyRates();
+        $costRows     = $pdo->query("
             SELECT a.unit_cost, a.currency, a.condition_status, a.useful_life_months,
                    a.created_at, c.code AS category_code, p.purchase_date
             FROM assets a
@@ -225,6 +225,9 @@ final class DashboardReportController extends BaseController
             ORDER BY e.name ASC
         ")->fetchAll(PDO::FETCH_ASSOC);
 
+        $baseCurrency = SettingsController::getBaseCurrency();
+        $rates        = SettingsController::getCurrencyRates();
+
         $reportType   = Exports::getReportType();
         $reportTypes  = Exports::REPORT_TYPES;
         $allColumns   = Exports::AVAILABLE_COLUMNS;
@@ -237,6 +240,7 @@ final class DashboardReportController extends BaseController
         $allRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         $totalCost      = 0.0;
+        $totalBookValue = 0.0;
         $availCount     = 0;
         $assignCount    = 0;
         $maintCount     = 0;
@@ -246,11 +250,41 @@ final class DashboardReportController extends BaseController
         $byWorkMode     = [];
         $byManufacturer = [];
 
+        $includeInactiveVal = ($reportType === 'decommission') || in_array((string)($_GET['status'] ?? ''), ['retired', 'missing'], true);
+
         foreach ($allRows as $r) {
-            if (!empty($r['unit_cost'])) {
-                $totalCost += (float)$r['unit_cost'];
-            }
             $st = (string)($r['status'] ?? '');
+
+            if (!empty($r['unit_cost']) && (float)$r['unit_cost'] > 0) {
+                $isActiveRow = !in_array($st, ['retired', 'missing'], true);
+                if ($includeInactiveVal || $isActiveRow) {
+                    $rawCost    = (float)$r['unit_cost'];
+                    $curr       = strtoupper(trim((string)($r['currency'] ?: $baseCurrency)));
+                    $startDate  = $r['purchase_date'] ?: $r['created_at'];
+                    $customLife = !empty($r['useful_life_months']) ? (int)$r['useful_life_months'] : null;
+
+                    $dep = DepreciationService::calculate(
+                        $rawCost,
+                        $startDate,
+                        (int)$r['category_code'],
+                        (string)($r['condition_status'] ?? 'good'),
+                        $customLife
+                    );
+                    $rawBookVal = (float)$dep['current_value'];
+
+                    if ($curr === $baseCurrency) {
+                        $totalCost      += $rawCost;
+                        $totalBookValue += $rawBookVal;
+                    } elseif (isset($rates[$curr]) && $rates[$curr] > 0) {
+                        $totalCost      += ($rawCost / $rates[$curr]);
+                        $totalBookValue += ($rawBookVal / $rates[$curr]);
+                    } else {
+                        $totalCost      += $rawCost;
+                        $totalBookValue += $rawBookVal;
+                    }
+                }
+            }
+
             if ($st === 'available') {
                 $availCount++;
             } elseif ($st === 'assigned') {
@@ -342,7 +376,9 @@ final class DashboardReportController extends BaseController
             'categories'        => $categories,
             'managers'          => $managers,
             'employees'         => $employees,
+            'baseCurrency'      => $baseCurrency,
             'totalCost'         => $totalCost,
+            'totalBookValue'    => $totalBookValue,
             'availCount'        => $availCount,
             'assignCount'       => $assignCount,
             'maintCount'        => $maintCount,

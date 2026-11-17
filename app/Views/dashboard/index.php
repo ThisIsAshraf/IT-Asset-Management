@@ -290,7 +290,6 @@ $resolveCatVisual = static function (string $name): array {
             </div>
         </div>
     </div>
-
     <div class="col-12 col-sm-6 col-xl-3">
         <div class="card kpi-hero-card variant-amber shadow-sm h-100">
             <div class="card-body p-3 p-md-4">
@@ -307,6 +306,7 @@ $resolveCatVisual = static function (string $name): array {
             </div>
         </div>
     </div>
+
 </div>
 
 <!-- 2. Interactive Category-Wise Stock & Lifecycle Matrix (Cards + Table Switcher) -->
