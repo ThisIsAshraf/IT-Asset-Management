@@ -119,6 +119,7 @@ final class Router
         'purchase-create'        => [CatalogProcurementController::class, 'createPurchase'],
         'category-create'        => [CatalogProcurementController::class, 'createCategory'],
         'category-toggle'        => [CatalogProcurementController::class, 'toggleCategory'],
+        'category-lifespan'      => [CatalogProcurementController::class, 'updateCategoryLifespan'],
         'spec-def-create'        => [CatalogProcurementController::class, 'createSpecDef'],
         'spec-def-delete'        => [CatalogProcurementController::class, 'deleteSpecDef'],
 

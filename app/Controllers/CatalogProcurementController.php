@@ -65,6 +65,9 @@ final class CatalogProcurementController extends BaseController
             $stmt->execute([$code, $name, $desc !== '' ? $desc : null]);
 
             $id = (int)$pdo->lastInsertId();
+            $lifeMonths = max(1, min(360, (int)($_POST['useful_months'] ?? \App\Services\DepreciationService::getDefaultLifeMonths($code))));
+            $sStmt = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+            $sStmt->execute(['category_lifespan_' . $code, (string)$lifeMonths]);
             audit('create', 'category', $id, ['code' => $code, 'name' => $name]);
             flash('success', "Category [{$code} - {$name}] created.");
         } catch (Throwable $e) {
@@ -89,6 +92,28 @@ final class CatalogProcurementController extends BaseController
 
         audit('toggle_status', 'category', $id);
         flash('success', 'Category status updated.');
+        redirect(url('categories'));
+    }
+
+    /**
+     * Update depreciation useful lifespan (in months) for a category (?page=category-lifespan).
+     */
+    public static function updateCategoryLifespan(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $pdo        = self::db();
+        $code       = (int)($_POST['code'] ?? -1);
+        $lifeMonths = max(1, min(360, (int)($_POST['useful_months'] ?? 36)));
+
+        if ($code >= 0 && $code <= 9) {
+            $stmt = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+            $stmt->execute(['category_lifespan_' . $code, (string)$lifeMonths]);
+
+            audit('update_lifespan', 'category', $code, ['useful_months' => $lifeMonths]);
+            flash('success', "Depreciation lifespan for Category Code {$code} updated to {$lifeMonths} months.");
+        }
+
         redirect(url('categories'));
     }
 

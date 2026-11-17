@@ -20,6 +20,11 @@ $categories = $categories ?? [];
                         <input class="form-control" name="name" placeholder="e.g. Tablet" required>
                     </div>
                     <div class="mb-3">
+                        <label class="form-label">Depreciation Lifespan (Months)</label>
+                        <input class="form-control" type="number" min="1" max="360" name="useful_months" value="36" required>
+                        <div class="form-text">Useful life for straight-line depreciation (e.g., 36 = 3 yrs, 60 = 5 yrs).</div>
+                    </div>
+                    <div class="mb-3">
                         <label class="form-label">Description (Optional)</label>
                         <textarea class="form-control" name="description" rows="2"></textarea>
                     </div>
@@ -30,14 +35,14 @@ $categories = $categories ?? [];
     </div>
     <div class="col-lg-8">
         <div class="card shadow-sm">
-            <div class="card-header bg-white fw-bold">Registered Categories</div>
+            <div class="card-header bg-white fw-bold">Registered Categories &amp; Depreciation Lifespans</div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead>
                         <tr>
                             <th>Code</th>
                             <th>Category Name</th>
-                            <th>Description</th>
+                            <th>Lifespan (Months)</th>
                             <th>Custom Specs</th>
                             <th>Total Assets</th>
                             <th>Status</th>
@@ -46,10 +51,26 @@ $categories = $categories ?? [];
                     </thead>
                     <tbody>
                         <?php foreach ($categories as $c): ?>
+                            <?php $currLife = \App\Services\DepreciationService::getUsefulLifeMonths((int)$c['code']); ?>
                             <tr>
                                 <td><span class="badge text-bg-primary fs-6"><?= $c['code'] ?></span></td>
-                                <td class="fw-semibold"><?= e($c['name']) ?></td>
-                                <td class="text-secondary small"><?= e($c['description'] ?? '—') ?></td>
+                                <td>
+                                    <div class="fw-semibold"><?= e($c['name']) ?></div>
+                                    <?php if (!empty($c['description'])): ?>
+                                        <div class="text-secondary small"><?= e($c['description']) ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <form method="post" action="<?= url('category-lifespan') ?>" class="d-flex align-items-center gap-1" style="max-width: 150px;">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="code" value="<?= (int)$c['code'] ?>">
+                                        <input type="number" min="1" max="360" name="useful_months" value="<?= $currLife ?>" class="form-control form-control-sm text-center font-monospace" title="Useful life in months">
+                                        <button type="submit" class="btn btn-sm btn-outline-primary" title="Save Lifespan">
+                                            <i class="bi bi-check2"></i>
+                                        </button>
+                                    </form>
+                                    <div class="text-secondary" style="font-size: 0.7rem;"><?= round($currLife / 12, 1) ?> yrs</div>
+                                </td>
                                 <td>
                                     <a href="<?= url('category-fields', ['id' => $c['id']]) ?>" class="btn btn-sm btn-outline-primary">
                                         <?= $c['spec_count'] ?> Fields &raquo;
