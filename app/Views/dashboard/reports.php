@@ -629,13 +629,29 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                     <p class="small text-secondary mb-2">
                         Opens the sticker print sheet with every device currently in custody of the selected employee or room location.
                     </p>
+                    <div class="input-group input-group-sm mb-2">
+                        <span class="input-group-text bg-white text-secondary"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control" id="quickLabelEmployeeSearch"
+                            placeholder="Search employee name, ID, or room..."
+                            oninput="filterQuickLabelEmployees(this.value)">
+                        <button type="button" class="btn btn-outline-secondary" title="Clear search"
+                            onclick="document.getElementById('quickLabelEmployeeSearch').value=''; filterQuickLabelEmployees('');">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                    </div>
                     <div class="input-group input-group-sm">
                         <select class="form-select" id="quickLabelEmployeeSelect">
                             <option value="">Select Employee or Location Custodian...</option>
                             <?php foreach ($employees as $emp): ?>
-                                <?php $cnt = (int)($emp['active_assets_count'] ?? 0); ?>
-                                <option value="<?= (int)$emp['id'] ?>" <?= $cnt === 0 ? 'disabled' : '' ?>>
-                                    <?= e($emp['name']) ?> (<?= e($emp['employee_code']) ?>) — <?= $cnt ?> device<?= $cnt === 1 ? '' : 's' ?>
+                                <?php
+                                $cnt     = (int)($emp['active_assets_count'] ?? 0);
+                                $empText = $emp['name'] . ' (' . $emp['employee_code'] . ') — ' . $cnt . ' device' . ($cnt === 1 ? '' : 's');
+                                ?>
+                                <option value="<?= (int)$emp['id'] ?>"
+                                    data-search="<?= e(strtolower($emp['name'] . ' ' . $emp['employee_code'])) ?>"
+                                    data-count="<?= $cnt ?>"
+                                    <?= $cnt === 0 ? 'disabled' : '' ?>>
+                                    <?= e($empText) ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -643,7 +659,9 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                             <i class="bi bi-printer me-1"></i> Print Labels
                         </button>
                     </div>
+                    <div class="form-text small" id="quickLabelEmployeeMatchInfo"></div>
                 </div>
+
 
                 <!-- Option B: Device Category Wise -->
                 <div class="p-3 rounded border bg-light">
@@ -724,6 +742,39 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
         if (hiddenTab) hiddenTab.value = tabName;
         if (tabName === 'analytics') {
             renderAnalyticsCharts();
+        }
+    }
+
+    function filterQuickLabelEmployees(query) {
+        const q = (query || '').trim().toLowerCase();
+        const select = document.getElementById('quickLabelEmployeeSelect');
+        const infoEl = document.getElementById('quickLabelEmployeeMatchInfo');
+        if (!select) return;
+
+        let visibleCount = 0;
+        let firstEnabledMatch = null;
+
+        Array.from(select.options).forEach((opt, idx) => {
+            if (idx === 0) return;
+            const hay = opt.dataset.search || opt.textContent.toLowerCase();
+            const matched = (q === '' || hay.includes(q));
+            opt.hidden = !matched;
+            if (matched) {
+                visibleCount++;
+                if (!opt.disabled && !firstEnabledMatch) {
+                    firstEnabledMatch = opt;
+                }
+            }
+        });
+
+        if (q !== '' && firstEnabledMatch) {
+            select.value = firstEnabledMatch.value;
+        } else if (q === '') {
+            select.value = '';
+        }
+
+        if (infoEl) {
+            infoEl.textContent = q === '' ? '' : (visibleCount + ' matching custodian' + (visibleCount === 1 ? '' : 's'));
         }
     }
 
