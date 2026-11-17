@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Database;
-
 use App\Controllers\SettingsController;
 use PDO;
 use Throwable;
@@ -78,7 +77,7 @@ final class AssetService
 
     /**
      * Register a new asset, assign its permanent tag, handle optional base currency conversion,
-     * store optional previous asset tag, save custom category specs, and log an audit event.
+     * store optional previous asset tag & custom useful lifespan, save custom category specs, and log an audit event.
      */
     public static function create(array $d, int $userId): int
     {
@@ -113,15 +112,18 @@ final class AssetService
             }
         }
 
-        $prevTag    = trim((string)($d['previous_asset_tag'] ?? ''));
-        $purchaseId = (isset($d['purchase_id']) && (int)$d['purchase_id'] > 0) ? (int)$d['purchase_id'] : null;
+        $prevTag          = trim((string)($d['previous_asset_tag'] ?? ''));
+        $purchaseId       = (isset($d['purchase_id']) && (int)$d['purchase_id'] > 0) ? (int)$d['purchase_id'] : null;
+        $usefulLifeMonths = (isset($d['useful_life_months']) && $d['useful_life_months'] !== '' && (int)$d['useful_life_months'] > 0)
+            ? max(1, min(360, (int)$d['useful_life_months']))
+            : null;
 
         $s = $pdo->prepare('
             INSERT INTO assets(
                 asset_tag, previous_asset_tag, name, branch_id, category_id, purchase_id,
-                unit_cost, currency, manufacturer, model, serial_number,
+                unit_cost, currency, useful_life_months, manufacturer, model, serial_number,
                 status, condition_status, notes, created_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "available", ?, ?, ?, NOW(), NOW())
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "available", ?, ?, ?, NOW(), NOW())
         ');
 
         $s->execute([
@@ -133,6 +135,7 @@ final class AssetService
             $purchaseId,
             $unitCost,
             $currency,
+            $usefulLifeMonths,
             !empty(trim((string)($d['manufacturer'] ?? ''))) ? trim((string)$d['manufacturer']) : null,
             !empty(trim((string)($d['model'] ?? ''))) ? trim((string)$d['model']) : null,
             !empty(trim((string)($d['serial_number'] ?? ''))) ? trim((string)$d['serial_number']) : null,
@@ -161,12 +164,13 @@ final class AssetService
         audit('create', 'asset', $id, [
             'asset_tag'          => $tag,
             'previous_asset_tag' => $prevTag !== '' ? $prevTag : null,
+            'useful_life_months' => $usefulLifeMonths,
         ]);
         return $id;
     }
 
     /**
-     * Update an existing asset's editable fields (including Previous Asset Tag).
+     * Update an existing asset's editable fields (including Previous Asset Tag & custom lifespan).
      */
     public static function update(int $id, array $d, int $userId): void
     {
@@ -183,9 +187,12 @@ final class AssetService
         $unitCost     = (isset($d['unit_cost']) && $d['unit_cost'] !== '' && is_numeric($d['unit_cost']))
             ? (float)$d['unit_cost']
             : null;
-        $currency     = strtoupper(trim((string)($d['currency'] ?? $baseCurrency))) ?: $baseCurrency;
-        $condition    = $d['condition_status'] ?? 'good';
-        $notes        = trim((string)($d['notes'] ?? ''));
+        $currency         = strtoupper(trim((string)($d['currency'] ?? $baseCurrency))) ?: $baseCurrency;
+        $usefulLifeMonths = (isset($d['useful_life_months']) && $d['useful_life_months'] !== '' && (int)$d['useful_life_months'] > 0)
+            ? max(1, min(360, (int)$d['useful_life_months']))
+            : null;
+        $condition = $d['condition_status'] ?? 'good';
+        $notes     = trim((string)($d['notes'] ?? ''));
 
         if ($id <= 0 || $name === '' || $branchId <= 0 || $categoryId <= 0) {
             throw new \InvalidArgumentException('Asset Name, Branch, and Category are required.');
@@ -211,6 +218,7 @@ final class AssetService
                 serial_number = ?,
                 unit_cost = ?,
                 currency = ?,
+                useful_life_months = ?,
                 condition_status = ?,
                 notes = ?,
                 updated_at = NOW()
@@ -227,6 +235,7 @@ final class AssetService
             $serialNumber !== '' ? $serialNumber : null,
             $unitCost,
             $currency,
+            $usefulLifeMonths,
             $condition,
             $notes !== '' ? $notes : null,
             $id,
@@ -240,6 +249,7 @@ final class AssetService
             'serial_number'      => $serialNumber,
             'unit_cost'          => $unitCost,
             'currency'           => $currency,
+            'useful_life_months' => $usefulLifeMonths,
             'updated_by'         => $userId,
         ]);
     }

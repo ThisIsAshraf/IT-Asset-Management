@@ -110,7 +110,11 @@ final class Exports
                 : '—',
             'manufacturer'     => trim(($r['manufacturer'] ?? '') . ' ' . ($r['model'] ?? '')) ?: '—',
             'serial_number'    => (string)($r['serial_number'] ?? '—'),
-            'condition_status' => ucfirst((string)($r['condition_status'] ?? '—')),
+            'condition_status' => match (strtolower(trim((string)($r['condition_status'] ?? '')))) {
+                'fair'  => 'Refurbished / Fair',
+                ''      => '—',
+                default => ucfirst((string)$r['condition_status']),
+            },
             'assigned_to'      => !empty($r['assigned_to'])
                 ? $r['assigned_to'] . (!empty($r['employee_code']) ? ' (' . $r['employee_code'] . ')' : '')
                 : 'In Stock',
@@ -213,7 +217,7 @@ final class Exports
 
         $sql = "SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, c.code AS category_code, c.name AS category,
                        b.code AS branch_code, b.name AS branch_name,
-                       a.manufacturer, a.model, a.serial_number, a.unit_cost, a.currency,
+                       a.manufacturer, a.model, a.serial_number, a.unit_cost, a.currency, a.useful_life_months,
                        a.status, a.condition_status, e.name AS assigned_to, e.employee_code, e.work_mode,
                        mgr.name AS manager_name, mgr.employee_code AS manager_code,
                        d.name AS employee_dept, aa.assigned_at, p.po_number, p.purchase_date, a.created_at
@@ -365,9 +369,16 @@ final class Exports
         while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
             $dep = null;
             if ($needsDep) {
-                $cost      = (float)($r['unit_cost'] ?? 0);
-                $startDate = $r['purchase_date'] ?: $r['created_at'];
-                $dep       = DepreciationService::calculate($cost, $startDate, (int)$r['category_code']);
+                $cost       = (float)($r['unit_cost'] ?? 0);
+                $startDate  = $r['purchase_date'] ?: $r['created_at'];
+                $customLife = !empty($r['useful_life_months']) ? (int)$r['useful_life_months'] : null;
+                $dep        = DepreciationService::calculate(
+                    $cost,
+                    $startDate,
+                    (int)$r['category_code'],
+                    (string)($r['condition_status'] ?? 'good'),
+                    $customLife
+                );
             }
 
             $line = [];
@@ -500,9 +511,16 @@ final class Exports
                         <?php
                         $dep = null;
                         if ($needsDep) {
-                            $cost      = (float)($r['unit_cost'] ?? 0);
-                            $startDate = $r['purchase_date'] ?: $r['created_at'];
-                            $dep       = DepreciationService::calculate($cost, $startDate, (int)$r['category_code']);
+                            $cost       = (float)($r['unit_cost'] ?? 0);
+                            $startDate  = $r['purchase_date'] ?: $r['created_at'];
+                            $customLife = !empty($r['useful_life_months']) ? (int)$r['useful_life_months'] : null;
+                            $dep        = DepreciationService::calculate(
+                                $cost,
+                                $startDate,
+                                (int)$r['category_code'],
+                                (string)($r['condition_status'] ?? 'good'),
+                                $customLife
+                            );
                         }
                         ?>
                         <tr>

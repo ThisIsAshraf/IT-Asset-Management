@@ -51,7 +51,7 @@ $categories = $categories ?? [];
                     </thead>
                     <tbody>
                         <?php foreach ($categories as $c): ?>
-                            <?php $currLife = \App\Services\DepreciationService::getUsefulLifeMonths((int)$c['code']); ?>
+                            <?php $currLife = \App\Services\DepreciationService::getCategoryLifeMonths((int)$c['code']); ?>
                             <tr>
                                 <td><span class="badge text-bg-primary fs-6"><?= $c['code'] ?></span></td>
                                 <td>

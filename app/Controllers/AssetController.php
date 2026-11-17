@@ -12,7 +12,7 @@ use PDO;
 
 /**
  * AssetController
- * 
+ *
  * Handles asset detail rendering, new asset registration, inline asset metadata editing,
  * and live multi-currency conversions based on SettingsController exchange rates.
  */
@@ -49,10 +49,17 @@ final class AssetController extends BaseController
             return;
         }
 
-        // 2. Calculate straight-line depreciation
-        $cost      = (float)($a['unit_cost'] ?? 0);
-        $startDate = $a['purchase_date'] ?: $a['created_at'];
-        $deprec    = DepreciationService::calculate($cost, $startDate, (int)$a['category_code']);
+        // 2. Calculate straight-line depreciation (respects condition & per-asset lifespan override)
+        $cost       = (float)($a['unit_cost'] ?? 0);
+        $startDate  = $a['purchase_date'] ?: $a['created_at'];
+        $customLife = !empty($a['useful_life_months']) ? (int)$a['useful_life_months'] : null;
+        $deprec     = DepreciationService::calculate(
+            $cost,
+            $startDate,
+            (int)$a['category_code'],
+            (string)($a['condition_status'] ?? 'good'),
+            $customLife
+        );
 
         // 3. Fetch disposal record (if retired/disposed)
         $dispStmt = $pdo->prepare('SELECT d.*, u.name AS user_name FROM asset_disposals d JOIN users u ON u.id = d.authorized_by WHERE d.asset_id = ?');
@@ -232,9 +239,6 @@ final class AssetController extends BaseController
         return $primary;
     }
 
-    /**
-     * Render the Asset Register list view (?page=assets).
-     */
     /**
      * Render the paginated Asset Register list view (?page=assets).
      */

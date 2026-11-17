@@ -14,10 +14,10 @@
  */
 $currStatus = strtolower(trim((string)($a['status'] ?? 'available')));
 $stages = [
-    'registered'  => ['label' => 'Registered',  'icon' => 'bi-plus-circle',      'done' => true, 'active' => false],
-    'available'   => ['label' => 'In Stock',    'icon' => 'bi-box-seam',         'done' => in_array($currStatus, ['available', 'assigned', 'maintenance', 'retired', 'missing'], true), 'active' => $currStatus === 'available'],
-    'assigned'    => ['label' => 'Assigned',    'icon' => 'bi-person-check',     'done' => in_array($currStatus, ['assigned', 'retired'], true), 'active' => $currStatus === 'assigned'],
-    'maintenance' => ['label' => 'Maintenance', 'icon' => 'bi-tools',            'done' => $currStatus === 'maintenance', 'active' => $currStatus === 'maintenance'],
+    'registered'  => ['label' => 'Registered',  'icon' => 'bi-plus-circle',  'done' => true, 'active' => false],
+    'available'   => ['label' => 'In Stock',    'icon' => 'bi-box-seam',     'done' => in_array($currStatus, ['available', 'assigned', 'maintenance', 'retired', 'missing'], true), 'active' => $currStatus === 'available'],
+    'assigned'    => ['label' => 'Assigned',    'icon' => 'bi-person-check', 'done' => in_array($currStatus, ['assigned', 'retired'], true), 'active' => $currStatus === 'assigned'],
+    'maintenance' => ['label' => 'Maintenance', 'icon' => 'bi-tools',        'done' => $currStatus === 'maintenance', 'active' => $currStatus === 'maintenance'],
     'retired'     => ['label' => $currStatus === 'missing' ? 'Missing' : 'Decommissioned', 'icon' => 'bi-archive', 'done' => in_array($currStatus, ['retired', 'missing'], true), 'active' => in_array($currStatus, ['retired', 'missing'], true)],
 ];
 ?>
@@ -68,7 +68,9 @@ $stages = [
             </div>
             <div class="col-6 col-md-4">
                 <div class="text-secondary small">Condition</div>
-                <div class="text-capitalize fw-medium"><?= e($a['condition_status']) ?></div>
+                <div class="text-capitalize fw-medium">
+                    <?= ($a['condition_status'] ?? '') === 'fair' ? 'Refurbished / Fair' : e($a['condition_status']) ?>
+                </div>
             </div>
             <div class="col-12 col-sm-6 col-md-4">
                 <div class="text-secondary small">Current Custody</div>
@@ -161,11 +163,14 @@ $stages = [
     </div>
 </div>
 
-<!-- Straight-Line Depreciation & Valuation Card (Always Visible) -->
+<!-- Straight-Line Depreciation & Valuation Card -->
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
         <span><i class="bi bi-graph-down-arrow text-primary me-1"></i> Straight-Line Depreciation &amp; Valuation</span>
-        <span class="badge bg-secondary"><?= (int)$deprec['useful_months'] ?> Months Lifespan</span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="badge text-bg-light border text-dark"><?= e($deprec['policy_basis'] ?? 'Category Standard') ?></span>
+            <span class="badge bg-secondary"><?= (int)$deprec['useful_months'] ?> Months Lifespan</span>
+        </div>
     </div>
     <div class="card-body">
         <?php if ($deprec['initial_cost'] > 0.0): ?>
@@ -188,7 +193,8 @@ $stages = [
                 </div>
             </div>
             <div class="text-secondary small mb-1">
-                Depreciation Progress: <strong><?= $deprec['depreciated_pct'] ?>%</strong> (Asset Age: <?= $deprec['age_months'] ?> of <?= $deprec['useful_months'] ?> months)
+                Depreciation Progress: <strong><?= $deprec['depreciated_pct'] ?>%</strong>
+                (Age: <?= $deprec['age_months'] ?> of <?= $deprec['useful_months'] ?> months · Salvage Floor: <?= (int)($deprec['salvage_pct'] ?? 10) ?>%)
             </div>
             <div class="progress" style="height: 10px;">
                 <div class="progress-bar bg-warning" role="progressbar" style="width: <?= $deprec['depreciated_pct'] ?>%;"></div>
@@ -665,11 +671,11 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-4">
+                        <div class="col-6 col-md-3">
                             <label class="form-label fw-semibold">Unit Cost</label>
                             <input class="form-control" type="number" step="0.01" name="unit_cost" value="<?= e($a['unit_cost'] ?? '') ?>">
                         </div>
-                        <div class="col-4">
+                        <div class="col-6 col-md-3">
                             <label class="form-label fw-semibold">Currency</label>
                             <select class="form-select" name="currency">
                                 <?php foreach (array_keys($currencyRates) as $currCode): ?>
@@ -679,14 +685,18 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-4">
+                        <div class="col-6 col-md-3">
                             <label class="form-label fw-semibold">Condition</label>
                             <select class="form-select" name="condition_status">
                                 <option value="new" <?= ($a['condition_status'] ?? '') === 'new' ? 'selected' : '' ?>>New</option>
                                 <option value="good" <?= ($a['condition_status'] ?? '') === 'good' ? 'selected' : '' ?>>Good</option>
-                                <option value="fair" <?= ($a['condition_status'] ?? '') === 'fair' ? 'selected' : '' ?>>Fair</option>
+                                <option value="fair" <?= ($a['condition_status'] ?? '') === 'fair' ? 'selected' : '' ?>>Refurbished / Fair</option>
                                 <option value="damaged" <?= ($a['condition_status'] ?? '') === 'damaged' ? 'selected' : '' ?>>Damaged</option>
                             </select>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label fw-semibold">Lifespan (Mo)</label>
+                            <input class="form-control" type="number" min="1" max="360" name="useful_life_months" value="<?= e($a['useful_life_months'] ?? '') ?>" placeholder="Auto">
                         </div>
                     </div>
 

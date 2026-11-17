@@ -7,6 +7,7 @@
  */
 $baseCurrency  = \App\Controllers\SettingsController::getBaseCurrency();
 $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
+$preselectedCatId = (int)($_GET['category_id'] ?? 0);
 ?>
 <div class="card shadow-sm">
     <div class="card-body">
@@ -31,7 +32,9 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                     <select class="form-select" name="category_id" id="assetCategorySelector" onchange="fetchCategorySpecs(this.value)" required>
                         <option value="">Select Category...</option>
                         <?php foreach ($cats as $c): ?>
-                            <option value="<?= $c['id'] ?>"><?= e($c['name']) ?> (Code: <?= $c['code'] ?>)</option>
+                            <option value="<?= $c['id'] ?>" <?= $preselectedCatId === (int)$c['id'] ? 'selected' : '' ?>>
+                                <?= e($c['name']) ?> (Code: <?= $c['code'] ?>)
+                            </option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -68,14 +71,19 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-3">
                     <label class="form-label">Initial Condition</label>
                     <select class="form-select" name="condition_status">
-                        <option value="new">New</option>
-                        <option value="good" selected>Good</option>
-                        <option value="fair">Fair</option>
-                        <option value="damaged">Damaged</option>
+                        <option value="new">New (100% Lifespan)</option>
+                        <option value="good" selected>Good (100% Lifespan)</option>
+                        <option value="fair">Refurbished / Fair (67% Lifespan)</option>
+                        <option value="damaged">Damaged (50% Lifespan)</option>
                     </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Lifespan Override <span class="text-secondary small">(Months)</span></label>
+                    <input class="form-control" type="number" min="1" max="360" name="useful_life_months" placeholder="Auto (e.g. 18 or 24)">
+                    <div class="form-text">Leave blank to use condition/category policy.</div>
                 </div>
 
                 <div class="col-12 d-none" id="convertToBaseWrapper">
@@ -113,7 +121,7 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                     <textarea class="form-control" name="notes" rows="2"></textarea>
                 </div>
                 <div class="col-12">
-                    <button class="btn btn-primary">Register Asset & Generate Unique Tag</button>
+                    <button class="btn btn-primary">Register Asset &amp; Generate Unique Tag</button>
                 </div>
             </div>
         </form>
@@ -203,4 +211,11 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
             })
             .catch(() => container.classList.add('d-none'));
     }
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const catSel = document.getElementById('assetCategorySelector');
+        if (catSel && catSel.value) {
+            fetchCategorySpecs(catSel.value);
+        }
+    });
 </script>

@@ -1,0 +1,2 @@
+ALTER TABLE `assets`
+  ADD COLUMN IF NOT EXISTS `useful_life_months` SMALLINT UNSIGNED NULL DEFAULT NULL AFTER `currency`;
