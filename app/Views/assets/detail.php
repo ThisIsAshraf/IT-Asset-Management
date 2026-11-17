@@ -12,6 +12,14 @@
  * @var array $employees
  * @var array $assetAuditLogs
  */
+$currStatus = strtolower(trim((string)($a['status'] ?? 'available')));
+$stages = [
+    'registered'  => ['label' => 'Registered',  'icon' => 'bi-plus-circle',      'done' => true, 'active' => false],
+    'available'   => ['label' => 'In Stock',    'icon' => 'bi-box-seam',         'done' => in_array($currStatus, ['available', 'assigned', 'maintenance', 'retired', 'missing'], true), 'active' => $currStatus === 'available'],
+    'assigned'    => ['label' => 'Assigned',    'icon' => 'bi-person-check',     'done' => in_array($currStatus, ['assigned', 'retired'], true), 'active' => $currStatus === 'assigned'],
+    'maintenance' => ['label' => 'Maintenance', 'icon' => 'bi-tools',            'done' => $currStatus === 'maintenance', 'active' => $currStatus === 'maintenance'],
+    'retired'     => ['label' => $currStatus === 'missing' ? 'Missing' : 'Decommissioned', 'icon' => 'bi-archive', 'done' => in_array($currStatus, ['retired', 'missing'], true), 'active' => in_array($currStatus, ['retired', 'missing'], true)],
+];
 ?>
 <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3 mb-3">
     <div>
@@ -41,6 +49,7 @@
     </div>
 </div>
 
+<!-- Primary Asset Summary Card -->
 <div class="card shadow-sm mb-4">
     <div class="card-body">
         <div class="row g-3">
@@ -54,7 +63,7 @@
                 <?php endif; ?>
             </div>
             <div class="col-6 col-md-4">
-                <div class="text-secondary small">Status</div>
+                <div class="text-secondary small">Lifecycle Status</div>
                 <div><?= status_badge($a['status']) ?></div>
             </div>
             <div class="col-6 col-md-4">
@@ -107,13 +116,59 @@
     </div>
 </div>
 
-<?php if ($deprec['initial_cost'] > 0.0): ?>
-    <div class="card shadow-sm mb-4">
-        <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <span>Straight-Line Depreciation &amp; Valuation</span>
-            <span class="badge bg-secondary"><?= $deprec['useful_months'] ?> Months Lifespan</span>
+<!-- Asset Lifecycle Status & Stage Tracker -->
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="bi bi-arrow-repeat text-primary me-1"></i> Asset Lifecycle Status</span>
+        <div class="d-flex align-items-center gap-2 small fw-normal text-secondary">
+            <span>Registered: <strong class="text-dark"><?= e(format_dt($a['created_at'])) ?></strong></span>
+            <span>&middot;</span>
+            <span>Age: <strong class="text-dark"><?= (int)$deprec['age_months'] ?> mo</strong></span>
         </div>
-        <div class="card-body">
+    </div>
+    <div class="card-body">
+        <div class="row g-2 text-center">
+            <?php foreach ($stages as $stKey => $st): ?>
+                <?php
+                $badgeStyle = 'border bg-light text-secondary';
+                if ($st['active']) {
+                    $badgeStyle = in_array($currStatus, ['retired', 'missing'], true)
+                        ? 'border-danger bg-danger-subtle text-danger-emphasis fw-bold'
+                        : ($currStatus === 'maintenance'
+                            ? 'border-warning bg-warning-subtle text-warning-emphasis fw-bold'
+                            : 'border-primary bg-primary-subtle text-primary-emphasis fw-bold');
+                } elseif ($st['done']) {
+                    $badgeStyle = 'border-success-subtle bg-success-subtle text-success-emphasis';
+                }
+                ?>
+                <div class="col-6 col-md">
+                    <div class="p-2 rounded-3 <?= $badgeStyle ?>">
+                        <i class="bi <?= e($st['icon']) ?> d-block fs-5 mb-1"></i>
+                        <div class="small"><?= e($st['label']) ?></div>
+                        <div style="font-size: 0.68rem;">
+                            <?php if ($st['active']): ?>
+                                Current Stage
+                            <?php elseif ($st['done']): ?>
+                                Completed
+                            <?php else: ?>
+                                —
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+</div>
+
+<!-- Straight-Line Depreciation & Valuation Card (Always Visible) -->
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span><i class="bi bi-graph-down-arrow text-primary me-1"></i> Straight-Line Depreciation &amp; Valuation</span>
+        <span class="badge bg-secondary"><?= (int)$deprec['useful_months'] ?> Months Lifespan</span>
+    </div>
+    <div class="card-body">
+        <?php if ($deprec['initial_cost'] > 0.0): ?>
             <div class="row g-3 mb-3">
                 <div class="col-6 col-md-3">
                     <div class="text-secondary small">Initial Asset Cost</div>
@@ -133,14 +188,26 @@
                 </div>
             </div>
             <div class="text-secondary small mb-1">
-                Depreciation Progress: <?= $deprec['depreciated_pct'] ?>% (Asset Age: <?= $deprec['age_months'] ?> of <?= $deprec['useful_months'] ?> months)
+                Depreciation Progress: <strong><?= $deprec['depreciated_pct'] ?>%</strong> (Asset Age: <?= $deprec['age_months'] ?> of <?= $deprec['useful_months'] ?> months)
             </div>
             <div class="progress" style="height: 10px;">
                 <div class="progress-bar bg-warning" role="progressbar" style="width: <?= $deprec['depreciated_pct'] ?>%;"></div>
             </div>
-        </div>
+        <?php else: ?>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div>
+                    <div class="fw-semibold text-dark">Purchase Cost Not Recorded</div>
+                    <div class="small text-secondary">
+                        This asset has no unit cost entered yet (Age: <strong><?= (int)$deprec['age_months'] ?></strong> of <strong><?= (int)$deprec['useful_months'] ?></strong> months). Add a unit cost to compute live book value and monthly depreciation.
+                    </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editAssetModal">
+                    <i class="bi bi-currency-dollar me-1"></i> Set Unit Cost
+                </button>
+            </div>
+        <?php endif; ?>
     </div>
-<?php endif; ?>
+</div>
 
 <?php if ($disposal): ?>
     <div class="card shadow-sm mb-4 border-danger">
@@ -530,6 +597,7 @@
         </div>
     </div>
 </div>
+
 <!-- Edit Asset Details Modal -->
 <?php
 $editCats      = \App\Database::pdo()->query('SELECT id, name, code FROM asset_categories WHERE is_active = 1 ORDER BY code ASC')->fetchAll();
