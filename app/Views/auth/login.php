@@ -9,6 +9,12 @@
 /** @var bool $googleEnabled */
 /** @var bool $msEnabled */
 /** @var bool $hasLogo */
+
+$showLoginLogo = setting('app_show_logo', '1') === '1' && !empty($hasLogo);
+$loginLogoH    = max(24, min(140, (int)round((int)setting('app_logo_height', '38') * 1.25)));
+$loginLogoW    = max(60, min(320, (int)round((int)setting('app_logo_width', '170') * 1.15)));
+$mobileLogoH   = max(20, min(120, (int)round((int)setting('app_logo_height', '38') * 1.1)));
+$mobileLogoW   = max(50, min(280, (int)round((int)setting('app_logo_width', '170') * 1.05)));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -140,8 +146,8 @@
         <div class="col-lg-6 d-none d-lg-flex auth-brand-side">
             <div>
                 <div class="d-flex align-items-center gap-3 mb-5">
-                    <?php if ($hasLogo): ?>
-                        <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 48px; max-width: 200px; object-fit: contain;">
+                    <?php if ($showLoginLogo): ?>
+                        <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: <?= $loginLogoH ?>px; max-width: <?= $loginLogoW ?>px; object-fit: contain;">
                     <?php else: ?>
                         <i class="bi bi-cpu fs-2 text-primary"></i>
                         <span class="fs-4 fw-bold tracking-tight text-white"><?= e($appName) ?></span>
@@ -170,8 +176,8 @@
         <div class="col-12 col-lg-6 auth-form-side">
             <div class="auth-box">
                 <div class="d-lg-none text-center mb-4">
-                    <?php if ($hasLogo): ?>
-                        <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: 44px; max-width: 180px; object-fit: contain;">
+                    <?php if ($showLoginLogo): ?>
+                        <img src="<?= e(ltrim($appLogo, '/')) ?>" alt="Logo" style="max-height: <?= $mobileLogoH ?>px; max-width: <?= $mobileLogoW ?>px; object-fit: contain;">
                     <?php else: ?>
                         <h4 class="fw-bold text-dark"><?= e($appName) ?></h4>
                     <?php endif; ?>
