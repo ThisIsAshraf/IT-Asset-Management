@@ -294,11 +294,11 @@ $resolveCatVisual = static function (string $name): array {
     <div class="col-12 col-sm-6 col-xl-3">
         <div class="card kpi-hero-card variant-amber shadow-sm h-100">
             <div class="card-body p-3 p-md-4">
-                <div class="small text-white-50 fw-semibold mb-1">Fleet Valuation</div>
+                <div class="small text-white-50 fw-semibold mb-1">Active Fleet Net Book Value</div>
                 <div class="fs-2 fw-bold mb-2 text-truncate"><?= e($baseCurrency) ?> <?= number_format($totalFleetValue, 0) ?></div>
                 <div class="d-flex justify-content-between small text-white-50 mb-1">
-                    <span>Maint. / Missing: <?= $counts['maintenance'] + $counts['missing'] ?></span>
-                    <span><?= $maintenancePct ?>%</span>
+                    <span>Initial Cost: <?= e($baseCurrency) ?> <?= number_format($totalInitialCost ?? $totalFleetValue, 0) ?></span>
+                    <span>Maint./Miss: <?= $counts['maintenance'] + $counts['missing'] ?></span>
                 </div>
                 <div class="kpi-progress">
                     <div class="kpi-progress-bar" style="width: <?= max(6, $maintenancePct) ?>%; background: #fbbf24;"></div>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Services\DepreciationService;
 use App\Services\Exports;
 use App\Services\NotificationService;
 use PDO;
@@ -41,20 +42,49 @@ final class DashboardReportController extends BaseController
             $counts[$k] = (int)$pdo->query($q)->fetchColumn();
         }
 
-        // Financial valuation & utilization metrics
+        $damagedCount = (int)$pdo->query("SELECT COUNT(*) FROM assets WHERE condition_status = 'damaged' AND status NOT IN ('retired', 'missing')")->fetchColumn();
+
+        // Financial valuation (active fleet only: excludes retired & missing assets)
         $baseCurrency    = SettingsController::getBaseCurrency();
         $rates           = SettingsController::getCurrencyRates();
-        $costRows        = $pdo->query('SELECT unit_cost, currency FROM assets WHERE unit_cost IS NOT NULL AND unit_cost > 0')->fetchAll(PDO::FETCH_ASSOC);
-        $totalFleetValue = 0.0;
+        $costRows        = $pdo->query("
+            SELECT a.unit_cost, a.currency, a.condition_status, a.useful_life_months,
+                   a.created_at, c.code AS category_code, p.purchase_date
+            FROM assets a
+            JOIN asset_categories c ON c.id = a.category_id
+            LEFT JOIN purchases p ON p.id = a.purchase_id
+            WHERE a.status NOT IN ('retired', 'missing')
+              AND a.unit_cost IS NOT NULL
+              AND a.unit_cost > 0
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        $totalInitialCost = 0.0;
+        $totalFleetValue  = 0.0; // Net Depreciated Book Value
+
         foreach ($costRows as $cr) {
-            $amt  = (float)$cr['unit_cost'];
-            $curr = strtoupper(trim((string)($cr['currency'] ?: $baseCurrency)));
+            $rawCost    = (float)$cr['unit_cost'];
+            $curr       = strtoupper(trim((string)($cr['currency'] ?: $baseCurrency)));
+            $startDate  = $cr['purchase_date'] ?: $cr['created_at'];
+            $customLife = !empty($cr['useful_life_months']) ? (int)$cr['useful_life_months'] : null;
+
+            $dep = DepreciationService::calculate(
+                $rawCost,
+                $startDate,
+                (int)$cr['category_code'],
+                (string)($cr['condition_status'] ?? 'good'),
+                $customLife
+            );
+            $rawBookVal = (float)$dep['current_value'];
+
             if ($curr === $baseCurrency) {
-                $totalFleetValue += $amt;
+                $totalInitialCost += $rawCost;
+                $totalFleetValue  += $rawBookVal;
             } elseif (isset($rates[$curr]) && $rates[$curr] > 0) {
-                $totalFleetValue += ($amt / $rates[$curr]);
+                $totalInitialCost += ($rawCost / $rates[$curr]);
+                $totalFleetValue  += ($rawBookVal / $rates[$curr]);
             } else {
-                $totalFleetValue += $amt;
+                $totalInitialCost += $rawCost;
+                $totalFleetValue  += $rawBookVal;
             }
         }
 
@@ -146,18 +176,20 @@ final class DashboardReportController extends BaseController
         $alerts = NotificationService::getActiveAlerts();
 
         self::view('dashboard/index', [
-            'counts'          => $counts,
-            'totalFleetValue' => $totalFleetValue,
-            'baseCurrency'    => $baseCurrency,
-            'utilizationPct'  => $utilizationPct,
-            'availablePct'    => $availablePct,
-            'maintenancePct'  => $maintenancePct,
-            'monthLabels'     => $monthLabels,
-            'monthCounts'     => $monthCounts,
-            'catRows'         => $catRows,
-            'branchRows'      => $branchRows,
-            'recentAssets'    => $recentAssets,
-            'alerts'          => $alerts,
+            'counts'           => $counts,
+            'damagedCount'     => $damagedCount,
+            'totalInitialCost' => $totalInitialCost,
+            'totalFleetValue'  => $totalFleetValue,
+            'baseCurrency'     => $baseCurrency,
+            'utilizationPct'   => $utilizationPct,
+            'availablePct'     => $availablePct,
+            'maintenancePct'   => $maintenancePct,
+            'monthLabels'      => $monthLabels,
+            'monthCounts'      => $monthCounts,
+            'catRows'          => $catRows,
+            'branchRows'       => $branchRows,
+            'recentAssets'     => $recentAssets,
+            'alerts'           => $alerts,
         ], 'Dashboard');
     }
 
