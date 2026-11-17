@@ -205,7 +205,7 @@ final class AssetController extends BaseController
      * Format an asset's unit cost along with automatic approximate conversions
      * using the configured Base Currency and exchange rate table in System Settings.
      */
-    public static function formatCurrencyDisplay(?float $amount, string $currency): string
+    public static function formatCurrencyDisplay(?float $amount, string $currency, bool $inline = true): string
     {
         if ($amount === null || $amount <= 0) {
             return '—';
@@ -216,27 +216,40 @@ final class AssetController extends BaseController
         $rates    = SettingsController::getCurrencyRates();
         $primary  = e($currency . ' ' . number_format($amount, 2));
 
-        // Case 1: Stored in Base Currency -> show conversion into all configured secondary currencies
-        if ($currency === $base) {
-            $conversions = [];
-            foreach ($rates as $code => $rate) {
-                if ($code !== $base && $rate > 0) {
-                    $conversions[] = number_format($amount * $rate, 2) . ' ' . e($code);
-                }
-            }
-            if (!empty($conversions)) {
-                return $primary . ' <span class="text-secondary small">(≈ ' . implode(' / ', $conversions) . ')</span>';
-            }
+        // Respect global Multi-Currency Display toggle in Site Settings -> Currency & Rates
+        if (!SettingsController::isMultiCurrencyEnabled()) {
             return $primary;
         }
 
-        // Case 2: Stored in a configured foreign currency -> show Base Currency equivalent
-        if (isset($rates[$currency]) && $rates[$currency] > 0) {
-            $baseEquivalent = number_format($amount / $rates[$currency], 2);
-            return $primary . ' <span class="text-secondary small">(≈ ' . $baseEquivalent . ' ' . e($base) . ')</span>';
+        // Convert primary amount into Base Currency first
+        $amountInBase = null;
+        if ($currency === $base) {
+            $amountInBase = $amount;
+        } elseif (isset($rates[$currency]) && $rates[$currency] > 0) {
+            $amountInBase = $amount / $rates[$currency];
         }
 
-        return $primary;
+        if ($amountInBase === null) {
+            return $primary;
+        }
+
+        // Convert into EVERY other configured currency in the system
+        $conversions = [];
+        foreach ($rates as $code => $rate) {
+            if ($code !== $currency && $rate > 0) {
+                $conversions[] = number_format($amountInBase * $rate, 2) . ' ' . e($code);
+            }
+        }
+
+        if (empty($conversions)) {
+            return $primary;
+        }
+
+        $joined = implode(' / ', $conversions);
+        if ($inline) {
+            return $primary . ' <span class="text-secondary small">(≈ ' . $joined . ')</span>';
+        }
+        return $primary . '<div class="text-secondary fw-normal" style="font-size: 0.75rem;">≈ ' . $joined . '</div>';
     }
 
     /**

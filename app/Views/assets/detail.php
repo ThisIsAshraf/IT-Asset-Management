@@ -177,19 +177,19 @@ $stages = [
             <div class="row g-3 mb-3">
                 <div class="col-6 col-md-3">
                     <div class="text-secondary small">Initial Asset Cost</div>
-                    <div class="fs-6 fs-md-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['initial_cost'], 2) ?></div>
+                    <div class="fs-6 fs-md-5 fw-bold"><?= \App\Controllers\AssetController::formatCurrencyDisplay((float)$deprec['initial_cost'], $a['currency'] ?? 'USD', false) ?></div>
                 </div>
                 <div class="col-6 col-md-3">
                     <div class="text-secondary small">Current Book Value</div>
-                    <div class="fs-6 fs-md-5 fw-bold text-success"><?= e($a['currency']) ?> <?= number_format($deprec['current_value'], 2) ?></div>
+                    <div class="fs-6 fs-md-5 fw-bold text-success"><?= \App\Controllers\AssetController::formatCurrencyDisplay((float)$deprec['current_value'], $a['currency'] ?? 'USD', false) ?></div>
                 </div>
                 <div class="col-6 col-md-3">
                     <div class="text-secondary small">Accumulated Depreciation</div>
-                    <div class="fs-6 fs-md-5 fw-bold text-danger"><?= e($a['currency']) ?> <?= number_format($deprec['accumulated'], 2) ?></div>
+                    <div class="fs-6 fs-md-5 fw-bold text-danger"><?= \App\Controllers\AssetController::formatCurrencyDisplay((float)$deprec['accumulated'], $a['currency'] ?? 'USD', false) ?></div>
                 </div>
                 <div class="col-6 col-md-3">
                     <div class="text-secondary small">Monthly Rate</div>
-                    <div class="fs-6 fs-md-5 fw-bold"><?= e($a['currency']) ?> <?= number_format($deprec['monthly_rate'], 2) ?>/mo</div>
+                    <div class="fs-6 fs-md-5 fw-bold"><?= \App\Controllers\AssetController::formatCurrencyDisplay((float)$deprec['monthly_rate'], $a['currency'] ?? 'USD', false) ?></div>
                 </div>
             </div>
             <div class="text-secondary small mb-1">

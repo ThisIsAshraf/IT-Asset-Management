@@ -18,6 +18,12 @@ $currencyRates = $currencyRates ?? ['USD' => 1.00];
                         <small class="text-secondary">Select your primary accounting Base Currency and define rates relative to <strong>1 <span class="base-curr-label"><?= e($baseCurrency) ?></span></strong>.</small>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="form-check form-switch mb-0 me-1" title="Show converted equivalents in all configured currencies across assets, depreciation, and reports">
+                            <input class="form-check-input" type="checkbox" role="switch" id="showMultiCurrencySwitch"
+                                name="show_multi_currency" value="1"
+                                <?= \App\Controllers\SettingsController::isMultiCurrencyEnabled() ? 'checked' : '' ?>>
+                            <label class="form-check-label small fw-semibold" for="showMultiCurrencySwitch">Multi-Currency Display</label>
+                        </div>
                         <div class="input-group input-group-sm" style="width: auto;">
                             <label class="input-group-text fw-semibold" for="baseCurrencySelect">Base</label>
                             <select class="form-select form-select-sm font-monospace fw-bold" name="base_currency" id="baseCurrencySelect" onchange="handleBaseCurrencyChange(this.value)" style="min-width: 84px;">

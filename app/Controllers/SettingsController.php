@@ -74,6 +74,11 @@ final class SettingsController extends BaseController
         return $rates;
     }
 
+    public static function isMultiCurrencyEnabled(): bool
+    {
+        return (string)setting('show_multi_currency', '1') === '1';
+    }
+
     public static function index(): void
     {
         self::requireRoles(['Super Admin']);
@@ -328,6 +333,8 @@ final class SettingsController extends BaseController
 
             $stmt->execute(['base_currency', $baseCurrency]);
             $stmt->execute(['currency_rates', json_encode($rateMap)]);
+            $showMulti = !empty($_POST['show_multi_currency']) ? '1' : '0';
+            $stmt->execute(['show_multi_currency', $showMulti]);
 
             if ($section === 'currency') {
                 flash('success', "Currency settings saved (Base Currency: {$baseCurrency}).");

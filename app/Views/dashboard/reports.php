@@ -423,12 +423,29 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                                         </td>
                                     <?php elseif ($colKey === 'status'): ?>
                                         <td><?= status_badge($r['status']) ?></td>
+                                    <?php elseif ($colKey === 'unit_cost'): ?>
+                                        <?php $rawCost = isset($r['unit_cost']) && is_numeric($r['unit_cost']) ? (float)$r['unit_cost'] : 0.0; ?>
+                                        <td class="text-nowrap">
+                                            <?= $rawCost > 0
+                                                ? \App\Controllers\AssetController::formatCurrencyDisplay($rawCost, (string)($r['currency'] ?? $baseCurrency), false)
+                                                : e(Exports::formatCellPlain($r, $colKey, $dep)) ?>
+                                        </td>
                                     <?php elseif ($colKey === 'book_value'): ?>
-                                        <td class="text-nowrap fw-bold text-success"><?= e(Exports::formatCellPlain($r, $colKey, $dep)) ?></td>
+                                        <?php $rawBook = is_array($dep) && isset($dep['current_value']) ? (float)$dep['current_value'] : 0.0; ?>
+                                        <td class="text-nowrap fw-bold text-success">
+                                            <?= $rawBook > 0
+                                                ? \App\Controllers\AssetController::formatCurrencyDisplay($rawBook, (string)($r['currency'] ?? $baseCurrency), false)
+                                                : e(Exports::formatCellPlain($r, $colKey, $dep)) ?>
+                                        </td>
                                     <?php elseif ($colKey === 'accum_deprec'): ?>
-                                        <td class="text-nowrap text-danger"><?= e(Exports::formatCellPlain($r, $colKey, $dep)) ?></td>
+                                        <?php $rawAccum = is_array($dep) && isset($dep['accumulated']) ? (float)$dep['accumulated'] : 0.0; ?>
+                                        <td class="text-nowrap text-danger">
+                                            <?= $rawAccum > 0
+                                                ? \App\Controllers\AssetController::formatCurrencyDisplay($rawAccum, (string)($r['currency'] ?? $baseCurrency), false)
+                                                : e(Exports::formatCellPlain($r, $colKey, $dep)) ?>
+                                        </td>
                                     <?php else: ?>
-                                        <td class="<?= in_array($colKey, ['unit_cost', 'assigned_at', 'created_at'], true) ? 'text-nowrap' : '' ?>">
+                                        <td class="<?= in_array($colKey, ['assigned_at', 'created_at'], true) ? 'text-nowrap' : '' ?>">
                                             <?= e(Exports::formatCellPlain($r, $colKey, $dep)) ?>
                                         </td>
                                     <?php endif; ?>
