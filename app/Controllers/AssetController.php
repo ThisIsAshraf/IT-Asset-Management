@@ -290,9 +290,12 @@ final class AssetController extends BaseController
 
         $whereSql = implode(' AND ', $whereParts);
 
-        // Pagination setup
-        $perPage     = 50;
-        $currentPage = max(1, (int)($_GET['p'] ?? 1));
+
+        // Pagination setup (minimum 10, selectable 10 / 20 / 50 / 100)
+        $allowedPerPage = [10, 20, 50, 100];
+        $rawPerPage     = (int)($_GET['per_page'] ?? 10);
+        $perPage        = in_array($rawPerPage, $allowedPerPage, true) ? $rawPerPage : 10;
+        $currentPage    = max(1, (int)($_GET['p'] ?? 1));
 
         $countStmt = $pdo->prepare("
             SELECT COUNT(*)
