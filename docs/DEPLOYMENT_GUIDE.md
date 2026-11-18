@@ -4,24 +4,25 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 
 ---
 
-## 1. System Specifications & PSR-4 Directory Layout
+## 1. System Specifications & PSR-4 MVC Directory Layout
 
 - **Application Root:** `/var/www/nsg_asset`
 - **Public Web Document Root:** `/var/www/nsg_asset/public`
 - **Application Architecture (`App\` PSR-4 mapped to `app/`):**
-  - `app/Controllers/` — HTTP request handlers & RBAC enforcement (`AssetController`, `AssignmentController`, `AllocationController`, `OrganizationController`, `DashboardReportController`, `SettingsController`, etc.)
-  - `app/Services/` — Transactional business logic, PDF/Excel generation, SMTP, & OAuth (`AssetService`, `AllocationFormService`, `ImportService`, `Exports`, `UploadService`, etc.)
-  - `app/Views/` — Decoupled PHP presentation templates organized 1-to-1 by domain (`assets/`, `assignments/`, `allocations/`, `auth/`, `catalog/`, `dashboard/`, `import/`, `inventory/`, `labels/`, `maintenance/`, `operations/`, `organization/`, `scanner/`, `settings/`)
+  - `app/Controllers/` — Thin HTTP request controllers, input validation & RBAC guards (`AssetController`, `AssignmentController`, `AllocationController`, `AssetOperationController`, `CatalogProcurementController`, `DashboardReportController`, `InventoryAuditController`, `MaintenanceController`, `OrganizationController`, `SettingsController`, `AuthController`, `ImportController`, `LabelController`, `ScannerApiController`, `BaseController`)
+  - `app/Models/` — Dedicated SQL data-access & transactional repository layer (`AssetModel`, `AssignmentModel`, `AllocationModel`, `AssetOperationModel`, `CatalogProcurementModel`, `DashboardReportModel`, `InventoryAuditModel`, `MaintenanceModel`, `OrganizationModel`)
+  - `app/Services/` — Domain business logic, PDF/Excel generation, SMTP, OAuth & storage (`AssetService`, `AllocationFormService`, `BackupService`, `BarcodeService`, `DepreciationService`, `Exports`, `ImportService`, `NotificationService`, `OAuthService`, `UploadService`)
+  - `app/Views/` — Decoupled PHP presentation templates organized 1-to-1 by domain (`allocations/`, `assets/`, `assignments/`, `auth/`, `catalog/`, `dashboard/`, `import/`, `inventory/`, `labels/`, `maintenance/`, `operations/`, `organization/`, `scanner/`, `settings/`, plus `layout.php`)
   - `app/` Core Infrastructure — `Router.php` (declarative GET/POST route tables), `Database.php`, `Auth.php`, `bootstrap.php`, `helpers.php`
-  - `database/migrations/` — Versioned SQL schema migrations tracked via `scripts/migrate.php`
-  - `scripts/` — CLI utilities (`migrate.php`, `send_digest.php`, `smoke_test.php`, `seed_demo_data.php`, `clear_db_except_users.php`, `create_admin.php`, `backup.php`)
+  - `database/migrations/` — Versioned SQL schema migrations (`2026_01_01_000001` through `2026_11_17_000005`) tracked via `scripts/migrate.php`
+  - `scripts/` — CLI operational utilities (`migrate.php`, `smoke_test.php`, `send_digest.php`, `backup.php`, `seed_demo_data.php`, `clear_db_except_users.php`, `create_admin.php`, `create_settings_table.php`)
 - **Web Server:** Nginx + PHP-FPM (or PHP built-in CLI server for quick staging tests)
 - **PHP Runtime:** PHP 8.2 or 8.3 (`>=8.1` required by `composer.json`)
 - **Database Engine:** MariaDB 10.11+ or MySQL 8.0+
 - **Composer Dependencies (`composer.json`):**
   - `vlucas/phpdotenv` (`^5.6`) — `.env` configuration loader
   - `endroid/qr-code` (`^5.0`) — Barcode & QR code asset label rendering
-  - `dompdf/dompdf` (`^3.0`) — PDF reports & IT Equipment Allocation Forms
+  - `dompdf/dompdf` (`^3.0`) — PDF reports, directory exports & IT Equipment Allocation Forms
   - `phpoffice/phpspreadsheet` (`^5.11`) — Bulk Excel (`.xlsx`/`.xls`) & CSV ingestion
   - `phpmailer/phpmailer` (`^7.2`) — Outgoing SMTP alerts & allocation e-signature dispatch
 
@@ -35,7 +36,7 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 # 1. Update OS and enable EPEL + Remi repositories
 sudo dnf update -y
 sudo dnf install -y epel-release
-sudo dnf install -y [https://rpms.remirepo.net/enterprise/remi-release-9.rpm](https://rpms.remirepo.net/enterprise/remi-release-9.rpm)
+sudo dnf install -y https://rpms.remirepo.net/enterprise/remi-release-9.rpm
 sudo dnf module reset php -y
 sudo dnf module enable php:remi-8.2 -y
 
@@ -82,11 +83,11 @@ sudo systemctl enable --now nginx
 
 ## 3. Installing Composer Globally
 
-Install Composer on both RHEL-family and Ubuntu servers so PHP dependencies and PSR-4 autoloading (`App\ -> app/`, including `App\Controllers\` and `App\Services\`) can be built cleanly:
+Install Composer on both RHEL-family and Ubuntu servers so PHP dependencies and PSR-4 autoloading (`App\ -> app/`, including `App\Controllers\`, `App\Models\`, and `App\Services\`) can be built cleanly:
 
 ```bash
 cd /tmp
-curl -sS [https://getcomposer.org/installer](https://getcomposer.org/installer) -o composer-setup.php
+curl -sS https://getcomposer.org/installer -o composer-setup.php
 sudo php composer-setup.php --install-dir=/usr/local/bin --filename=composer
 rm -f composer-setup.php
 
@@ -127,13 +128,13 @@ SQL
 #### Option A: Clone from Git Repository
 
 ```bash
-sudo git clone <YOUR_REPO_URL> /var/www/nsg_asset
+sudo git clone https://github.com/ThisIsAshraf/IT-Asset-Management.git /var/www/nsg_asset
 cd /var/www/nsg_asset
 ```
 
 #### Option B: Extract Release ZIP Archive
 
-Upload `IT-Asset-Management-main.zip` (or your release archive) into `/var/www/nsg_asset/`, extract it, and move all files—**including hidden dotfiles like `.env.example` and `.htaccess`**—directly into `/var/www/nsg_asset/`:
+Upload `IT-Asset-Management-main.zip` into `/var/www/nsg_asset/`, extract it, and move all files—**including hidden dotfiles like `.env.example` and `.htaccess`**—directly into `/var/www/nsg_asset/`:
 
 ```bash
 sudo mkdir -p /var/www/nsg_asset
@@ -154,7 +155,7 @@ shopt -u dotglob
 rmdir IT-Asset-Management-main
 rm -f IT-Asset-Management-main.zip
 
-# Verification: Confirm composer.json, public, app/Controllers, app/Services, app/Views, and .env.example exist
+# Verification: Confirm composer.json, public, app/Controllers, app/Models, app/Services, app/Views, and .env.example exist
 ls -la /var/www/nsg_asset
 ```
 
@@ -229,7 +230,7 @@ mysql -u nsg_asset_user -p nsg_asset_management < /var/www/nsg_asset/database/sc
 cd /var/www/nsg_asset
 php scripts/migrate.php
 
-# 3. Verify migration status
+# 3. Verify migration status (should show all 5 migrations applied)
 php scripts/migrate.php --status
 ```
 
@@ -528,7 +529,7 @@ php scripts/seed_demo_data.php
 # Optional: Wipe sample assets/employees afterward while keeping your user accounts & settings
 php scripts/clear_db_except_users.php
 
-# Run the 10-point CLI smoke-test suite to verify DB, autoloading, routing, tags, depreciation & permissions
+# Run the 10-point CLI smoke-test suite to verify DB, PSR-4 autoloading (Controllers, Models, Services), routing, tags, depreciation & permissions
 php scripts/smoke_test.php
 ```
 
@@ -547,7 +548,7 @@ sudo crontab -e
 
 Add the following scheduled jobs:
 
-- **02:00 AM Daily:** Compressed MariaDB backup with 30-day retention.
+- **02:00 AM Daily:** Compressed MariaDB backup with 30-day retention (or invoke `php /var/www/nsg_asset/scripts/backup.php` for full DB + uploads archive).
 - **08:00 AM Daily:** Proactive HTML/plain-text alert digest emailed to active `Super Admin` and `IT Administrator` users via PHPMailer (`scripts/send_digest.php`) for expiring warranties (30-day window), offboarded staff holding active devices, and overdue 90-day floor audits.
 
 ```cron
