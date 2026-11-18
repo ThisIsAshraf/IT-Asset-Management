@@ -230,4 +230,37 @@ final class CatalogProcurementController extends BaseController
 
         redirect(url('purchases'));
     }
+
+    /**
+     * Update an existing purchase order and attach/replace its invoice file (?page=purchase-update).
+     */
+    public static function updatePurchase(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $id       = (int)($_POST['id'] ?? 0);
+        $poNumber = trim((string)($_POST['po_number'] ?? ''));
+
+        if ($id <= 0) {
+            flash('danger', 'Invalid purchase order selected.');
+            redirect(url('purchases'));
+            return;
+        }
+
+        try {
+            CatalogProcurementModel::updatePurchase(
+                self::db(),
+                $id,
+                $_POST,
+                $_FILES['invoice'] ?? null,
+                self::userId()
+            );
+            audit('update', 'purchase', $id, ['po_number' => $poNumber]);
+            flash('success', 'Purchase order updated successfully.');
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to update purchase order: ' . $e->getMessage());
+        }
+
+        redirect(url('purchases'));
+    }
 }

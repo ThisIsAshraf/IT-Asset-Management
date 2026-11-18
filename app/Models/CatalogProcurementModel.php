@@ -136,7 +136,7 @@ final class CatalogProcurementModel
         $purchases = $pdo->query('
             SELECT p.*, v.name AS vendor_name, u.name AS user_name,
                    (SELECT COUNT(*) FROM assets WHERE purchase_id = p.id) AS asset_count,
-                   (SELECT id FROM attachments WHERE entity_type="purchase" AND entity_id=p.id LIMIT 1) AS invoice_att_id
+                   (SELECT id FROM attachments WHERE entity_type="purchase" AND entity_id=p.id ORDER BY id DESC LIMIT 1) AS invoice_att_id
             FROM purchases p
             LEFT JOIN vendors v ON v.id = p.vendor_id
             LEFT JOIN users u ON u.id = p.created_by
@@ -155,11 +155,12 @@ final class CatalogProcurementModel
      */
     public static function createPurchase(PDO $pdo, array $input, ?array $invoiceFile, int $userId): int
     {
+        $defaultCurr = \function_exists('base_currency') ? \base_currency() : 'BDT';
         $poNumber     = trim((string)($input['po_number'] ?? ''));
         $vendorId     = (int)($input['vendor_id'] ?? 0) ?: null;
         $purchaseDate = !empty($input['purchase_date']) ? (string)$input['purchase_date'] : date('Y-m-d');
         $totalAmount  = is_numeric($input['total_amount'] ?? null) ? (float)$input['total_amount'] : null;
-        $currency     = strtoupper(trim((string)($input['currency'] ?? 'USD'))) ?: 'USD';
+        $currency     = strtoupper(trim((string)($input['currency'] ?? $defaultCurr))) ?: $defaultCurr;
         $notes        = trim((string)($input['notes'] ?? ''));
 
         $stmt = $pdo->prepare('
@@ -182,5 +183,41 @@ final class CatalogProcurementModel
         }
 
         return $id;
+    }
+
+    /**
+     * Update an existing purchase order and optionally attach/replace its invoice file.
+     *
+     * @param array<string, mixed> $input
+     * @param array<string, mixed>|null $invoiceFile
+     */
+    public static function updatePurchase(PDO $pdo, int $id, array $input, ?array $invoiceFile, int $userId): void
+    {
+        $defaultCurr = \function_exists('base_currency') ? \base_currency() : 'BDT';
+        $poNumber     = trim((string)($input['po_number'] ?? ''));
+        $vendorId     = (int)($input['vendor_id'] ?? 0) ?: null;
+        $purchaseDate = !empty($input['purchase_date']) ? (string)$input['purchase_date'] : date('Y-m-d');
+        $totalAmount  = is_numeric($input['total_amount'] ?? null) ? (float)$input['total_amount'] : null;
+        $currency     = strtoupper(trim((string)($input['currency'] ?? $defaultCurr))) ?: $defaultCurr;
+        $notes        = trim((string)($input['notes'] ?? ''));
+
+        $stmt = $pdo->prepare('
+            UPDATE purchases
+            SET po_number = ?, vendor_id = ?, purchase_date = ?, total_amount = ?, currency = ?, notes = ?
+            WHERE id = ?
+        ');
+        $stmt->execute([
+            $poNumber !== '' ? $poNumber : null,
+            $vendorId,
+            $purchaseDate,
+            $totalAmount,
+            $currency,
+            $notes !== '' ? $notes : null,
+            $id,
+        ]);
+
+        if ($invoiceFile !== null && ($invoiceFile['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            UploadService::store($invoiceFile, 'purchase', $id, 'invoice', $userId);
+        }
     }
 }

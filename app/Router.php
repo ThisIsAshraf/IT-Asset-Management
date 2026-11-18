@@ -117,11 +117,13 @@ final class Router
         // Catalog & Procurement
         'vendor-create'          => [CatalogProcurementController::class, 'createVendor'],
         'purchase-create'        => [CatalogProcurementController::class, 'createPurchase'],
+        'purchase-update'        => [CatalogProcurementController::class, 'updatePurchase'],
         'category-create'        => [CatalogProcurementController::class, 'createCategory'],
         'category-toggle'        => [CatalogProcurementController::class, 'toggleCategory'],
         'category-lifespan'      => [CatalogProcurementController::class, 'updateCategoryLifespan'],
         'spec-def-create'        => [CatalogProcurementController::class, 'createSpecDef'],
         'spec-def-delete'        => [CatalogProcurementController::class, 'deleteSpecDef'],
+
 
         // Assets
         'asset-create'           => [AssetController::class, 'store'],
