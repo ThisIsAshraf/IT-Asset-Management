@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use PDO;
+use App\Models\InventoryAuditModel;
 
 /**
  * InventoryAuditController
- * 
- * Manages physical branch floor audit sessions (`index`, `createSession`).
+ *
+ * Thin HTTP controller for physical branch floor audit sessions.
  */
 final class InventoryAuditController extends BaseController
 {
@@ -20,28 +20,10 @@ final class InventoryAuditController extends BaseController
     {
         self::requireAuth();
 
-        $pdo      = self::db();
-        $branches = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
-        $sid      = (int)($_GET['session_id'] ?? 0);
-        $devices  = [];
+        $sid  = (int)($_GET['session_id'] ?? 0);
+        $data = InventoryAuditModel::getSessionData(self::db(), $sid);
 
-        if ($sid > 0) {
-            $q = $pdo->prepare('
-                SELECT a.id, a.asset_tag, a.name, v.result, v.condition_found
-                FROM assets a
-                LEFT JOIN inventory_verifications v ON v.asset_id = a.id AND v.session_id = ?
-                WHERE a.branch_id = (SELECT branch_id FROM inventory_sessions WHERE id = ?)
-                ORDER BY a.asset_tag
-            ');
-            $q->execute([$sid, $sid]);
-            $devices = $q->fetchAll(PDO::FETCH_ASSOC);
-        }
-
-        self::view('inventory/index', [
-            'branches' => $branches,
-            'sid'      => $sid,
-            'devices'  => $devices,
-        ], 'Daily Inventory Verification');
+        self::view('inventory/index', $data, 'Daily Inventory Verification');
     }
 
     /**
@@ -51,17 +33,10 @@ final class InventoryAuditController extends BaseController
     {
         self::requireAuth();
 
-        $pdo      = self::db();
-        $uid      = self::userId();
         $name     = trim((string)($_POST['name'] ?? ''));
         $branchId = (int)($_POST['branch_id'] ?? 0);
+        $id       = InventoryAuditModel::createSession(self::db(), $name, $branchId, self::userId());
 
-        $pdo->prepare("
-            INSERT INTO inventory_sessions(name, branch_id, started_by, status, started_at)
-            VALUES (?, ?, ?, 'in_progress', NOW())
-        ")->execute([$name, $branchId, $uid]);
-
-        $id = (int)$pdo->lastInsertId();
         flash('success', 'Inventory session initiated.');
         redirect(url('inventory', ['session_id' => $id]));
     }

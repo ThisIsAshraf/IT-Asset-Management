@@ -88,6 +88,15 @@ $test('PSR-4 autoloading resolves all Controllers, Models, and Services', static
         \App\Services\NotificationService::class,
         \App\Services\OAuthService::class,
         \App\Services\UploadService::class,
+        \App\Models\AllocationModel::class,
+        \App\Models\AssetModel::class,
+        \App\Models\AssetOperationModel::class,
+        \App\Models\AssignmentModel::class,
+        \App\Models\CatalogProcurementModel::class,
+        \App\Models\DashboardReportModel::class,
+        \App\Models\InventoryAuditModel::class,
+        \App\Models\MaintenanceModel::class,
+        \App\Models\OrganizationModel::class,
     ];
     foreach ($classes as $cls) {
         $assert(class_exists($cls), "Failed to autoload class: {$cls}");

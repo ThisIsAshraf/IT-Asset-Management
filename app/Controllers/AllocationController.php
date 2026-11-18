@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
-use App\Services\AllocationFormService;
 use App\Auth;
+use App\Models\AllocationModel;
+use App\Services\AllocationFormService;
 use Throwable;
 
+/**
+ * AllocationController
+ *
+ * Thin HTTP controller for IT Equipment Allocation Form generation,
+ * PDF streaming, email dispatch, and public e-signature portal.
+ */
 final class AllocationController extends BaseController
 {
     /**
@@ -16,71 +23,14 @@ final class AllocationController extends BaseController
     public static function index(): void
     {
         self::requireAuth();
-        $pdo = self::db();
 
         $selectedEmpId = (int)($_GET['employee_id'] ?? 0);
         $editFormId    = (int)($_GET['form_id'] ?? 0);
+        $issuer        = Auth::user()['name'] ?? 'IT Administrator';
 
-        // Load employees who currently have active assigned assets (plus all active employees in dropdown)
-        $employees = $pdo->query('
-            SELECT e.id, e.name, e.email, e.employee_code, b.code AS branch_code,
-                   COUNT(aa.id) AS active_device_count
-            FROM employees e
-            LEFT JOIN branches b ON b.id = e.branch_id
-            LEFT JOIN asset_assignments aa ON aa.employee_id = e.id AND aa.returned_at IS NULL
-            WHERE e.status = "active"
-            GROUP BY e.id
-            ORDER BY active_device_count DESC, e.name ASC
-        ')->fetchAll();
+        $data = AllocationModel::getBuilderPageData(self::db(), $selectedEmpId, $editFormId, $issuer);
 
-        $selectedEmp = null;
-        $devices     = [];
-        $formPayload = null;
-        $loadedForm  = null;
-
-        if ($editFormId > 0) {
-            $fStmt = $pdo->prepare('SELECT * FROM allocation_forms WHERE id = ? LIMIT 1');
-            $fStmt->execute([$editFormId]);
-            $loadedForm = $fStmt->fetch() ?: null;
-            if ($loadedForm) {
-                $selectedEmpId = (int)$loadedForm['employee_id'];
-                $formPayload   = json_decode((string)$loadedForm['payload_json'], true) ?: null;
-            }
-        }
-
-        if ($selectedEmpId > 0) {
-            $eStmt = $pdo->prepare('SELECT * FROM employees WHERE id = ? LIMIT 1');
-            $eStmt->execute([$selectedEmpId]);
-            $selectedEmp = $eStmt->fetch() ?: null;
-
-            if ($selectedEmp) {
-                $devices = AllocationFormService::getEmployeeAssignedDevices($pdo, $selectedEmpId);
-                if ($formPayload === null && !empty($devices)) {
-                    $issuer      = Auth::user()['name'] ?? 'IT Administrator';
-                    $formPayload = AllocationFormService::buildDefaultPayload($selectedEmp, $devices, $issuer);
-                }
-            }
-        }
-
-        // History of generated allocation forms
-        $history = $pdo->query('
-            SELECT af.*, e.name AS employee_name, e.email AS employee_email, e.employee_code, u.name AS creator_name
-            FROM allocation_forms af
-            JOIN employees e ON e.id = af.employee_id
-            LEFT JOIN users u ON u.id = af.created_by
-            ORDER BY af.id DESC
-            LIMIT 25
-        ')->fetchAll();
-
-        self::view('allocations/index', [
-            'employees'     => $employees,
-            'selectedEmpId' => $selectedEmpId,
-            'selectedEmp'   => $selectedEmp,
-            'devices'       => $devices,
-            'formPayload'   => $formPayload,
-            'loadedForm'    => $loadedForm,
-            'history'       => $history,
-        ], 'IT Equipment Allocation Forms');
+        self::view('allocations/index', $data, 'IT Equipment Allocation Forms');
     }
 
     /**
@@ -140,28 +90,9 @@ final class AllocationController extends BaseController
             'items'             => $items,
         ];
 
-        $payloadJson = json_encode($payload, JSON_UNESCAPED_UNICODE);
-
-        if ($formId > 0) {
-            $up = $pdo->prepare('
-                UPDATE allocation_forms
-                SET form_type = ?, issue_date = ?, payload_json = ?
-                WHERE id = ?
-            ');
-            $up->execute([$formType, $issueDate, $payloadJson, $formId]);
-        } else {
-            $token = bin2hex(random_bytes(24));
-            $ins   = $pdo->prepare('
-                INSERT INTO allocation_forms (token, employee_id, form_type, issue_date, payload_json, status, created_by, created_at)
-                VALUES (?, ?, ?, ?, ?, "draft", ?, NOW())
-            ');
-            $ins->execute([$token, $employeeId, $formType, $issueDate, $payloadJson, $uid]);
-            $formId = (int)$pdo->lastInsertId();
-        }
-
-        $recStmt = $pdo->prepare('SELECT * FROM allocation_forms WHERE id = ? LIMIT 1');
-        $recStmt->execute([$formId]);
-        $record = $recStmt->fetch();
+        $payloadJson = (string)json_encode($payload, JSON_UNESCAPED_UNICODE);
+        $record      = AllocationModel::saveForm($pdo, $formId, $employeeId, $formType, $issueDate, $payloadJson, $uid);
+        $savedId     = (int)($record['id'] ?? $formId);
 
         if ($actionType === 'download_pdf' && $record) {
             self::streamPdf($record);
@@ -176,11 +107,9 @@ final class AllocationController extends BaseController
                 $signUrl   = "{$scheme}://{$host}{$script}?page=sign-allocation&token=" . urlencode((string)$record['token']);
 
                 AllocationFormService::sendToEmployee($record, $recipient, $signUrl);
+                AllocationModel::markFormSent($pdo, $savedId, $recipient);
 
-                $pdo->prepare('UPDATE allocation_forms SET status = IF(status="signed","signed","sent"), sent_to_email = ?, sent_at = NOW() WHERE id = ?')
-                    ->execute([$recipient, $formId]);
-
-                audit('send_allocation_form', 'employee', $employeeId, ['form_id' => $formId, 'email' => $recipient]);
+                audit('send_allocation_form', 'employee', $employeeId, ['form_id' => $savedId, 'email' => $recipient]);
                 flash('success', "Allocation Form PDF & e-signature link emailed successfully to {$recipient}!");
             } catch (Throwable $e) {
                 flash('danger', 'Failed to email Allocation Form: ' . $e->getMessage());
@@ -199,10 +128,8 @@ final class AllocationController extends BaseController
     public static function downloadPdf(): never
     {
         self::requireAuth();
-        $id   = (int)($_GET['id'] ?? 0);
-        $stmt = self::db()->prepare('SELECT * FROM allocation_forms WHERE id = ? LIMIT 1');
-        $stmt->execute([$id]);
-        $record = $stmt->fetch();
+        $id     = (int)($_GET['id'] ?? 0);
+        $record = AllocationModel::findById(self::db(), $id);
 
         if (!$record) {
             http_response_code(404);
@@ -214,16 +141,11 @@ final class AllocationController extends BaseController
 
     /**
      * Public Employee Digital Signature Portal (?page=sign-allocation&token=XYZ).
-     * Allows employees to review their handover form and sign electronically from their email link.
      */
     public static function publicSignView(): void
     {
-        $token = trim((string)($_GET['token'] ?? ''));
-        $pdo   = self::db();
-
-        $stmt = $pdo->prepare('SELECT * FROM allocation_forms WHERE token = ? LIMIT 1');
-        $stmt->execute([$token]);
-        $record = $stmt->fetch();
+        $token  = trim((string)($_GET['token'] ?? ''));
+        $record = AllocationModel::findByToken(self::db(), $token);
 
         if (!$record) {
             http_response_code(404);
@@ -246,10 +168,7 @@ final class AllocationController extends BaseController
         $token      = trim((string)($_POST['token'] ?? ''));
         $signedName = trim((string)($_POST['signed_by_name'] ?? ''));
         $pdo        = self::db();
-
-        $stmt = $pdo->prepare('SELECT * FROM allocation_forms WHERE token = ? LIMIT 1');
-        $stmt->execute([$token]);
-        $record = $stmt->fetch();
+        $record     = AllocationModel::findByToken($pdo, $token);
 
         if (!$record) {
             http_response_code(404);
@@ -262,18 +181,8 @@ final class AllocationController extends BaseController
             return;
         }
 
-        if ($record['status'] !== 'signed') {
-            $ip   = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
-            $now  = gmdate('Y-m-d H:i:s');
-            $hash = strtoupper(hash('sha256', $token . '|' . $signedName . '|' . $now . '|' . $ip));
-
-            $up = $pdo->prepare('
-                UPDATE allocation_forms
-                SET status = "signed", signed_by_name = ?, signed_at = ?, signed_ip = ?, signature_hash = ?
-                WHERE id = ?
-            ');
-            $up->execute([$signedName, $now, $ip, $hash, $record['id']]);
-
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+        if (AllocationModel::recordSignature($pdo, $record, $token, $signedName, $ip)) {
             if (function_exists('audit')) {
                 audit('sign_allocation_form', 'employee', (int)$record['employee_id'], [
                     'form_id'   => $record['id'],
@@ -292,10 +201,8 @@ final class AllocationController extends BaseController
      */
     public static function publicDownloadSignedPdf(): never
     {
-        $token = trim((string)($_GET['token'] ?? ''));
-        $stmt  = self::db()->prepare('SELECT * FROM allocation_forms WHERE token = ? LIMIT 1');
-        $stmt->execute([$token]);
-        $record = $stmt->fetch();
+        $token  = trim((string)($_GET['token'] ?? ''));
+        $record = AllocationModel::findByToken(self::db(), $token);
 
         if (!$record) {
             http_response_code(404);
