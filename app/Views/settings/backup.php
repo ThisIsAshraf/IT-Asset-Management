@@ -14,7 +14,7 @@ $lastStatus   = trim((string)($settings['backup_last_status'] ?? ''));
 $totalSize    = array_sum(array_column($backups, 'size_bytes'));
 ?>
 <div class="row g-4">
-    <!-- Left Column: On-Demand Trigger & Automated Schedule Policy -->
+    <!-- Left Column: On-Demand Snapshot, Upload & Restore, and Schedule -->
     <div class="col-lg-5">
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
@@ -23,7 +23,7 @@ $totalSize    = array_sum(array_column($backups, 'size_bytes'));
             </div>
             <div class="card-body">
                 <p class="small text-secondary mb-3">
-                    Generates a complete compressed <code>.tar.gz</code> archive containing all MariaDB tables<?= $incUploads ? ' plus uploaded asset photos, invoices, and company branding' : '' ?> inside <code>storage/backups/</code>.
+                    Generates a complete compressed <code>.tar.gz</code> archive containing all MariaDB tables, views, triggers, and routines<?= $incUploads ? ' plus uploaded asset photos, invoices, and company branding' : '' ?> inside <code>storage/backups/</code>.
                 </p>
 
                 <?php if ($lastStatus !== ''): ?>
@@ -41,9 +41,35 @@ $totalSize    = array_sum(array_column($backups, 'size_bytes'));
             </div>
         </div>
 
+        <div class="card shadow-sm mb-4 border-warning-subtle">
+            <div class="card-header bg-white py-3">
+                <h6 class="mb-0 fw-bold"><i class="bi bi-arrow-counterclockwise text-warning me-1"></i> Upload &amp; Restore Snapshot</h6>
+            </div>
+            <div class="card-body">
+                <p class="small text-secondary mb-3">
+                    Restore from a downloaded <code>nsg_backup_*.tar.gz</code> archive or a raw <code>.sql</code> dump. Existing tables are cleanly replaced and an automatic safety backup is created first.
+                </p>
+                <form method="post" action="<?= e(url('settings-backup-restore')) ?>" enctype="multipart/form-data"
+                    onsubmit="if(!confirm('This will overwrite the current database with the uploaded backup (a pre-restore safety snapshot will be saved first). Continue?')) return false; const b=this.querySelector('button[type=submit]'); b.disabled=true; b.innerHTML='<span class=\'spinner-border spinner-border-sm me-1\'></span> Restoring...';">
+                    <?= csrf_field() ?>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">Select Backup File (<code>.tar.gz</code> or <code>.sql</code>)</label>
+                        <input type="file" class="form-control" name="backup_file" accept=".gz,.tgz,.sql" required>
+                    </div>
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" role="switch" id="restoreUploadMediaSwitch" name="restore_uploads" value="1" checked>
+                        <label class="form-check-label small fw-semibold" for="restoreUploadMediaSwitch">Also restore uploaded attachments &amp; logos (if in archive)</label>
+                    </div>
+                    <button type="submit" class="btn btn-warning w-100 fw-semibold">
+                        <i class="bi bi-upload me-1"></i> Upload &amp; Restore Database
+                    </button>
+                </form>
+            </div>
+        </div>
+
         <div class="card shadow-sm">
             <div class="card-header bg-white py-3">
-                <h6 class="mb-0 fw-bold"><i class="bi bi-calendar-check text-primary me-1"></i> Automated Schedule & Retention</h6>
+                <h6 class="mb-0 fw-bold"><i class="bi bi-calendar-check text-primary me-1"></i> Automated Schedule &amp; Retention</h6>
             </div>
             <div class="card-body">
                 <form method="post" action="<?= e(url('settings-save')) ?>">
@@ -100,7 +126,7 @@ $totalSize    = array_sum(array_column($backups, 'size_bytes'));
 
                     <div class="form-check form-switch mb-3">
                         <input class="form-check-input" type="checkbox" role="switch" id="incUploadsSwitch" name="backup_include_uploads" value="1" <?= $incUploads ? 'checked' : '' ?>>
-                        <label class="form-check-label small fw-semibold" for="incUploadsSwitch">Include uploaded attachments & logos</label>
+                        <label class="form-check-label small fw-semibold" for="incUploadsSwitch">Include uploaded attachments &amp; logos</label>
                     </div>
 
                     <button type="submit" class="btn btn-dark w-100">
@@ -148,13 +174,27 @@ $totalSize    = array_sum(array_column($backups, 'size_bytes'));
                         <?php else: ?>
                             <?php foreach ($backups as $b): ?>
                                 <tr>
-                                    <td class="font-monospace small fw-semibold"><?= e($b['filename']) ?></td>
+                                    <td class="font-monospace small fw-semibold">
+                                        <?= e($b['filename']) ?>
+                                        <?php if (!empty($b['is_pre_restore'])): ?>
+                                            <span class="badge bg-warning-subtle text-dark border ms-1">Safety Snapshot</span>
+                                        <?php endif; ?>
+                                    </td>
                                     <td class="small text-secondary text-nowrap"><?= e($b['created_at']) ?></td>
                                     <td class="small text-nowrap"><span class="badge bg-secondary-subtle text-dark"><?= e($b['size_human']) ?></span></td>
                                     <td class="text-end text-nowrap">
+                                        <form method="post" action="<?= e(url('settings-backup-restore')) ?>" class="d-inline"
+                                            onsubmit="return confirm('Restore database and files from <?= e($b['filename']) ?>? A safety backup of your current state will be taken first.');">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="file" value="<?= e($b['filename']) ?>">
+                                            <input type="hidden" name="restore_uploads" value="1">
+                                            <button type="submit" class="btn btn-sm btn-outline-warning text-dark" title="Restore Archive">
+                                                <i class="bi bi-arrow-counterclockwise"></i> Restore
+                                            </button>
+                                        </form>
                                         <a href="<?= e(url('settings-backup-download', ['file' => $b['filename']])) ?>"
                                             class="btn btn-sm btn-outline-primary" title="Download Archive">
-                                            <i class="bi bi-download"></i> Download
+                                            <i class="bi bi-download"></i>
                                         </a>
                                         <form method="post" action="<?= e(url('settings-backup-delete')) ?>" class="d-inline"
                                             onsubmit="return confirm('Permanently delete backup archive <?= e($b['filename']) ?>?');">

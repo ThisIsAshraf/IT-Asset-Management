@@ -153,6 +153,7 @@ final class Router
         'settings-save'          => [SettingsController::class, 'save'],
         'settings-test-smtp'     => [SettingsController::class, 'sendTestMail'],
         'settings-backup-now'      => [SettingsController::class, 'runBackupNow'],
+        'settings-backup-restore'  => [SettingsController::class, 'restoreBackup'],
         'settings-backup-delete'   => [SettingsController::class, 'deleteBackup'],
         'audit-logs-clear'       => [DashboardReportController::class, 'clearAuditLogs'],
     ];

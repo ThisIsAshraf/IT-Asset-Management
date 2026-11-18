@@ -593,19 +593,23 @@ final class SettingsController extends BaseController
 
             $pdo  = self::db();
             $stmt = $pdo->prepare("INSERT INTO system_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-            $stmt->execute(['backup_last_status', 'Manual backup completed: ' . $result['filename'] . ' (' . $result['size_human'] . ') at ' . format_dt(gmdate('Y-m-d H:i:s'))]);
+            $stmt->execute([
+                'backup_last_status',
+                'Manual backup completed: ' . $result['filename'] . ' (' . $result['size_human'] . ', ' . $result['tables'] . ' tables, ' . $result['rows'] . ' rows) at ' . format_dt(gmdate('Y-m-d H:i:s')),
+            ]);
 
             if (function_exists('audit')) {
                 audit('create_backup', 'system', null, [
                     'filename' => $result['filename'],
                     'size'     => $result['size_human'],
                     'tables'   => $result['tables'],
+                    'rows'     => $result['rows'],
                     'files'    => $result['files_included'],
                     'purged'   => $purged,
                 ]);
             }
 
-            $msg = "Backup created successfully: {$result['filename']} ({$result['size_human']}, {$result['tables']} tables, {$result['files_included']} files).";
+            $msg = "Backup created successfully: {$result['filename']} ({$result['size_human']}, {$result['tables']} tables, {$result['rows']} rows, {$result['files_included']} files).";
             if ($purged > 0) {
                 $msg .= " Purged {$purged} expired archive(s).";
             }
@@ -655,6 +659,52 @@ final class SettingsController extends BaseController
             flash('success', 'Backup archive deleted: ' . basename($filename));
         } else {
             flash('danger', 'Unable to delete backup archive.');
+        }
+
+        redirect(url('settings', ['tab' => 'backup']));
+    }
+
+    public static function restoreBackup(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $restoreUploads = !empty($_POST['restore_uploads']);
+        $archiveFile    = trim((string)($_POST['file'] ?? ''));
+
+        try {
+            if ($archiveFile !== '') {
+                $path = \App\Services\BackupService::resolveArchivePath($archiveFile);
+                if ($path === null) {
+                    throw new \RuntimeException('Selected backup archive was not found.');
+                }
+                $res = \App\Services\BackupService::restoreFromSource($path, basename($path), $restoreUploads);
+                $sourceLabel = basename($path);
+            } elseif (isset($_FILES['backup_file']) && ($_FILES['backup_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $up = $_FILES['backup_file'];
+                if (($up['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
+                    throw new \RuntimeException('File upload failed with error code ' . (int)$up['error'] . '. Check PHP upload_max_filesize / post_max_size.');
+                }
+                $sourceLabel = basename((string)($up['name'] ?? 'upload.tar.gz'));
+                $res = \App\Services\BackupService::restoreFromSource((string)$up['tmp_name'], $sourceLabel, $restoreUploads);
+            } else {
+                throw new \RuntimeException('Please select a stored archive or upload a .tar.gz / .sql backup file.');
+            }
+
+            if (function_exists('audit')) {
+                audit('restore_backup', 'system', null, [
+                    'source'        => $sourceLabel,
+                    'safety_backup' => $res['safety_backup'],
+                    'statements'    => $res['statements_executed'],
+                    'files'         => $res['files_restored'],
+                ]);
+            }
+
+            flash(
+                'success',
+                "Database restored from {$sourceLabel} ({$res['statements_executed']} SQL statements executed, {$res['files_restored']} media files restored). Auto-safety backup saved as {$res['safety_backup']}."
+            );
+        } catch (Throwable $e) {
+            flash('danger', 'Restore failed: ' . $e->getMessage());
         }
 
         redirect(url('settings', ['tab' => 'backup']));

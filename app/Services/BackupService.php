@@ -11,12 +11,13 @@ use PharData;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
+use Throwable;
 
 /**
  * BackupService
  *
- * Cross-platform (Windows XAMPP & AlmaLinux 9) backup engine using PDO SQL export
- * and native tar/PharData (.tar.gz) archiving directly inside storage/backups/.
+ * Cross-platform (Windows XAMPP & AlmaLinux 9) backup & recovery engine using
+ * PDO SQL export/restore and native tar/PharData (.tar.gz) archiving in storage/backups/.
  */
 final class BackupService
 {
@@ -35,7 +36,7 @@ final class BackupService
     public static function resolveArchivePath(string $filename): ?string
     {
         $clean = basename(trim($filename));
-        if ($clean === '' || !preg_match('/^nsg_backup_[0-9]{8}_[0-9]{6}\.tar\.gz$/', $clean)) {
+        if ($clean === '' || !preg_match('/^nsg_(?:backup|pre_restore)_[0-9]{8}_[0-9]{6}\.tar\.gz$/', $clean)) {
             return null;
         }
         $fullPath = self::getBackupDir() . '/' . $clean;
@@ -50,22 +51,27 @@ final class BackupService
     public static function listBackups(): array
     {
         $dir   = self::getBackupDir();
-        $files = glob($dir . '/nsg_backup_*.tar.gz') ?: [];
+        $files = glob($dir . '/nsg_*.tar.gz') ?: [];
         $list  = [];
 
         foreach ($files as $path) {
             if (!is_file($path)) {
                 continue;
             }
-            $mtime = (int)filemtime($path);
-            $bytes = (int)filesize($path);
+            $name = basename($path);
+            if (!preg_match('/^nsg_(?:backup|pre_restore)_[0-9]{8}_[0-9]{6}\.tar\.gz$/', $name)) {
+                continue;
+            }
+            $mtime  = (int)filemtime($path);
+            $bytes  = (int)filesize($path);
             $list[] = [
-                'filename'   => basename($path),
-                'path'       => $path,
-                'size_bytes' => $bytes,
-                'size_human' => self::formatBytes($bytes),
-                'created_ts' => $mtime,
-                'created_at' => format_dt(gmdate('Y-m-d H:i:s', $mtime)),
+                'filename'       => $name,
+                'path'           => $path,
+                'is_pre_restore' => str_starts_with($name, 'nsg_pre_restore_'),
+                'size_bytes'     => $bytes,
+                'size_human'     => self::formatBytes($bytes),
+                'created_ts'     => $mtime,
+                'created_at'     => format_dt(gmdate('Y-m-d H:i:s', $mtime)),
             ];
         }
 
@@ -76,14 +82,14 @@ final class BackupService
     /**
      * Generate an immediate full backup (.tar.gz containing complete SQL dump + optional uploads).
      *
-     * @return array{filename: string, size_bytes: int, size_human: string, tables: int, files_included: int}
+     * @return array{filename: string, size_bytes: int, size_human: string, tables: int, rows: int, files_included: int}
      */
-    public static function createBackup(bool $includeUploads = true): array
+    public static function createBackup(bool $includeUploads = true, string $prefix = 'nsg_backup'): array
     {
         $backupDir   = self::getBackupDir();
         $timestamp   = date('Ymd_His');
         $stageDir    = "{$backupDir}/.stage_{$timestamp}_" . bin2hex(random_bytes(3));
-        $archiveFile = "{$backupDir}/nsg_backup_{$timestamp}.tar.gz";
+        $archiveFile = "{$backupDir}/{$prefix}_{$timestamp}.tar.gz";
 
         @set_time_limit(300);
         @ini_set('memory_limit', '512M');
@@ -97,6 +103,7 @@ final class BackupService
         try {
             $pdo = Database::pdo();
             $pdo->exec('SET NAMES utf8mb4');
+            $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
 
             $allObjects = $pdo->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM);
             $baseTables = [];
@@ -120,10 +127,14 @@ final class BackupService
                 throw new RuntimeException('Unable to write SQL dump in storage/backups/. Check directory permissions.');
             }
 
+            $totalRows = 0;
+
             try {
                 fwrite($fh, "-- NSG IT Asset Management Complete Backup\n");
-                fwrite($fh, '-- Generated: ' . format_dt(gmdate('Y-m-d H:i:s')) . ' (' . app_timezone() . ")\n\n");
+                fwrite($fh, '-- Generated: ' . format_dt(gmdate('Y-m-d H:i:s')) . ' (' . app_timezone() . ")\n");
+                fwrite($fh, '-- Tables: ' . count($baseTables) . ' | Views: ' . count($views) . "\n\n");
                 fwrite($fh, "SET NAMES utf8mb4;\n");
+                fwrite($fh, "SET TIME_ZONE = '+00:00';\n");
                 fwrite($fh, "SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO';\n");
                 fwrite($fh, "SET FOREIGN_KEY_CHECKS = 0;\n\n");
 
@@ -149,7 +160,7 @@ final class BackupService
                         }
                     }
 
-                    $stmt = $pdo->query("SELECT * FROM `{$safeTable}`");
+                    $stmt     = $pdo->query("SELECT * FROM `{$safeTable}`");
                     $rowCount = 0;
 
                     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
@@ -170,17 +181,56 @@ final class BackupService
                         }
                         fwrite($fh, "INSERT INTO `{$safeTable}` (" . implode(', ', $cols) . ') VALUES (' . implode(', ', $vals) . ");\n");
                         $rowCount++;
+                        $totalRows++;
                     }
                     $stmt->closeCursor();
                     fwrite($fh, "\n");
                 }
 
+                // Views (strip DEFINER so cross-server restores never fail on missing MySQL users)
                 foreach ($views as $v) {
                     $safeView  = str_replace('`', '``', $v);
                     $createRow = $pdo->query("SHOW CREATE VIEW `{$safeView}`")->fetch(PDO::FETCH_ASSOC);
                     $createSql = (string)($createRow['Create View'] ?? '');
                     if ($createSql !== '') {
+                        $createSql = preg_replace('/\s+DEFINER\s*=\s*`[^`]+`@`[^`]+`/i', '', $createSql) ?? $createSql;
                         fwrite($fh, "DROP VIEW IF EXISTS `{$safeView}`;\n{$createSql};\n\n");
+                    }
+                }
+
+                // Triggers
+                $triggers = $pdo->query('SHOW TRIGGERS')->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($triggers as $trg) {
+                    $trgName = str_replace('`', '``', (string)($trg['Trigger'] ?? ''));
+                    if ($trgName === '') {
+                        continue;
+                    }
+                    $trgRow = $pdo->query("SHOW CREATE TRIGGER `{$trgName}`")->fetch(PDO::FETCH_ASSOC);
+                    $trgSql = (string)($trgRow['SQL Original Statement'] ?? '');
+                    if ($trgSql !== '') {
+                        $trgSql = preg_replace('/\s+DEFINER\s*=\s*`[^`]+`@`[^`]+`/i', '', $trgSql) ?? $trgSql;
+                        fwrite($fh, "DROP TRIGGER IF EXISTS `{$trgName}`;\nDELIMITER ;;\n{$trgSql};;\nDELIMITER ;\n\n");
+                    }
+                }
+
+                // Stored Procedures & Functions in current schema
+                if ($dbName !== '') {
+                    foreach (['PROCEDURE', 'FUNCTION'] as $routineType) {
+                        $rStmt = $pdo->prepare("SHOW {$routineType} STATUS WHERE Db = ?");
+                        $rStmt->execute([$dbName]);
+                        foreach ($rStmt->fetchAll(PDO::FETCH_ASSOC) as $rt) {
+                            $rName = str_replace('`', '``', (string)($rt['Name'] ?? ''));
+                            if ($rName === '') {
+                                continue;
+                            }
+                            $cRow = $pdo->query("SHOW CREATE {$routineType} `{$rName}`")->fetch(PDO::FETCH_ASSOC);
+                            $colKey = $routineType === 'PROCEDURE' ? 'Create Procedure' : 'Create Function';
+                            $rSql = (string)($cRow[$colKey] ?? '');
+                            if ($rSql !== '') {
+                                $rSql = preg_replace('/\s+DEFINER\s*=\s*`[^`]+`@`[^`]+`/i', '', $rSql) ?? $rSql;
+                                fwrite($fh, "DROP {$routineType} IF EXISTS `{$rName}`;\nDELIMITER ;;\n{$rSql};;\nDELIMITER ;\n\n");
+                            }
+                        }
                     }
                 }
 
@@ -243,7 +293,7 @@ final class BackupService
 
             // Fallback: PharData (for Windows XAMPP or restricted hosts without exec)
             if (!$packedWithTar) {
-                $tarFile = "{$stageDir}/nsg_backup_{$timestamp}.tar";
+                $tarFile = "{$stageDir}/{$prefix}_{$timestamp}.tar";
                 $phar    = new PharData($tarFile);
                 $phar->buildFromDirectory($stageDir);
                 $phar->compress(Phar::GZ);
@@ -266,11 +316,300 @@ final class BackupService
                 'size_bytes'     => $bytes,
                 'size_human'     => self::formatBytes($bytes),
                 'tables'         => count($baseTables),
+                'rows'           => $totalRows,
                 'files_included' => $filesIncluded,
             ];
         } finally {
             self::removeDirectory($stageDir);
         }
+    }
+
+    /**
+     * Restore database (and optional uploaded files) from a stored .tar.gz archive or uploaded .tar.gz / .sql file.
+     * Automatically takes a pre-restore safety snapshot before modifying the database.
+     *
+     * @return array{safety_backup: string, statements_executed: int, files_restored: int}
+     */
+    public static function restoreFromSource(string $sourcePath, string $originalName, bool $restoreUploads = true): array
+    {
+        if (!is_file($sourcePath) || filesize($sourcePath) === 0) {
+            throw new RuntimeException('Backup file is empty or unreadable.');
+        }
+
+        $lowerName = strtolower(trim($originalName));
+        $isTarGz   = str_ends_with($lowerName, '.tar.gz') || str_ends_with($lowerName, '.tgz');
+        $isSql     = str_ends_with($lowerName, '.sql');
+
+        if (!$isTarGz && !$isSql) {
+            throw new RuntimeException('Unsupported backup format. Please upload a .tar.gz archive or .sql dump file.');
+        }
+
+        @set_time_limit(600);
+        @ini_set('memory_limit', '512M');
+
+        // 1. Always capture an automatic pre-restore safety snapshot first
+        $safety = self::createBackup(true, 'nsg_pre_restore');
+
+        $backupDir = self::getBackupDir();
+        $timestamp = date('Ymd_His');
+        $stageDir  = "{$backupDir}/.restore_{$timestamp}_" . bin2hex(random_bytes(3));
+
+        if (!mkdir($stageDir, 0775, true) && !is_dir($stageDir)) {
+            throw new RuntimeException('Unable to create temporary restore directory inside storage/backups/.');
+        }
+
+        try {
+            $sqlFilePath = null;
+
+            if ($isSql) {
+                $sqlFilePath = "{$stageDir}/restore.sql";
+                if (!copy($sourcePath, $sqlFilePath)) {
+                    throw new RuntimeException('Unable to copy SQL file into staging directory.');
+                }
+            } else {
+                // Extract .tar.gz safely (blocking path traversal)
+                $archiveCopy = "{$stageDir}/upload.tar.gz";
+                if (!copy($sourcePath, $archiveCopy)) {
+                    throw new RuntimeException('Unable to copy archive into staging directory.');
+                }
+
+                $extractDir = "{$stageDir}/extracted";
+                mkdir($extractDir, 0775, true);
+
+                $extracted = false;
+                if (PHP_OS_FAMILY !== 'Windows' && function_exists('exec')) {
+                    $cmd = sprintf(
+                        'tar -xzf %s -C %s 2>&1',
+                        escapeshellarg($archiveCopy),
+                        escapeshellarg($extractDir)
+                    );
+                    $out = [];
+                    $rc  = 1;
+                    @exec($cmd, $out, $rc);
+                    if ($rc === 0) {
+                        $extracted = true;
+                    }
+                }
+
+                if (!$extracted) {
+                    $phar = new PharData($archiveCopy);
+                    $phar->extractTo($extractDir, null, true);
+                    unset($phar);
+                }
+
+                // Locate the .sql dump inside the extracted archive
+                $it = new RecursiveIteratorIterator(
+                    new RecursiveDirectoryIterator($extractDir, RecursiveDirectoryIterator::SKIP_DOTS)
+                );
+                foreach ($it as $file) {
+                    if ($file->isFile() && strtolower($file->getExtension()) === 'sql') {
+                        $sqlFilePath = $file->getPathname();
+                        break;
+                    }
+                }
+
+                if ($sqlFilePath === null || !is_file($sqlFilePath)) {
+                    throw new RuntimeException('No .sql database dump was found inside the uploaded archive.');
+                }
+            }
+
+            // 2. Drop all existing tables & views cleanly before executing SQL so phpMyAdmin dumps without DROP TABLE never fail
+            $pdo = Database::pdo();
+            $pdo->exec('SET NAMES utf8mb4');
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+
+            $existing = $pdo->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM);
+            foreach ($existing as $obj) {
+                $name = str_replace('`', '``', (string)($obj[0] ?? ''));
+                $type = strtoupper((string)($obj[1] ?? 'BASE TABLE'));
+                if ($name === '') {
+                    continue;
+                }
+                if ($type === 'VIEW') {
+                    $pdo->exec("DROP VIEW IF EXISTS `{$name}`");
+                } else {
+                    $pdo->exec("DROP TABLE IF EXISTS `{$name}`");
+                }
+            }
+
+            // 3. Stream-execute SQL statements from the dump file
+            $executed = self::executeSqlFile($pdo, $sqlFilePath);
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+
+            // 4. Restore uploaded attachments & logos if present in archive
+            $filesRestored = 0;
+            if ($isTarGz && $restoreUploads) {
+                $extractDir = "{$stageDir}/extracted";
+                $mediaMap   = [
+                    "{$extractDir}/storage_uploads" => ROOT_PATH . '/storage/uploads',
+                    "{$extractDir}/public_uploads"  => ROOT_PATH . '/public/uploads',
+                ];
+                foreach ($mediaMap as $srcFolder => $targetFolder) {
+                    if (!is_dir($srcFolder)) {
+                        continue;
+                    }
+                    if (!is_dir($targetFolder)) {
+                        mkdir($targetFolder, 0775, true);
+                    }
+                    $mediaIt = new RecursiveIteratorIterator(
+                        new RecursiveDirectoryIterator($srcFolder, RecursiveDirectoryIterator::SKIP_DOTS),
+                        RecursiveIteratorIterator::SELF_FIRST
+                    );
+                    foreach ($mediaIt as $item) {
+                        $rel  = str_replace('\\', '/', substr($item->getPathname(), strlen($srcFolder) + 1));
+                        if (str_contains($rel, '..')) {
+                            continue;
+                        }
+                        $dest = $targetFolder . '/' . $rel;
+                        if ($item->isDir()) {
+                            if (!is_dir($dest)) {
+                                mkdir($dest, 0775, true);
+                            }
+                        } elseif ($item->isFile() && $item->getFilename() !== '.gitkeep') {
+                            $destParent = dirname($dest);
+                            if (!is_dir($destParent)) {
+                                mkdir($destParent, 0775, true);
+                            }
+                            if (copy($item->getPathname(), $dest)) {
+                                $filesRestored++;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return [
+                'safety_backup'       => $safety['filename'],
+                'statements_executed' => $executed,
+                'files_restored'      => $filesRestored,
+            ];
+        } catch (Throwable $e) {
+            try {
+                Database::pdo()->exec('SET FOREIGN_KEY_CHECKS = 1');
+            } catch (Throwable) {
+            }
+            throw $e;
+        } finally {
+            self::removeDirectory($stageDir);
+        }
+    }
+
+    /**
+     * Stream and execute SQL statements from a file, respecting quotes, escapes, comments, and DELIMITER changes.
+     */
+    private static function executeSqlFile(PDO $pdo, string $filePath): int
+    {
+        $fh = fopen($filePath, 'rb');
+        if ($fh === false) {
+            throw new RuntimeException('Unable to open SQL dump for restoration.');
+        }
+
+        $delimiter    = ';';
+        $buffer       = '';
+        $inString     = false;
+        $stringChar   = '';
+        $inBlockComm  = false;
+        $executed     = 0;
+
+        try {
+            while (($line = fgets($fh)) !== false) {
+                $trimmed = trim($line);
+
+                // Handle DELIMITER directives outside strings
+                if (!$inString && !$inBlockComm && preg_match('/^DELIMITER\s+(\S+)$/i', $trimmed, $m)) {
+                    $delimiter = $m[1];
+                    continue;
+                }
+
+                // Skip empty lines & single-line comments when not inside a quoted string
+                if (!$inString && !$inBlockComm) {
+                    if ($trimmed === '' || str_starts_with($trimmed, '--') || str_starts_with($trimmed, '#')) {
+                        continue;
+                    }
+                    // Strip phpMyAdmin database-level CREATE DATABASE / USE lines so target .env DB is always used
+                    if (preg_match('/^(CREATE\s+DATABASE|USE\s+`)/i', $trimmed)) {
+                        continue;
+                    }
+                }
+
+                $len = strlen($line);
+                for ($i = 0; $i < $len; $i++) {
+                    $ch   = $line[$i];
+                    $next = ($i + 1 < $len) ? $line[$i + 1] : '';
+
+                    if ($inBlockComm) {
+                        if ($ch === '*' && $next === '/') {
+                            $inBlockComm = false;
+                            $i++;
+                        }
+                        continue;
+                    }
+
+                    if (!$inString && $ch === '/' && $next === '*') {
+                        // Preserve MySQL conditional comments /*!40101 ... */
+                        if (($i + 2 < $len) && $line[$i + 2] === '!') {
+                            $buffer .= $ch;
+                            continue;
+                        }
+                        $inBlockComm = true;
+                        $i++;
+                        continue;
+                    }
+
+                    if ($inString) {
+                        $buffer .= $ch;
+                        if ($ch === '\\') {
+                            if ($next !== '') {
+                                $buffer .= $next;
+                                $i++;
+                            }
+                        } elseif ($ch === $stringChar) {
+                            if ($next === $stringChar) {
+                                $buffer .= $next;
+                                $i++;
+                            } else {
+                                $inString = false;
+                            }
+                        }
+                        continue;
+                    }
+
+                    if ($ch === '\'' || $ch === '"' || $ch === '`') {
+                        $inString   = true;
+                        $stringChar = $ch;
+                        $buffer    .= $ch;
+                        continue;
+                    }
+
+                    // Check if current position ends with active delimiter
+                    $delimLen = strlen($delimiter);
+                    if ($delimLen > 0 && substr($line, $i, $delimLen) === $delimiter) {
+                        $sql = trim($buffer);
+                        if ($sql !== '') {
+                            $sql = preg_replace('/\s+DEFINER\s*=\s*`[^`]+`@`[^`]+`/i', '', $sql) ?? $sql;
+                            $pdo->exec($sql);
+                            $executed++;
+                        }
+                        $buffer = '';
+                        $i     += ($delimLen - 1);
+                        continue;
+                    }
+
+                    $buffer .= $ch;
+                }
+            }
+
+            $trailing = trim($buffer);
+            if ($trailing !== '') {
+                $trailing = preg_replace('/\s+DEFINER\s*=\s*`[^`]+`@`[^`]+`/i', '', $trailing) ?? $trailing;
+                $pdo->exec($trailing);
+                $executed++;
+            }
+        } finally {
+            fclose($fh);
+        }
+
+        return $executed;
     }
 
     /**
@@ -318,7 +657,7 @@ final class BackupService
         $cutoff  = time() - ($retentionDays * 86400);
         $deleted = 0;
 
-        foreach (glob(self::getBackupDir() . '/nsg_backup_*.tar.gz') ?: [] as $oldFile) {
+        foreach (glob(self::getBackupDir() . '/nsg_*.tar.gz') ?: [] as $oldFile) {
             if (is_file($oldFile) && (int)filemtime($oldFile) < $cutoff && @unlink($oldFile)) {
                 $deleted++;
             }
