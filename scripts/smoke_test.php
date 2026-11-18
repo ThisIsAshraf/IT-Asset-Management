@@ -69,14 +69,16 @@ $test('Core schema tables exist (assets, users, system_settings, allocation_form
     }
 });
 
-// 3. PSR-4 class autoloading across Controllers & Services
-$test('PSR-4 autoloading resolves all Controllers and Services', static function () use ($assert): void {
+// 3. PSR-4 class autoloading across Controllers, Models & Services
+$test('PSR-4 autoloading resolves all Controllers, Models, and Services', static function () use ($assert): void {
     $classes = [
         \App\Controllers\AssetController::class,
         \App\Controllers\AssignmentController::class,
         \App\Controllers\AllocationController::class,
         \App\Controllers\DashboardReportController::class,
         \App\Controllers\SettingsController::class,
+        \App\Models\AssetModel::class,
+        \App\Models\DashboardReportModel::class,
         \App\Services\AssetService::class,
         \App\Services\AllocationFormService::class,
         \App\Services\BarcodeService::class,
@@ -147,8 +149,8 @@ $test('Atomic AssetService::nextAssetTag() increments sequence safely inside tra
 
 // 6. Straight-line depreciation calculation & lifespan mapping
 $test('DepreciationService calculates useful life, salvage floor, and monthly rate accurately', static function () use ($assert): void {
-    $assert(DepreciationService::getUsefulLifeMonths(1) === 36, 'Laptop useful life should be 36 months.');
-    $assert(DepreciationService::getUsefulLifeMonths(8) === 60, 'Printer useful life should be 60 months.');
+    $assert(DepreciationService::getDefaultLifeMonths(1) === 36, 'Laptop useful life should be 36 months.');
+    $assert(DepreciationService::getDefaultLifeMonths(8) === 60, 'Printer useful life should be 60 months.');
 
     $dep = DepreciationService::calculate(1200.00, date('Y-m-d', strtotime('-18 months')), 1);
     $assert((float)$dep['initial_cost'] === 1200.0, 'Initial cost mismatch.');
@@ -156,7 +158,6 @@ $test('DepreciationService calculates useful life, salvage floor, and monthly ra
     $assert((float)$dep['monthly_rate'] === 30.0, 'Monthly rate should be (1200 - 120) / 36 = 30.00.');
     $assert((float)$dep['current_value'] >= 120.0 && (float)$dep['current_value'] < 1200.0, 'Current book value out of range.');
 });
-
 // 7. Multi-currency base anchor & exchange rates
 $test('Multi-currency configuration has valid Base Currency with rate = 1.0', static function () use ($assert): void {
     $base  = SettingsController::getBaseCurrency();
