@@ -4,32 +4,26 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Models\AssetOperationModel;
 use App\Services\UploadService;
 use RuntimeException;
 use Throwable;
 
 /**
  * AssetOperationController
- * 
- * Manages transactional asset lifecycle operations and supporting attachments:
- * - Inter-branch relocation & custody transfer (`transfer`)
- * - Custody return & check-in to available pool (`returnAsset`)
- * - Decommissioning, retirement & write-off (`dispose`)
- * - Warranty coverage policy creation (`createWarranty`)
- * - File, photo & invoice attachment management (`uploadAttachment`, `deleteAttachment`)
+ *
+ * Thin HTTP controller for asset lifecycle operations (transfers, returns, disposals,
+ * warranties, and file attachments).
  */
 final class AssetOperationController extends BaseController
 {
     /**
      * Transfer an asset between branches and/or reassign custody (?page=transfer-asset).
-     * Uses pessimistic row locking (`FOR UPDATE`) to prevent race conditions during moves.
      */
     public static function transfer(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $pdo          = self::db();
-        $uid          = self::userId();
         $assetId      = (int)($_POST['asset_id'] ?? 0);
         $toBranchId   = (int)($_POST['to_branch_id'] ?? 0);
         $toEmployeeId = (int)($_POST['to_employee_id'] ?? 0) ?: null;
@@ -41,84 +35,19 @@ final class AssetOperationController extends BaseController
             return;
         }
 
-        $pdo->beginTransaction();
         try {
-            // 1. Lock the asset record and verify it is eligible for transfer
-            $stmt = $pdo->prepare('SELECT id, branch_id, status FROM assets WHERE id = ? FOR UPDATE');
-            $stmt->execute([$assetId]);
-            $asset = $stmt->fetch();
+            $move = AssetOperationModel::transferAsset(
+                self::db(),
+                $assetId,
+                $toBranchId,
+                $toEmployeeId,
+                $reason,
+                self::userId()
+            );
 
-            if (!$asset) {
-                throw new RuntimeException('Asset not found.');
-            }
-            if ($asset['status'] === 'retired') {
-                throw new RuntimeException('Cannot transfer retired assets.');
-            }
-
-            $fromBranchId = (int)$asset['branch_id'];
-
-            // 2. Check for an active employee custody assignment
-            $curAssignStmt = $pdo->prepare('
-                SELECT id, employee_id
-                FROM asset_assignments
-                WHERE asset_id = ? AND returned_at IS NULL
-                LIMIT 1 FOR UPDATE
-            ');
-            $curAssignStmt->execute([$assetId]);
-            $activeAssignment = $curAssignStmt->fetch();
-            $fromEmployeeId   = $activeAssignment ? (int)$activeAssignment['employee_id'] : null;
-
-            // 3. Close previous assignment if custody is changing or returning to stock
-            if ($activeAssignment && $fromEmployeeId !== $toEmployeeId) {
-                $closeStmt = $pdo->prepare('
-                    UPDATE asset_assignments
-                    SET returned_at = NOW(),
-                        condition_in = "good",
-                        return_notes = CONCAT("Transferred: ", ?),
-                        received_by = ?
-                    WHERE id = ?
-                ');
-                $closeStmt->execute([$reason ?: 'Asset transfer', $uid, $activeAssignment['id']]);
-            }
-
-            // 4. Open a new custody assignment if transferred directly to an employee
-            $newStatus = 'available';
-            if ($toEmployeeId !== null) {
-                if (!$activeAssignment || $fromEmployeeId !== $toEmployeeId) {
-                    $newAssign = $pdo->prepare('
-                        INSERT INTO asset_assignments(asset_id, employee_id, assigned_by, assigned_at, condition_out, notes)
-                        VALUES (?, ?, ?, CURDATE(), "good", ?)
-                    ');
-                    $newAssign->execute([$assetId, $toEmployeeId, $uid, 'Assigned via transfer: ' . $reason]);
-                }
-                $newStatus = 'assigned';
-            }
-
-            // 5. Update asset location/status and record immutable transfer history
-            $updateAsset = $pdo->prepare('UPDATE assets SET branch_id = ?, status = ?, updated_at = NOW() WHERE id = ?');
-            $updateAsset->execute([$toBranchId, $newStatus, $assetId]);
-
-            $transStmt = $pdo->prepare('
-                INSERT INTO asset_transfers(asset_id, from_branch_id, to_branch_id, from_employee_id, to_employee_id, transferred_by, transfer_date, reason)
-                VALUES (?, ?, ?, ?, ?, ?, NOW(), ?)
-            ');
-            $transStmt->execute([$assetId, $fromBranchId, $toBranchId, $fromEmployeeId, $toEmployeeId, $uid, $reason ?: null]);
-
-            $pdo->commit();
-
-            audit('transfer', 'asset', $assetId, [
-                'from_branch' => $fromBranchId,
-                'to_branch'   => $toBranchId,
-                'from_emp'    => $fromEmployeeId,
-                'to_emp'      => $toEmployeeId,
-                'reason'      => $reason,
-            ]);
-
+            audit('transfer', 'asset', $assetId, array_merge($move, ['reason' => $reason]));
             flash('success', 'Asset transferred successfully.');
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
             flash('danger', 'Transfer failed: ' . $e->getMessage());
         }
 
@@ -132,36 +61,24 @@ final class AssetOperationController extends BaseController
     {
         self::requireAuth();
 
-        $pdo          = self::db();
-        $uid          = self::userId();
         $assignmentId = (int)($_POST['assignment_id'] ?? 0);
         $assetId      = (int)($_POST['asset_id'] ?? 0);
         $conditionIn  = (string)($_POST['condition_in'] ?? 'good');
         $returnNotes  = !empty($_POST['return_notes']) ? (string)$_POST['return_notes'] : null;
 
-        $pdo->beginTransaction();
         try {
-            $s = $pdo->prepare('
-                UPDATE asset_assignments
-                SET returned_at = ?, condition_in = ?, return_notes = ?, received_by = ?
-                WHERE id = ? AND returned_at IS NULL
-            ');
-            $s->execute([date('Y-m-d H:i:s'), $conditionIn, $returnNotes, $uid, $assignmentId]);
-
-            $pdo->prepare("
-                UPDATE assets
-                SET status = 'available', condition_status = ?, updated_at = NOW()
-                WHERE id = ?
-            ")->execute([$conditionIn, $assetId]);
-
-            $pdo->commit();
+            AssetOperationModel::returnAssetToStock(
+                self::db(),
+                $assignmentId,
+                $assetId,
+                $conditionIn,
+                $returnNotes,
+                self::userId()
+            );
 
             audit('return', 'asset', $assetId);
             flash('success', 'Asset returned to available pool.');
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
             flash('danger', 'Return failed: ' . $e->getMessage());
         }
 
@@ -170,20 +87,16 @@ final class AssetOperationController extends BaseController
 
     /**
      * Permanently decommission, retire, or mark an asset as missing/stolen (?page=asset-dispose).
-     * Automatically releases any active employee custody assignment.
      */
     public static function dispose(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $pdo       = self::db();
-        $uid       = self::userId();
-        $assetId   = (int)($_POST['asset_id'] ?? 0);
-        $method    = (string)($_POST['disposal_method'] ?? 'scrapped');
-        $salvage   = is_numeric($_POST['salvage_value'] ?? null) ? (float)$_POST['salvage_value'] : 0.00;
-        $currency  = strtoupper(trim((string)($_POST['currency'] ?? 'USD'))) ?: 'USD';
-        $reason    = trim((string)($_POST['reason'] ?? ''));
-        $newStatus = ($method === 'lost_stolen') ? 'missing' : 'retired';
+        $assetId  = (int)($_POST['asset_id'] ?? 0);
+        $method   = (string)($_POST['disposal_method'] ?? 'scrapped');
+        $salvage  = is_numeric($_POST['salvage_value'] ?? null) ? (float)$_POST['salvage_value'] : 0.00;
+        $currency = strtoupper(trim((string)($_POST['currency'] ?? 'USD'))) ?: 'USD';
+        $reason   = trim((string)($_POST['reason'] ?? ''));
 
         if ($assetId <= 0 || $reason === '') {
             flash('danger', 'Valid asset and disposal justification reason are required.');
@@ -191,44 +104,20 @@ final class AssetOperationController extends BaseController
             return;
         }
 
-        $pdo->beginTransaction();
         try {
-            // 1. Force-close any active custody assignment
-            $curAsn = $pdo->prepare('
-                UPDATE asset_assignments
-                SET returned_at = NOW(),
-                    condition_in = "damaged",
-                    return_notes = CONCAT("Decommissioned/Disposed: ", ?),
-                    received_by = ?
-                WHERE asset_id = ? AND returned_at IS NULL
-            ');
-            $curAsn->execute([$reason, $uid, $assetId]);
-
-            // 2. Seal the asset status as retired or missing
-            $upAst = $pdo->prepare('UPDATE assets SET status = ?, retired_at = NOW(), updated_at = NOW() WHERE id = ?');
-            $upAst->execute([$newStatus, $assetId]);
-
-            // 3. Upsert the formal disposal authorization record
-            $insDisp = $pdo->prepare('
-                INSERT INTO asset_disposals(asset_id, disposal_date, disposal_method, salvage_value, currency, reason, authorized_by, created_at)
-                VALUES (?, CURDATE(), ?, ?, ?, ?, ?, NOW())
-                ON DUPLICATE KEY UPDATE
-                    disposal_date = VALUES(disposal_date),
-                    disposal_method = VALUES(disposal_method),
-                    salvage_value = VALUES(salvage_value),
-                    reason = VALUES(reason),
-                    authorized_by = VALUES(authorized_by)
-            ');
-            $insDisp->execute([$assetId, $method, $salvage, $currency, $reason, $uid]);
-
-            $pdo->commit();
+            $newStatus = AssetOperationModel::disposeAsset(
+                self::db(),
+                $assetId,
+                $method,
+                $salvage,
+                $currency,
+                $reason,
+                self::userId()
+            );
 
             audit('dispose_asset', 'asset', $assetId, ['method' => $method, 'salvage' => $salvage]);
             flash('success', "Asset successfully marked as {$newStatus}.");
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
             flash('danger', 'Disposal failed: ' . $e->getMessage());
         }
 
@@ -242,7 +131,6 @@ final class AssetOperationController extends BaseController
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $pdo          = self::db();
         $assetId      = (int)($_POST['asset_id'] ?? 0);
         $provider     = trim((string)($_POST['provider'] ?? ''));
         $policyNumber = trim((string)($_POST['policy_number'] ?? ''));
@@ -257,20 +145,16 @@ final class AssetOperationController extends BaseController
         }
 
         try {
-            $stmt = $pdo->prepare('
-                INSERT INTO warranties(asset_id, provider, policy_number, start_date, expiry_date, notes)
-                VALUES (?, ?, ?, ?, ?, ?)
-            ');
-            $stmt->execute([
+            $wId = AssetOperationModel::createWarranty(
+                self::db(),
                 $assetId,
-                $provider !== '' ? $provider : null,
-                $policyNumber !== '' ? $policyNumber : null,
+                $provider,
+                $policyNumber,
                 $startDate,
                 $expiryDate,
-                $notes !== '' ? $notes : null,
-            ]);
+                $notes
+            );
 
-            $wId = (int)$pdo->lastInsertId();
             audit('create', 'warranty', $wId, ['asset_id' => $assetId, 'expiry_date' => $expiryDate]);
             flash('success', 'Warranty policy added successfully.');
         } catch (Throwable $e) {
@@ -286,7 +170,7 @@ final class AssetOperationController extends BaseController
     }
 
     /**
-     * Upload a photo, invoice, or supporting document to an asset, purchase, or maintenance log (?page=attachment-upload).
+     * Upload a photo, invoice, or supporting document (?page=attachment-upload).
      */
     public static function uploadAttachment(): void
     {
@@ -354,22 +238,8 @@ final class AssetOperationController extends BaseController
     {
         self::requireAuth();
 
-        $pdo  = self::db();
-        $rows = $pdo->query('
-            SELECT t.*, a.asset_tag, a.name AS asset_name, fb.code AS from_code, tb.code AS to_code,
-                   fe.name AS from_emp, te.name AS to_emp, u.name AS user_name
-            FROM asset_transfers t
-            JOIN assets a ON a.id = t.asset_id
-            JOIN branches fb ON fb.id = t.from_branch_id
-            JOIN branches tb ON tb.id = t.to_branch_id
-            LEFT JOIN employees fe ON fe.id = t.from_employee_id
-            LEFT JOIN employees te ON te.id = t.to_employee_id
-            JOIN users u ON u.id = t.transferred_by
-            ORDER BY t.transfer_date DESC
-        ')->fetchAll();
-
         self::view('operations/transfers', [
-            'rows' => $rows,
+            'rows' => AssetOperationModel::getAllTransfers(self::db()),
         ], 'Global Asset Transfers Log');
     }
 
@@ -380,20 +250,8 @@ final class AssetOperationController extends BaseController
     {
         self::requireAuth();
 
-        $pdo        = self::db();
-        $assets     = $pdo->query("SELECT id, asset_tag, name FROM assets WHERE status NOT IN ('retired') ORDER BY asset_tag ASC")->fetchAll();
-        $warranties = $pdo->query('
-            SELECT w.*, a.asset_tag, a.name AS asset_name, b.code AS branch_code,
-                   DATEDIFF(w.expiry_date, CURDATE()) AS days_left
-            FROM warranties w
-            JOIN assets a ON a.id = w.asset_id
-            JOIN branches b ON b.id = a.branch_id
-            ORDER BY w.expiry_date ASC
-        ')->fetchAll();
+        $data = AssetOperationModel::getWarrantiesData(self::db());
 
-        self::view('operations/warranties', [
-            'warranties' => $warranties,
-            'assets'     => $assets,
-        ], 'Warranty Policies & Expirations');
+        self::view('operations/warranties', $data, 'Warranty Policies & Expirations');
     }
 }
