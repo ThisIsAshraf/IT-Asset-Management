@@ -9,13 +9,11 @@ use App\Api\Controllers\AssignmentApiController;
 use App\Api\Controllers\EmployeeApiController;
 use App\Api\Controllers\ProcurementApiController;
 use App\Api\Controllers\ReportApiController;
+use PDOException;
 use Throwable;
 
 final class ApiRouter
 {
-    /**
-     * Detect if the incoming HTTP request targets /api/v1/* or ?api=/v1/*.
-     */
     public static function isApiRequest(): bool
     {
         if (!empty($_GET['api'])) {
@@ -39,7 +37,6 @@ final class ApiRouter
         $route  = self::resolveRoutePath();
 
         try {
-            // Public Health & API Metadata endpoint
             if ($method === 'GET' && ($route === '/v1/health' || $route === '/v1')) {
                 ApiResponse::success([
                     'service' => 'NSG IT Asset Management REST API',
@@ -48,7 +45,7 @@ final class ApiRouter
                 ]);
             }
 
-            // Assets Endpoints
+            // Assets
             if ($route === '/v1/assets' && $method === 'GET') {
                 AssetApiController::index();
             }
@@ -65,7 +62,7 @@ final class ApiRouter
                 }
             }
 
-            // Assignments & Custody Endpoints
+            // Assignments
             if ($route === '/v1/assignments' && $method === 'GET') {
                 AssignmentApiController::index();
             }
@@ -76,7 +73,7 @@ final class ApiRouter
                 AssignmentApiController::returnAsset();
             }
 
-            // Employees, Branches & Departments Endpoints
+            // Employees, Branches & Departments
             if ($route === '/v1/employees' && $method === 'GET') {
                 EmployeeApiController::index();
             }
@@ -93,7 +90,7 @@ final class ApiRouter
                 EmployeeApiController::departments();
             }
 
-            // Procurement, Categories & Vendors Endpoints
+            // Procurement, Vendors & Categories
             if ($route === '/v1/purchases' && $method === 'GET') {
                 ProcurementApiController::purchases();
             }
@@ -104,12 +101,14 @@ final class ApiRouter
                 ProcurementApiController::categories();
             }
 
-            // Reports & Dashboard KPIs
+            // Reports
             if ($route === '/v1/reports/summary' && $method === 'GET') {
                 ReportApiController::summary();
             }
 
             ApiResponse::error("Endpoint {$method} {$route} not found.", 404, 'ENDPOINT_NOT_FOUND');
+        } catch (PDOException $e) {
+            ApiResponse::error('Database error: ' . $e->getMessage(), 500, 'DATABASE_ERROR');
         } catch (Throwable $e) {
             ApiResponse::error($e->getMessage(), 422, 'API_EXCEPTION');
         }

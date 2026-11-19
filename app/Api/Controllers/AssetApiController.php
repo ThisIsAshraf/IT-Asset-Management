@@ -34,8 +34,8 @@ final class AssetApiController extends BaseApiController
         }
         if (!empty($_GET['q'])) {
             $q        = '%' . trim((string)$_GET['q']) . '%';
-            $where[]  = '(a.asset_tag LIKE ? OR a.serial_number LIKE ? OR a.brand LIKE ? OR a.model LIKE ?)';
-            array_push($params, $q, $q, $q, $q);
+            $where[]  = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.serial_number LIKE ? OR a.name LIKE ? OR a.manufacturer LIKE ? OR a.model LIKE ?)';
+            array_push($params, $q, $q, $q, $q, $q, $q);
         }
 
         $whereSql = !empty($where) ? ('WHERE ' . implode(' AND ', $where)) : '';
@@ -45,7 +45,7 @@ final class AssetApiController extends BaseApiController
         $total = (int)$countStmt->fetchColumn();
 
         $sql = "
-            SELECT a.id, a.asset_tag, a.previous_asset_tag, a.brand, a.model, a.serial_number,
+            SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, a.manufacturer, a.model, a.serial_number,
                    a.status, a.condition_status, a.unit_cost, a.currency, a.useful_life_months,
                    b.id AS branch_id, b.code AS branch_code, b.name AS branch_name,
                    c.id AS category_id, c.code AS category_code, c.name AS category_name,
@@ -84,8 +84,8 @@ final class AssetApiController extends BaseApiController
         if (ctype_digit($identifier)) {
             $assetId = (int)$identifier;
         } else {
-            $lookup = $pdo->prepare('SELECT id FROM assets WHERE asset_tag = ? OR serial_number = ? LIMIT 1');
-            $lookup->execute([trim($identifier), trim($identifier)]);
+            $lookup = $pdo->prepare('SELECT id FROM assets WHERE asset_tag = ? OR previous_asset_tag = ? OR serial_number = ? LIMIT 1');
+            $lookup->execute([trim($identifier), trim($identifier), trim($identifier)]);
             $assetId = (int)$lookup->fetchColumn();
         }
 
@@ -114,11 +114,10 @@ final class AssetApiController extends BaseApiController
 
         $branchId   = (int)($in['branch_id'] ?? 0);
         $categoryId = (int)($in['category_id'] ?? 0);
-        $brand      = trim((string)($in['brand'] ?? ''));
-        $model      = trim((string)($in['model'] ?? ''));
+        $name       = trim((string)($in['name'] ?? ''));
 
-        if ($branchId <= 0 || $categoryId <= 0 || $brand === '' || $model === '') {
-            ApiResponse::error('branch_id, category_id, brand, and model are required.', 422, 'VALIDATION_ERROR');
+        if ($branchId <= 0 || $categoryId <= 0 || $name === '') {
+            ApiResponse::error('branch_id, category_id, and name are required.', 422, 'VALIDATION_ERROR');
         }
 
         $actorId = (int)($key['created_by'] ?? 1) ?: 1;
@@ -144,7 +143,7 @@ final class AssetApiController extends BaseApiController
         }
 
         $in      = self::jsonBody();
-        $allowed = ['brand', 'model', 'serial_number', 'condition_status', 'unit_cost', 'currency', 'purchase_id', 'notes', 'previous_asset_tag', 'useful_life_months'];
+        $allowed = ['name', 'manufacturer', 'model', 'serial_number', 'condition_status', 'unit_cost', 'currency', 'purchase_id', 'notes', 'previous_asset_tag', 'useful_life_months'];
         $sets    = [];
         $vals    = [];
 

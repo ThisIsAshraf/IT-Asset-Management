@@ -84,7 +84,8 @@ final class EmployeeApiController extends BaseApiController
         }
 
         $aStmt = $pdo->prepare('
-            SELECT a.id, a.asset_tag, a.brand, a.model, a.serial_number, aa.assigned_at, aa.condition_out
+            SELECT a.id, a.asset_tag, a.name AS asset_name, a.manufacturer, a.model, a.serial_number,
+                   aa.assigned_at, aa.condition_out
             FROM asset_assignments aa
             JOIN assets a ON a.id = aa.asset_id
             WHERE aa.employee_id = ? AND aa.returned_at IS NULL
@@ -111,7 +112,7 @@ final class EmployeeApiController extends BaseApiController
     public static function branches(): never
     {
         self::requireAccess('employees:read');
-        $rows = self::db()->query('SELECT id, code, name, city, country, is_active FROM branches ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
+        $rows = self::db()->query('SELECT id, code, name, country, city, address, is_active FROM branches ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
         self::ok($rows);
     }
 

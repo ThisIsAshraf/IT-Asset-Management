@@ -7,6 +7,8 @@ namespace App\Api\Controllers;
 use App\Api\ApiResponse;
 use App\Models\AssignmentModel;
 use PDO;
+use RuntimeException;
+use Throwable;
 
 final class AssignmentApiController extends BaseApiController
 {
@@ -21,9 +23,9 @@ final class AssignmentApiController extends BaseApiController
         $total = (int)$pdo->query("SELECT COUNT(*) FROM asset_assignments aa {$where}")->fetchColumn();
 
         $stmt = $pdo->prepare("
-            SELECT aa.id, aa.asset_id, a.asset_tag, a.brand, a.model, a.serial_number,
+            SELECT aa.id, aa.asset_id, a.asset_tag, a.name AS asset_name, a.manufacturer, a.model, a.serial_number,
                    aa.employee_id, e.employee_code, e.name AS employee_name, e.email AS employee_email,
-                   aa.assigned_at, aa.returned_at, aa.condition_out, aa.condition_in, aa.notes
+                   aa.assigned_at, aa.returned_at, aa.condition_out, aa.condition_in, aa.notes, aa.return_notes
             FROM asset_assignments aa
             JOIN assets a ON a.id = aa.asset_id
             JOIN employees e ON e.id = aa.employee_id
@@ -55,10 +57,17 @@ final class AssignmentApiController extends BaseApiController
             ApiResponse::error('employee_id and asset_id (or asset_ids array) are required.', 422, 'VALIDATION_ERROR');
         }
 
-        $assignedAt = trim((string)($in['assigned_at'] ?? date('Y-m-d H:i:s')));
-        $condOut    = trim((string)($in['condition_out'] ?? 'good'));
-        $notes      = isset($in['notes']) ? trim((string)$in['notes']) : null;
-        $actorId    = (int)($key['created_by'] ?? 1) ?: 1;
+        // asset_assignments.assigned_at is DATE NOT NULL
+        $rawDate    = trim((string)($in['assigned_at'] ?? ''));
+        $assignedAt = $rawDate !== '' ? date('Y-m-d', strtotime($rawDate)) : date('Y-m-d');
+
+        $condOut = strtolower(trim((string)($in['condition_out'] ?? 'good')));
+        if (!in_array($condOut, ['new', 'good', 'fair', 'damaged'], true)) {
+            $condOut = 'good';
+        }
+
+        $notes   = isset($in['notes']) && trim((string)$in['notes']) !== '' ? trim((string)$in['notes']) : null;
+        $actorId = (int)($key['created_by'] ?? 1) ?: 1;
 
         $res = AssignmentModel::assignAssets(self::db(), $employeeId, $assetIds, $assignedAt, $condOut, $notes, $actorId);
         self::ok($res, 201);
@@ -70,8 +79,12 @@ final class AssignmentApiController extends BaseApiController
         $in  = self::jsonBody();
 
         $assetId   = (int)($in['asset_id'] ?? 0);
-        $condition = trim((string)($in['condition_in'] ?? 'good'));
-        $notes     = trim((string)($in['notes'] ?? 'Returned via REST API'));
+        $condition = strtolower(trim((string)($in['condition_in'] ?? 'good')));
+        if (!in_array($condition, ['new', 'good', 'fair', 'damaged'], true)) {
+            $condition = 'good';
+        }
+        $returnNotes = trim((string)($in['return_notes'] ?? ($in['notes'] ?? 'Returned via REST API')));
+        $actorId     = (int)($key['created_by'] ?? 1) ?: 1;
 
         if ($assetId <= 0) {
             ApiResponse::error('asset_id is required.', 422, 'VALIDATION_ERROR');
@@ -84,11 +97,11 @@ final class AssignmentApiController extends BaseApiController
             $stmt->execute([$assetId]);
             $assignId = (int)$stmt->fetchColumn();
             if ($assignId <= 0) {
-                throw new \RuntimeException("Asset #{$assetId} has no active assignment to return.");
+                throw new RuntimeException("Asset #{$assetId} has no active assignment to return.");
             }
 
-            $pdo->prepare('UPDATE asset_assignments SET returned_at = NOW(), condition_in = ?, notes = CONCAT(COALESCE(notes, ""), ?) WHERE id = ?')
-                ->execute([$condition, "\n[API Return] " . $notes, $assignId]);
+            $pdo->prepare('UPDATE asset_assignments SET returned_at = NOW(), condition_in = ?, return_notes = ?, received_by = ? WHERE id = ?')
+                ->execute([$condition, $returnNotes, $actorId, $assignId]);
 
             $newStatus = ($condition === 'damaged') ? 'maintenance' : 'available';
             $pdo->prepare('UPDATE assets SET status = ?, condition_status = ?, updated_at = NOW() WHERE id = ?')
@@ -96,7 +109,7 @@ final class AssignmentApiController extends BaseApiController
 
             $pdo->commit();
             self::ok(['asset_id' => $assetId, 'assignment_id' => $assignId, 'new_status' => $newStatus]);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
