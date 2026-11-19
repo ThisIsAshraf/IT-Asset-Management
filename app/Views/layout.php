@@ -353,6 +353,9 @@
                                 <a href="<?= url('settings', ['tab' => 'sso']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'sso') ? 'active' : '' ?>">
                                     <i class="bi bi-shield-lock"></i> Google &amp; Microsoft SSO
                                 </a>
+                                <a href="<?= url('settings', ['tab' => 'api']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'api') ? 'active' : '' ?>">
+                                    <i class="bi bi-key"></i> API Keys &amp; RBAC
+                                </a>
                                 <a href="<?= url('settings', ['tab' => 'backup']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'backup') ? 'active' : '' ?>">
                                     <i class="bi bi-database-down"></i> Backup &amp; Recovery
                                 </a>

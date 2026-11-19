@@ -32,6 +32,7 @@ final class SettingsController extends BaseController
         'labels'    => ['label' => 'Label & Sticker Style', 'icon' => 'bi-upc-scan'],
         'smtp'      => ['label' => 'SMTP & Test Email',     'icon' => 'bi-envelope-at'],
         'sso'       => ['label' => 'Google & Microsoft SSO', 'icon' => 'bi-shield-lock'],
+        'api'       => ['label' => 'API Keys & RBAC',        'icon' => 'bi-key'],
         'backup'    => ['label' => 'Backup & Recovery',     'icon' => 'bi-database-down'],
     ];
 
@@ -184,6 +185,18 @@ final class SettingsController extends BaseController
         $baseCurrency  = self::getBaseCurrency();
         $currencyRates = self::getCurrencyRates();
 
+        $apiKeys   = [];
+        $apiLogs   = [];
+        $apiRoles  = $pdo->query('SELECT id, name FROM roles ORDER BY id ASC')->fetchAll(\PDO::FETCH_ASSOC);
+        $apiScopes = \App\Api\ApiKeyService::availableScopes();
+
+        try {
+            $apiKeys = \App\Api\ApiKeyService::listKeys($pdo);
+            $apiLogs = \App\Api\ApiKeyService::recentLogs($pdo, 40);
+        } catch (Throwable) {
+            // Migration 2026_11_19_000006 not applied yet
+        }
+
         self::view('settings/index', [
             'settings'      => $settings,
             'baseCurrency'  => $baseCurrency,
@@ -191,6 +204,10 @@ final class SettingsController extends BaseController
             'activeTab'     => $activeTab,
             'tabs'          => self::TABS,
             'backups'       => \App\Services\BackupService::listBackups(),
+            'apiKeys'       => $apiKeys,
+            'apiRoles'      => $apiRoles,
+            'apiScopes'     => $apiScopes,
+            'apiLogs'       => $apiLogs,
         ], 'Settings: ' . self::TABS[$activeTab]['label']);
     }
 
@@ -662,6 +679,96 @@ final class SettingsController extends BaseController
         }
 
         redirect(url('settings', ['tab' => 'backup']));
+    }
+
+    /*
+     REST API Key & RBAC Management
+ */
+
+    public static function createApiKey(): void
+    {
+        self::requireRoles(['Super Admin']);
+        $pdo = self::db();
+
+        $name       = trim((string)($_POST['name'] ?? ''));
+        $roleId     = (int)($_POST['role_id'] ?? 0);
+        $scopes     = is_array($_POST['scopes'] ?? null) ? $_POST['scopes'] : [];
+        $rateLimit  = (int)($_POST['rate_limit_per_min'] ?? 120);
+        $allowedIps = trim((string)($_POST['allowed_ips'] ?? ''));
+        $expiresAt  = trim((string)($_POST['expires_at'] ?? ''));
+
+        try {
+            $created = \App\Api\ApiKeyService::createKey(
+                $pdo,
+                $name,
+                $roleId,
+                $scopes,
+                $rateLimit,
+                $allowedIps,
+                $expiresAt,
+                self::userId()
+            );
+
+            $_SESSION['new_api_plain_key'] = $created['plain_key'];
+            $_SESSION['new_api_key_name']  = $name;
+
+            if (function_exists('audit')) {
+                audit('create_api_key', 'system', $created['id'], ['name' => $name, 'role_id' => $roleId]);
+            }
+
+            flash('success', "API key '{$name}' generated. Copy the secret token below now—it will not be shown again.");
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to create API key: ' . $e->getMessage());
+        }
+
+        redirect(url('settings', ['tab' => 'api']));
+    }
+
+    public static function toggleApiKey(): void
+    {
+        self::requireRoles(['Super Admin']);
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0) {
+            \App\Api\ApiKeyService::toggleKey(self::db(), $id);
+            if (function_exists('audit')) {
+                audit('toggle_api_key', 'system', $id, []);
+            }
+            flash('success', 'API key status updated.');
+        }
+        redirect(url('settings', ['tab' => 'api']));
+    }
+
+    public static function updateApiKey(): void
+    {
+        self::requireRoles(['Super Admin']);
+        $id         = (int)($_POST['id'] ?? 0);
+        $roleId     = (int)($_POST['role_id'] ?? 0);
+        $scopes     = is_array($_POST['scopes'] ?? null) ? $_POST['scopes'] : [];
+        $rateLimit  = (int)($_POST['rate_limit_per_min'] ?? 120);
+        $allowedIps = trim((string)($_POST['allowed_ips'] ?? ''));
+
+        if ($id > 0 && $roleId > 0) {
+            \App\Api\ApiKeyService::updateKeyAccess(self::db(), $id, $roleId, $scopes, $rateLimit, $allowedIps);
+            if (function_exists('audit')) {
+                audit('update_api_key', 'system', $id, ['role_id' => $roleId, 'scopes' => $scopes]);
+            }
+            flash('success', 'API key RBAC role, scopes, and rate limit updated.');
+        }
+        redirect(url('settings', ['tab' => 'api']));
+    }
+
+    public static function deleteApiKey(): void
+    {
+        self::requireRoles(['Super Admin']);
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0) {
+            \App\Api\ApiKeyService::deleteKey(self::db(), $id);
+            if (function_exists('audit')) {
+                audit('delete_api_key', 'system', $id, []);
+            }
+            flash('success', 'API key permanently deleted.');
+        }
+        redirect(url('settings', ['tab' => 'api']));
     }
 
     public static function restoreBackup(): void

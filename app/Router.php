@@ -155,6 +155,10 @@ final class Router
         'settings-backup-now'      => [SettingsController::class, 'runBackupNow'],
         'settings-backup-restore'  => [SettingsController::class, 'restoreBackup'],
         'settings-backup-delete'   => [SettingsController::class, 'deleteBackup'],
+        'settings-api-create'      => [SettingsController::class, 'createApiKey'],
+        'settings-api-toggle'      => [SettingsController::class, 'toggleApiKey'],
+        'settings-api-update'      => [SettingsController::class, 'updateApiKey'],
+        'settings-api-delete'      => [SettingsController::class, 'deleteApiKey'],
         'audit-logs-clear'       => [DashboardReportController::class, 'clearAuditLogs'],
     ];
 
