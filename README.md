@@ -9,6 +9,7 @@ A Core PHP 8.1+ & MySQL/MariaDB enterprise IT asset lifecycle platform built on 
 - **[Administrator & Operations Guide (`ADMIN_GUIDE.md`)](docs/ADMIN_GUIDE.md)** — Role-based access control, user administration, system branding, base currency & exchange rates, SMTP mail configuration, IT Equipment Allocation Form templates, bulk spreadsheet migration, depreciation, offboarding clearance, and CLI maintenance utilities.
 - **[User & Field Operator Guide (`USER_GUIDE.md`)](docs/USER_GUIDE.md)** — Day-to-day asset registration, live currency conversion, custody assignments, generating & emailing allocation handover forms, inter-branch transfers, barcode/QR label printing, mobile camera scanning, maintenance tickets, and physical floor audits.
 - **[Production Deployment Guide (`DEPLOYMENT_GUIDE.md`)](docs/DEPLOYMENT_GUIDE.md)** — Step-by-step production server setup for AlmaLinux 9 / Rocky Linux 9 / RHEL 9 and Ubuntu LTS (22.04 / 24.04) with Nginx, PHP-FPM, MariaDB, Composer, SELinux, SSL/TLS, and automated backups.
+- **[REST API v1 Reference & Integration Guide (`API_GUIDE.md`)](docs/API_GUIDE.md)** — Complete REST API v1 specification covering Bearer token authentication, role-based access scopes, rate limiting, Postman environment configuration, schema-verified endpoints (Assets, Assignments, Employees, Procurement, and Reports), JSON payloads, error codes, and request telemetry.
 
 ---
 
