@@ -12,6 +12,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use Throwable;
+use ZipArchive;
 
 /**
  * BackupService
@@ -325,7 +326,51 @@ final class BackupService
     }
 
     /**
-     * Restore database (and optional uploaded files) from a stored .tar.gz archive or uploaded .tar.gz / .sql file.
+     * Detect actual archive/dump format via magic bytes (immune to browser .tar.tar / .gz renames).
+     *
+     * @return 'gzip'|'zip'|'tar'|'sql'
+     */
+    private static function detectBackupFormat(string $filePath, string $originalName): string
+    {
+        $fh = fopen($filePath, 'rb');
+        if ($fh === false) {
+            throw new RuntimeException('Unable to read uploaded backup file.');
+        }
+        $header = fread($fh, 512);
+        fclose($fh);
+
+        if ($header === false || $header === '') {
+            throw new RuntimeException('Backup file is empty.');
+        }
+
+        // Gzip magic bytes: 1F 8B (covers .tar.gz, .tgz, .tar.tar, .sql.gz, .gz)
+        if (str_starts_with($header, "\x1f\x8b")) {
+            return 'gzip';
+        }
+
+        // ZIP magic bytes: PK\x03\x04 (covers .zip archives)
+        if (str_starts_with($header, "PK\x03\x04")) {
+            return 'zip';
+        }
+
+        // POSIX ustar TAR magic at byte offset 257 (covers uncompressed .tar)
+        if (strlen($header) >= 262 && substr($header, 257, 5) === 'ustar') {
+            return 'tar';
+        }
+
+        // Fallback check on filename or printable SQL text
+        $lower = strtolower(trim($originalName));
+        if (str_ends_with($lower, '.sql') || preg_match('/^\s*(--|\/\*|SET\s|DROP\s|CREATE\s|INSERT\s|LOCK\s|START\s+TRANSACTION)/i', $header)) {
+            return 'sql';
+        }
+
+        throw new RuntimeException(
+            'Unsupported backup format for "' . basename($originalName) . '". Upload a .tar.gz, .tgz, .tar, .zip, or .sql backup file.'
+        );
+    }
+
+    /**
+     * Restore database (and optional uploaded files) from a stored archive or uploaded .tar.gz / .tgz / .tar / .zip / .sql file.
      * Automatically takes a pre-restore safety snapshot before modifying the database.
      *
      * @return array{safety_backup: string, statements_executed: int, files_restored: int}
@@ -336,13 +381,8 @@ final class BackupService
             throw new RuntimeException('Backup file is empty or unreadable.');
         }
 
-        $lowerName = strtolower(trim($originalName));
-        $isTarGz   = str_ends_with($lowerName, '.tar.gz') || str_ends_with($lowerName, '.tgz');
-        $isSql     = str_ends_with($lowerName, '.sql');
-
-        if (!$isTarGz && !$isSql) {
-            throw new RuntimeException('Unsupported backup format. Please upload a .tar.gz archive or .sql dump file.');
-        }
+        $format    = self::detectBackupFormat($sourcePath, $originalName);
+        $isArchive = in_array($format, ['gzip', 'zip', 'tar'], true);
 
         @set_time_limit(600);
         @ini_set('memory_limit', '512M');
@@ -360,26 +400,46 @@ final class BackupService
 
         try {
             $sqlFilePath = null;
+            $extractDir  = "{$stageDir}/extracted";
 
-            if ($isSql) {
+            if ($format === 'sql') {
                 $sqlFilePath = "{$stageDir}/restore.sql";
                 if (!copy($sourcePath, $sqlFilePath)) {
                     throw new RuntimeException('Unable to copy SQL file into staging directory.');
                 }
+            } elseif ($format === 'zip') {
+                if (!class_exists(ZipArchive::class)) {
+                    throw new RuntimeException('PHP ZipArchive extension is not enabled on this server. Upload a .tar.gz or .sql file instead.');
+                }
+                mkdir($extractDir, 0775, true);
+                $zip = new ZipArchive();
+                if ($zip->open($sourcePath) !== true) {
+                    throw new RuntimeException('Unable to open ZIP archive.');
+                }
+                for ($i = 0; $i < $zip->numFiles; $i++) {
+                    $entryName = (string)$zip->getNameIndex($i);
+                    if (str_contains($entryName, '..')) {
+                        $zip->close();
+                        throw new RuntimeException('Unsafe path detected inside ZIP archive.');
+                    }
+                }
+                $zip->extractTo($extractDir);
+                $zip->close();
             } else {
-                // Extract .tar.gz safely (blocking path traversal)
-                $archiveCopy = "{$stageDir}/upload.tar.gz";
+                // 'gzip' (.tar.gz / .tgz / .tar.tar / .sql.gz) or 'tar'
+                mkdir($extractDir, 0775, true);
+                $ext         = $format === 'gzip' ? 'tar.gz' : 'tar';
+                $archiveCopy = "{$stageDir}/upload.{$ext}";
                 if (!copy($sourcePath, $archiveCopy)) {
                     throw new RuntimeException('Unable to copy archive into staging directory.');
                 }
 
-                $extractDir = "{$stageDir}/extracted";
-                mkdir($extractDir, 0775, true);
-
                 $extracted = false;
                 if (PHP_OS_FAMILY !== 'Windows' && function_exists('exec')) {
-                    $cmd = sprintf(
-                        'tar -xzf %s -C %s 2>&1',
+                    $tarFlag = $format === 'gzip' ? '-xzf' : '-xf';
+                    $cmd     = sprintf(
+                        'tar %s %s -C %s 2>&1',
+                        $tarFlag,
                         escapeshellarg($archiveCopy),
                         escapeshellarg($extractDir)
                     );
@@ -392,12 +452,37 @@ final class BackupService
                 }
 
                 if (!$extracted) {
-                    $phar = new PharData($archiveCopy);
-                    $phar->extractTo($extractDir, null, true);
-                    unset($phar);
+                    try {
+                        $phar = new PharData($archiveCopy);
+                        $phar->extractTo($extractDir, null, true);
+                        unset($phar);
+                        $extracted = true;
+                    } catch (Throwable) {
+                        // Handle single-file .sql.gz (plain gzipped SQL without tar wrapper)
+                        if ($format === 'gzip' && function_exists('gzopen')) {
+                            $gz = @gzopen($archiveCopy, 'rb');
+                            if ($gz !== false) {
+                                $plainSql = "{$extractDir}/dump.sql";
+                                $outFh    = fopen($plainSql, 'wb');
+                                if ($outFh !== false) {
+                                    while (!gzeof($gz)) {
+                                        fwrite($outFh, (string)gzread($gz, 65536));
+                                    }
+                                    fclose($outFh);
+                                    $extracted = true;
+                                }
+                                gzclose($gz);
+                            }
+                        }
+                    }
                 }
 
-                // Locate the .sql dump inside the extracted archive
+                if (!$extracted) {
+                    throw new RuntimeException('Failed to extract compressed backup archive.');
+                }
+            }
+
+            if ($isArchive) {
                 $it = new RecursiveIteratorIterator(
                     new RecursiveDirectoryIterator($extractDir, RecursiveDirectoryIterator::SKIP_DOTS)
                 );
@@ -413,7 +498,7 @@ final class BackupService
                 }
             }
 
-            // 2. Drop all existing tables & views cleanly before executing SQL so phpMyAdmin dumps without DROP TABLE never fail
+            // 2. Drop all existing tables & views cleanly before executing SQL
             $pdo = Database::pdo();
             $pdo->exec('SET NAMES utf8mb4');
             $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
@@ -438,9 +523,8 @@ final class BackupService
 
             // 4. Restore uploaded attachments & logos if present in archive
             $filesRestored = 0;
-            if ($isTarGz && $restoreUploads) {
-                $extractDir = "{$stageDir}/extracted";
-                $mediaMap   = [
+            if ($isArchive && $restoreUploads && is_dir($extractDir)) {
+                $mediaMap = [
                     "{$extractDir}/storage_uploads" => ROOT_PATH . '/storage/uploads',
                     "{$extractDir}/public_uploads"  => ROOT_PATH . '/public/uploads',
                 ];
@@ -456,7 +540,7 @@ final class BackupService
                         RecursiveIteratorIterator::SELF_FIRST
                     );
                     foreach ($mediaIt as $item) {
-                        $rel  = str_replace('\\', '/', substr($item->getPathname(), strlen($srcFolder) + 1));
+                        $rel = str_replace('\\', '/', substr($item->getPathname(), strlen($srcFolder) + 1));
                         if (str_contains($rel, '..')) {
                             continue;
                         }

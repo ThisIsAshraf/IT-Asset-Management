@@ -53,8 +53,8 @@ $totalSize    = array_sum(array_column($backups, 'size_bytes'));
                     onsubmit="if(!confirm('This will overwrite the current database with the uploaded backup (a pre-restore safety snapshot will be saved first). Continue?')) return false; const b=this.querySelector('button[type=submit]'); b.disabled=true; b.innerHTML='<span class=\'spinner-border spinner-border-sm me-1\'></span> Restoring...';">
                     <?= csrf_field() ?>
                     <div class="mb-3">
-                        <label class="form-label small fw-semibold">Select Backup File (<code>.tar.gz</code> or <code>.sql</code>)</label>
-                        <input type="file" class="form-control" name="backup_file" accept=".gz,.tgz,.sql" required>
+                        <label class="form-label small fw-semibold">Select Backup File (<code>.tar.gz</code>, <code>.zip</code>, <code>.tar</code>, or <code>.sql</code>)</label>
+                        <input type="file" class="form-control" name="backup_file" accept=".gz,.tgz,.tar,.zip,.sql" required>
                     </div>
                     <div class="form-check form-switch mb-3">
                         <input class="form-check-input" type="checkbox" role="switch" id="restoreUploadMediaSwitch" name="restore_uploads" value="1" checked>
