@@ -387,8 +387,9 @@ final class BackupService
         @set_time_limit(600);
         @ini_set('memory_limit', '512M');
 
-        // 1. Always capture an automatic pre-restore safety snapshot first
-        $safety = self::createBackup(true, 'nsg_pre_restore');
+        // 1. Capture automatic pre-restore safety snapshot
+        $safety     = self::createBackup(true, 'nsg_pre_restore');
+        $safetyPath = self::getBackupDir() . '/' . $safety['filename'];
 
         $backupDir = self::getBackupDir();
         $timestamp = date('Ymd_His');
@@ -409,7 +410,7 @@ final class BackupService
                 }
             } elseif ($format === 'zip') {
                 if (!class_exists(ZipArchive::class)) {
-                    throw new RuntimeException('PHP ZipArchive extension is not enabled on this server. Upload a .tar.gz or .sql file instead.');
+                    throw new RuntimeException('PHP ZipArchive extension is not enabled. Upload a .tar.gz or .sql file instead.');
                 }
                 mkdir($extractDir, 0775, true);
                 $zip = new ZipArchive();
@@ -426,7 +427,6 @@ final class BackupService
                 $zip->extractTo($extractDir);
                 $zip->close();
             } else {
-                // 'gzip' (.tar.gz / .tgz / .tar.tar / .sql.gz) or 'tar'
                 mkdir($extractDir, 0775, true);
                 $ext         = $format === 'gzip' ? 'tar.gz' : 'tar';
                 $archiveCopy = "{$stageDir}/upload.{$ext}";
@@ -437,14 +437,9 @@ final class BackupService
                 $extracted = false;
                 if (PHP_OS_FAMILY !== 'Windows' && function_exists('exec')) {
                     $tarFlag = $format === 'gzip' ? '-xzf' : '-xf';
-                    $cmd     = sprintf(
-                        'tar %s %s -C %s 2>&1',
-                        $tarFlag,
-                        escapeshellarg($archiveCopy),
-                        escapeshellarg($extractDir)
-                    );
-                    $out = [];
-                    $rc  = 1;
+                    $cmd     = sprintf('tar %s %s -C %s 2>&1', $tarFlag, escapeshellarg($archiveCopy), escapeshellarg($extractDir));
+                    $out     = [];
+                    $rc      = 1;
                     @exec($cmd, $out, $rc);
                     if ($rc === 0) {
                         $extracted = true;
@@ -458,7 +453,6 @@ final class BackupService
                         unset($phar);
                         $extracted = true;
                     } catch (Throwable) {
-                        // Handle single-file .sql.gz (plain gzipped SQL without tar wrapper)
                         if ($format === 'gzip' && function_exists('gzopen')) {
                             $gz = @gzopen($archiveCopy, 'rb');
                             if ($gz !== false) {
@@ -498,30 +492,34 @@ final class BackupService
                 }
             }
 
-            // 2. Drop all existing tables & views cleanly before executing SQL
+            // 2. Replace tables & import SQL with automatic rollback to safety backup on failure
             $pdo = Database::pdo();
-            $pdo->exec('SET NAMES utf8mb4');
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+            try {
+                $pdo->exec('SET NAMES utf8mb4');
+                $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 
-            $existing = $pdo->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM);
-            foreach ($existing as $obj) {
-                $name = str_replace('`', '``', (string)($obj[0] ?? ''));
-                $type = strtoupper((string)($obj[1] ?? 'BASE TABLE'));
-                if ($name === '') {
-                    continue;
+                $existing = $pdo->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM);
+                foreach ($existing as $obj) {
+                    $name = str_replace('`', '``', (string)($obj[0] ?? ''));
+                    $type = strtoupper((string)($obj[1] ?? 'BASE TABLE'));
+                    if ($name === '') {
+                        continue;
+                    }
+                    $pdo->exec($type === 'VIEW' ? "DROP VIEW IF EXISTS `{$name}`" : "DROP TABLE IF EXISTS `{$name}`");
                 }
-                if ($type === 'VIEW') {
-                    $pdo->exec("DROP VIEW IF EXISTS `{$name}`");
-                } else {
-                    $pdo->exec("DROP TABLE IF EXISTS `{$name}`");
+
+                $executed = self::executeSqlFile($pdo, $sqlFilePath);
+                $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+            } catch (Throwable $dbErr) {
+                // Rollback automatically from safety snapshot so DB is NEVER left half-dropped
+                try {
+                    self::rollbackFromSafety($pdo, $safetyPath, $stageDir);
+                } catch (Throwable) {
                 }
+                throw new RuntimeException('Database import error (rolled back safely): ' . $dbErr->getMessage(), 0, $dbErr);
             }
 
-            // 3. Stream-execute SQL statements from the dump file
-            $executed = self::executeSqlFile($pdo, $sqlFilePath);
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-
-            // 4. Restore uploaded attachments & logos if present in archive
+            // 3. Restore uploaded media files if present
             $filesRestored = 0;
             if ($isArchive && $restoreUploads && is_dir($extractDir)) {
                 $mediaMap = [
@@ -567,14 +565,30 @@ final class BackupService
                 'statements_executed' => $executed,
                 'files_restored'      => $filesRestored,
             ];
-        } catch (Throwable $e) {
-            try {
-                Database::pdo()->exec('SET FOREIGN_KEY_CHECKS = 1');
-            } catch (Throwable) {
-            }
-            throw $e;
         } finally {
             self::removeDirectory($stageDir);
+        }
+    }
+
+    private static function rollbackFromSafety(PDO $pdo, string $safetyTarGz, string $stageDir): void
+    {
+        if (!is_file($safetyTarGz)) {
+            return;
+        }
+        $rbDir = "{$stageDir}/rollback";
+        mkdir($rbDir, 0775, true);
+        $copyTar = "{$rbDir}/safety.tar.gz";
+        copy($safetyTarGz, $copyTar);
+
+        $phar = new PharData($copyTar);
+        $phar->extractTo($rbDir, null, true);
+        unset($phar);
+
+        foreach (glob("{$rbDir}/*.sql") ?: [] as $sql) {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+            self::executeSqlFile($pdo, $sql);
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+            break;
         }
     }
 

@@ -187,10 +187,11 @@ final class SettingsController extends BaseController
 
         $apiKeys   = [];
         $apiLogs   = [];
-        $apiRoles  = $pdo->query('SELECT id, name FROM roles ORDER BY id ASC')->fetchAll(\PDO::FETCH_ASSOC);
+        $apiRoles  = [];
         $apiScopes = \App\Api\ApiKeyService::availableScopes();
 
         try {
+            $apiRoles  = $pdo->query('SELECT id, name FROM roles ORDER BY id ASC')->fetchAll(\PDO::FETCH_ASSOC);
             $apiKeys = \App\Api\ApiKeyService::listKeys($pdo);
             $apiLogs = \App\Api\ApiKeyService::recentLogs($pdo, 40);
         } catch (Throwable) {
