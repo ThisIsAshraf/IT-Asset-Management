@@ -224,9 +224,9 @@ final class BackupService
                             if ($rName === '') {
                                 continue;
                             }
-                            $cRow = $pdo->query("SHOW CREATE {$routineType} `{$rName}`")->fetch(PDO::FETCH_ASSOC);
+                            $cRow   = $pdo->query("SHOW CREATE {$routineType} `{$rName}`")->fetch(PDO::FETCH_ASSOC);
                             $colKey = $routineType === 'PROCEDURE' ? 'Create Procedure' : 'Create Function';
-                            $rSql = (string)($cRow[$colKey] ?? '');
+                            $rSql   = (string)($cRow[$colKey] ?? '');
                             if ($rSql !== '') {
                                 $rSql = preg_replace('/\s+DEFINER\s*=\s*`[^`]+`@`[^`]+`/i', '', $rSql) ?? $rSql;
                                 fwrite($fh, "DROP {$routineType} IF EXISTS `{$rName}`;\nDELIMITER ;;\n{$rSql};;\nDELIMITER ;\n\n");
@@ -276,13 +276,21 @@ final class BackupService
                 @unlink($archiveFile);
             }
 
-            // Primary: Native GNU tar on Linux/macOS (never touches /tmp or PharData temp files)
+            // Primary: Native tar using explicit filenames (avoids root './' entry that breaks PharData on Windows)
             $packedWithTar = false;
-            if (PHP_OS_FAMILY !== 'Windows' && function_exists('exec')) {
+            if (function_exists('exec')) {
+                $tarItems = [escapeshellarg(basename($dbBackupFile))];
+                if (is_dir("{$stageDir}/storage_uploads")) {
+                    $tarItems[] = 'storage_uploads';
+                }
+                if (is_dir("{$stageDir}/public_uploads")) {
+                    $tarItems[] = 'public_uploads';
+                }
                 $cmd = sprintf(
-                    'tar -czf %s -C %s . 2>&1',
+                    'tar -czf %s -C %s %s 2>&1',
                     escapeshellarg($archiveFile),
-                    escapeshellarg($stageDir)
+                    escapeshellarg($stageDir),
+                    implode(' ', $tarItems)
                 );
                 $output   = [];
                 $exitCode = 1;
@@ -292,7 +300,7 @@ final class BackupService
                 }
             }
 
-            // Fallback: PharData (for Windows XAMPP or restricted hosts without exec)
+            // Fallback: PharData (for restricted hosts without exec)
             if (!$packedWithTar) {
                 $tarFile = "{$stageDir}/{$prefix}_{$timestamp}.tar";
                 $phar    = new PharData($tarFile);
@@ -434,8 +442,9 @@ final class BackupService
                     throw new RuntimeException('Unable to copy archive into staging directory.');
                 }
 
+                // Step A: Try native tar (works on both Windows 10/11 tar.exe and Linux GNU tar, including './' archives)
                 $extracted = false;
-                if (PHP_OS_FAMILY !== 'Windows' && function_exists('exec')) {
+                if (function_exists('exec')) {
                     $tarFlag = $format === 'gzip' ? '-xzf' : '-xf';
                     $cmd     = sprintf('tar %s %s -C %s 2>&1', $tarFlag, escapeshellarg($archiveCopy), escapeshellarg($extractDir));
                     $out     = [];
@@ -446,6 +455,7 @@ final class BackupService
                     }
                 }
 
+                // Step B: Fallback to PharData
                 if (!$extracted) {
                     try {
                         $phar = new PharData($archiveCopy);
@@ -453,12 +463,19 @@ final class BackupService
                         unset($phar);
                         $extracted = true;
                     } catch (Throwable) {
+                        // Step C: Only treat as single-file .sql.gz if decompressed stream is NOT a POSIX tar archive
                         if ($format === 'gzip' && function_exists('gzopen')) {
                             $gz = @gzopen($archiveCopy, 'rb');
                             if ($gz !== false) {
+                                $firstBlock = (string)gzread($gz, 512);
+                                if (strlen($firstBlock) >= 262 && substr($firstBlock, 257, 5) === 'ustar') {
+                                    gzclose($gz);
+                                    throw new RuntimeException('Unable to extract .tar.gz archive on this system.');
+                                }
                                 $plainSql = "{$extractDir}/dump.sql";
                                 $outFh    = fopen($plainSql, 'wb');
                                 if ($outFh !== false) {
+                                    fwrite($outFh, $firstBlock);
                                     while (!gzeof($gz)) {
                                         fwrite($outFh, (string)gzread($gz, 65536));
                                     }
@@ -511,7 +528,6 @@ final class BackupService
                 $executed = self::executeSqlFile($pdo, $sqlFilePath);
                 $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
             } catch (Throwable $dbErr) {
-                // Rollback automatically from safety snapshot so DB is NEVER left half-dropped
                 try {
                     self::rollbackFromSafety($pdo, $safetyPath, $stageDir);
                 } catch (Throwable) {
@@ -580,9 +596,21 @@ final class BackupService
         $copyTar = "{$rbDir}/safety.tar.gz";
         copy($safetyTarGz, $copyTar);
 
-        $phar = new PharData($copyTar);
-        $phar->extractTo($rbDir, null, true);
-        unset($phar);
+        $extracted = false;
+        if (function_exists('exec')) {
+            $cmd = sprintf('tar -xzf %s -C %s 2>&1', escapeshellarg($copyTar), escapeshellarg($rbDir));
+            $out = [];
+            $rc  = 1;
+            @exec($cmd, $out, $rc);
+            if ($rc === 0) {
+                $extracted = true;
+            }
+        }
+        if (!$extracted) {
+            $phar = new PharData($copyTar);
+            $phar->extractTo($rbDir, null, true);
+            unset($phar);
+        }
 
         foreach (glob("{$rbDir}/*.sql") ?: [] as $sql) {
             $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
@@ -602,12 +630,12 @@ final class BackupService
             throw new RuntimeException('Unable to open SQL dump for restoration.');
         }
 
-        $delimiter    = ';';
-        $buffer       = '';
-        $inString     = false;
-        $stringChar   = '';
-        $inBlockComm  = false;
-        $executed     = 0;
+        $delimiter   = ';';
+        $buffer      = '';
+        $inString    = false;
+        $stringChar  = '';
+        $inBlockComm = false;
+        $executed    = 0;
 
         try {
             while (($line = fgets($fh)) !== false) {
