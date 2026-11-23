@@ -3,6 +3,7 @@
 use App\Services\Exports;
 
 /** @var array<int, array<string, mixed>> $rows */
+/** @var array<int, array<string, mixed>> $allModalAssets */
 /** @var int $totalRows */
 /** @var int $totalPages */
 /** @var int $currentPage */
@@ -33,6 +34,7 @@ use App\Services\Exports;
 /** @var string $labelSheetBaseUrl */
 
 $rows               = $rows ?? [];
+$allModalAssets     = $allModalAssets ?? $rows;
 $totalRows          = (int)($totalRows ?? count($rows));
 $totalPages         = (int)($totalPages ?? 1);
 $currentPage        = (int)($currentPage ?? 1);
@@ -762,16 +764,17 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                     </div>
 
                     <div class="border rounded bg-white p-2 mb-2" style="max-height: 210px; overflow-y: auto;" id="modalAssetChecklist">
-                        <?php foreach ($rows as $mr): ?>
+                        <?php foreach ($allModalAssets as $mr): ?>
                             <?php
                             $mId     = (int)($mr['id'] ?? 0);
                             $mTag    = (string)($mr['asset_tag'] ?? '');
+                            $mPrev   = (string)($mr['previous_asset_tag'] ?? '');
                             $mName   = (string)($mr['name'] ?? '');
                             $mCat    = (string)($mr['category_name'] ?? $mr['category'] ?? '');
                             $mBranch = (string)($mr['branch_code'] ?? '');
                             $mSerial = (string)($mr['serial_number'] ?? '');
                             $mStatus = strtolower(trim((string)($mr['status'] ?? '')));
-                            $mSearch = strtolower(trim("{$mTag} {$mName} {$mCat} {$mBranch} {$mSerial} {$mStatus}"));
+                            $mSearch = strtolower(trim("{$mTag} {$mPrev} {$mName} {$mCat} {$mBranch} {$mSerial} {$mStatus}"));
                             ?>
                             <label class="d-flex align-items-center justify-content-between gap-2 px-2 py-1 border-bottom small modal-asset-item"
                                 style="cursor: pointer;"
@@ -794,8 +797,8 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                                 </span>
                             </label>
                         <?php endforeach; ?>
-                        <?php if (empty($rows)): ?>
-                            <div class="text-center text-secondary small py-3">No assets loaded in current view.</div>
+                        <?php if (empty($allModalAssets)): ?>
+                            <div class="text-center text-secondary small py-3">No assets found in inventory.</div>
                         <?php endif; ?>
                     </div>
 

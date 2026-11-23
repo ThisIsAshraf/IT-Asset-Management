@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\DashboardReportModel;
+use PDO;
 
 /**
  * DashboardReportController
@@ -32,7 +33,17 @@ final class DashboardReportController extends BaseController
     {
         self::requireAuth();
 
-        $data = DashboardReportModel::getReportsData(self::db(), $_GET);
+        $pdo  = self::db();
+        $data = DashboardReportModel::getReportsData($pdo, $_GET);
+
+        $data['allModalAssets'] = $pdo->query('
+            SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, a.serial_number, a.status,
+                   b.code AS branch_code, c.name AS category_name
+            FROM assets a
+            LEFT JOIN branches b ON b.id = a.branch_id
+            LEFT JOIN asset_categories c ON c.id = a.category_id
+            ORDER BY a.asset_tag ASC
+        ')->fetchAll(PDO::FETCH_ASSOC);
 
         self::view('dashboard/reports', $data, 'Asset Reports & Analytics');
     }
