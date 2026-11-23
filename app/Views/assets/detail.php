@@ -47,6 +47,17 @@ $stages = [
             </button>
         <?php endif; ?>
     </div>
+
+    <?php if (!empty($_GET['edit'])): ?>
+        <script>
+            document.addEventListener('DOMContentLoaded', function() {
+                const modalEl = document.getElementById('editAssetModal');
+                if (modalEl && typeof bootstrap !== 'undefined') {
+                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                }
+            });
+        </script>
+    <?php endif; ?>
 </div>
 
 <!-- Primary Asset Summary Card -->

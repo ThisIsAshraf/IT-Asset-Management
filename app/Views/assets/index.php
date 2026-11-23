@@ -378,7 +378,7 @@ $resolveCategoryIcon = static function (string $catName): string {
                                     <a href="<?= e(url('asset', ['id' => $r['id']])) ?>" class="btn btn-outline-secondary" title="View Asset Details">
                                         <i class="bi bi-eye"></i>
                                     </a>
-                                    <a href="<?= e(url('asset-edit', ['id' => $r['id']])) ?>" class="btn btn-outline-secondary" title="Edit Asset">
+                                    <a href="<?= e(url('asset', ['id' => $r['id'], 'edit' => 1])) ?>" class="btn btn-outline-secondary" title="Edit Asset">
                                         <i class="bi bi-pencil"></i>
                                     </a>
                                     <a href="<?= e(url('label-sheet', ['asset_ids' => $r['id']])) ?>" target="_blank" class="btn btn-outline-secondary" title="Print Asset Label">
