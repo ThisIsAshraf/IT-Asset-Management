@@ -88,10 +88,33 @@ final class LabelController extends BaseController
             ORDER BY a.asset_tag ASC
         ')->fetchAll(PDO::FETCH_ASSOC);
 
-        [$sql, $params] = Exports::buildFilterQuery();
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
-        $assets = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        // Normalize explicit IDs from either ?ids=1,2,3 (Reports modal) or ?asset_ids=1,2,3 (Studio selector)
+        $rawIds = $_GET['asset_ids'] ?? ($_GET['ids'] ?? '');
+        if (is_array($rawIds)) {
+            $explicitIds = array_values(array_unique(array_filter(array_map('intval', $rawIds), static fn(int $v): bool => $v > 0)));
+        } else {
+            $explicitIds = array_values(array_unique(array_filter(array_map('intval', explode(',', (string)$rawIds)), static fn(int $v): bool => $v > 0)));
+        }
+
+        if (!empty($explicitIds)) {
+            $placeholders = implode(',', array_fill(0, count($explicitIds), '?'));
+            $stmt = $pdo->prepare("
+                SELECT a.id, a.asset_tag, a.name, a.serial_number, a.created_at,
+                       b.code AS branch_code, b.name AS branch_name, c.name AS category_name
+                FROM assets a
+                LEFT JOIN branches b ON b.id = a.branch_id
+                LEFT JOIN asset_categories c ON c.id = a.category_id
+                WHERE a.id IN ({$placeholders})
+                ORDER BY FIELD(a.id, {$placeholders})
+            ");
+            $stmt->execute(array_merge($explicitIds, $explicitIds));
+            $assets = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } else {
+            [$sql, $params] = Exports::buildFilterQuery();
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            $assets = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
 
         $selectedIds = array_map(static fn(array $r): int => (int)$r['id'], $assets);
 
@@ -109,7 +132,8 @@ final class LabelController extends BaseController
             $filterParams['bc'],
             $filterParams['sn'],
             $filterParams['copies'],
-            $filterParams['asset_ids']
+            $filterParams['asset_ids'],
+            $filterParams['ids']
         );
         $filterQs = http_build_query($filterParams);
         $mode     = $_GET['mode'] ?? 'a4';

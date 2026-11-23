@@ -584,7 +584,8 @@
                 <input type="hidden" name="asset_ids" id="inpAssetIds" value="<?= e(implode(',', $selectedIds)) ?>">
             <?php endif; ?>
             <?php
-            if ($filterQs !== '' && empty($_GET['asset_ids'])) {
+            $hasExplicitIds = !empty($_GET['asset_ids']) || !empty($_GET['ids']);
+            if ($filterQs !== '' && !$hasExplicitIds) {
                 parse_str($filterQs, $parsedFilters);
                 foreach ($parsedFilters as $fk => $fv) {
                     if (is_array($fv)) {
