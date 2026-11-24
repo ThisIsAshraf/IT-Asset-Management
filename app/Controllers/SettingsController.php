@@ -12,11 +12,13 @@ use Throwable;
  *
  * Manages global system configuration, white-label branding, organization ID prefix,
  * selectable base currency & dynamic exchange rates, Allocation Form styling/templates,
- * Offboarding Clearance Certificate customization, and outgoing SMTP mail dispatch.
+ * Offboarding Clearance Certificate & Gate Pass customization, and outgoing SMTP mail dispatch.
  */
 final class SettingsController extends BaseController
 {
     public const DEFAULT_CLEARANCE_STATEMENT = 'This document certifies that the aforementioned employee has surrendered all assigned corporate IT equipment, mobile devices, computing hardware, and accessories listed below. The equipment has been physically verified and logged into company inventory.';
+
+    public const DEFAULT_GATEPASS_STATEMENT = 'This gate pass authorizes the physical movement and chain-of-custody transfer of the corporate IT hardware listed below between company locations or custodians.';
 
     private const DEFAULT_RATES = [
         'USD' => 1.00,
@@ -135,6 +137,19 @@ final class SettingsController extends BaseController
             'clearance_left_sig_label'    => 'IT Administrator Signature',
             'clearance_right_sig_label'   => 'Employee Signature',
             'clearance_footer_note'       => 'This certificate confirms full hardware clearance upon separation or role transition.',
+            'gatepass_show_logo'          => '1',
+            'gatepass_show_qr'            => '1',
+            'gatepass_logo_height'        => '52',
+            'gatepass_company_header'     => 'NOOR STAFFING GROUP',
+            'gatepass_title'              => 'IT ASSET MOVEMENT & GATE PASS SLIP',
+            'gatepass_ref_prefix'         => 'TRF',
+            'gatepass_accent_color'       => '#1e293b',
+            'gatepass_table_header_bg'    => '#f1f5f9',
+            'gatepass_statement'          => self::DEFAULT_GATEPASS_STATEMENT,
+            'gatepass_sig1_label'         => 'Authorized By (IT)',
+            'gatepass_sig2_label'         => 'Dispatched / Security',
+            'gatepass_sig3_label'         => 'Received By & Date',
+            'gatepass_footer_note'        => 'Present this signed gate pass to building security upon equipment exit or entry.',
             'app_timezone'                => 'Asia/Dhaka',
             'app_date_format'             => 'Y-m-d',
             'app_time_format'             => 'h:i:s A',
@@ -402,6 +417,36 @@ final class SettingsController extends BaseController
             if ($section === 'clearance') {
                 $tab = 'templates';
                 flash('success', 'Offboarding IT Clearance Certificate design saved.');
+            }
+        }
+
+        // Section 4D: Asset Transfer Gate Pass / Movement Slip Design
+        if ($section === 'gatepass' || $section === 'all') {
+            $stmt->execute(['gatepass_show_logo', !empty($_POST['gatepass_show_logo']) ? '1' : '0']);
+            $stmt->execute(['gatepass_show_qr', !empty($_POST['gatepass_show_qr']) ? '1' : '0']);
+            $gpLogoH = max(24, min(140, (int)($_POST['gatepass_logo_height'] ?? 52)));
+            $stmt->execute(['gatepass_logo_height', (string)$gpLogoH]);
+
+            $gpPrefix = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', trim((string)($_POST['gatepass_ref_prefix'] ?? 'TRF'))) ?? 'TRF');
+            $stmt->execute(['gatepass_ref_prefix', $gpPrefix !== '' ? substr($gpPrefix, 0, 10) : 'TRF']);
+
+            $gatepassKeys = [
+                'gatepass_company_header',
+                'gatepass_title',
+                'gatepass_accent_color',
+                'gatepass_table_header_bg',
+                'gatepass_statement',
+                'gatepass_sig1_label',
+                'gatepass_sig2_label',
+                'gatepass_sig3_label',
+                'gatepass_footer_note',
+            ];
+            foreach ($gatepassKeys as $k) {
+                $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
+            }
+            if ($section === 'gatepass') {
+                $tab = 'templates';
+                flash('success', 'Asset Transfer Gate Pass & Movement Slip template saved.');
             }
         }
 
@@ -683,8 +728,8 @@ final class SettingsController extends BaseController
     }
 
     /*
-     REST API Key & RBAC Management
- */
+     * REST API Key & RBAC Management
+     */
 
     public static function createApiKey(): void
     {

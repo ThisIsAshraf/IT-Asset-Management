@@ -255,4 +255,98 @@
             </div>
         </form>
     </div>
+
+    <!-- Full-Width Card: Asset Transfer Gate Pass / Movement Slip -->
+    <div class="col-12">
+        <form method="post" action="<?= url('settings-save') ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="section" value="gatepass">
+            <input type="hidden" name="return_tab" value="templates">
+            <div class="card shadow-sm">
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div>
+                        <h6 class="mb-0 fw-bold"><i class="bi bi-truck text-primary me-1"></i> Asset Transfer Gate Pass &amp; Movement Slip</h6>
+                        <small class="text-secondary">Customize the printable inter-branch &amp; custody transfer gate pass slip (logo, QR verification code, colors, authorization text, and 3 signature blocks).</small>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-primary px-3">
+                        <i class="bi bi-check2 me-1"></i> Save Gate Pass Template
+                    </button>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3 mb-3 align-items-end">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Organization Header</label>
+                            <input class="form-control" name="gatepass_company_header" value="<?= e($settings['gatepass_company_header'] ?? 'NOOR STAFFING GROUP') ?>" required>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Document Title</label>
+                            <input class="form-control" name="gatepass_title" value="<?= e($settings['gatepass_title'] ?? 'IT ASSET MOVEMENT & GATE PASS SLIP') ?>" required>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label fw-semibold">Slip Ref Prefix</label>
+                            <input class="form-control font-monospace text-uppercase" name="gatepass_ref_prefix" maxlength="10" value="<?= e($settings['gatepass_ref_prefix'] ?? 'TRF') ?>" required>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label fw-semibold">Logo Height (px)</label>
+                            <input type="number" min="24" max="140" class="form-control" name="gatepass_logo_height" value="<?= e($settings['gatepass_logo_height'] ?? '52') ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3 align-items-center">
+                        <div class="col-6 col-md-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="gatepassShowLogo" name="gatepass_show_logo" value="1" <?= ($settings['gatepass_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>>
+                                <label class="form-check-label fw-semibold" for="gatepassShowLogo">Show Company Logo</label>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="gatepassShowQr" name="gatepass_show_qr" value="1" <?= ($settings['gatepass_show_qr'] ?? '1') === '1' ? 'checked' : '' ?>>
+                                <label class="form-check-label fw-semibold" for="gatepassShowQr">Show Verification QR</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label fw-semibold">Accent &amp; Border Color</label>
+                            <div class="input-group">
+                                <input type="color" class="form-control form-control-color" name="gatepass_accent_color" value="<?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['gatepass_accent_color'] ?? '#1e293b')) ?>" readonly>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label fw-semibold">Table Header Background</label>
+                            <div class="input-group">
+                                <input type="color" class="form-control form-control-color" name="gatepass_table_header_bg" value="<?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
+                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['gatepass_table_header_bg'] ?? '#f1f5f9')) ?>" readonly>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Authorization Declaration Statement</label>
+                        <textarea class="form-control" name="gatepass_statement" rows="2" required><?= e($settings['gatepass_statement'] ?? \App\Controllers\SettingsController::DEFAULT_GATEPASS_STATEMENT) ?></textarea>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Signature Block 1 (Left)</label>
+                            <input class="form-control" name="gatepass_sig1_label" value="<?= e($settings['gatepass_sig1_label'] ?? 'Authorized By (IT)') ?>" required>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Signature Block 2 (Center)</label>
+                            <input class="form-control" name="gatepass_sig2_label" value="<?= e($settings['gatepass_sig2_label'] ?? 'Dispatched / Security') ?>" required>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Signature Block 3 (Right)</label>
+                            <input class="form-control" name="gatepass_sig3_label" value="<?= e($settings['gatepass_sig3_label'] ?? 'Received By & Date') ?>" required>
+                        </div>
+                    </div>
+
+                    <div class="mb-1">
+                        <label class="form-label fw-semibold">Security / Gate Footer Notice</label>
+                        <input class="form-control" name="gatepass_footer_note" value="<?= e($settings['gatepass_footer_note'] ?? 'Present this signed gate pass to building security upon equipment exit or entry.') ?>">
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
 </div>
