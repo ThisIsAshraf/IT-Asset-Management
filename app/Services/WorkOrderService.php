@@ -9,17 +9,17 @@ use PDO;
 
 final class WorkOrderService
 {
-    public const DEFAULT_INTRO_PRICED = 'With reference to your quotation, we are pleased to issue this Work Order for the supply and delivery of the following IT hardware equipment to Noor Staffing Group as detailed below:';
+    public const DEFAULT_INTRO_PRICED = 'With reference to your quotation, we are pleased to issue this Work Order for the supply and delivery of the following IT hardware equipment to our organization as detailed below:';
 
-    public const DEFAULT_INTRO_UNPRICED = 'Further to our discussion regarding the procurement of IT hardware and accessories for Noor Staffing Group, we are pleased to issue this Work Order for the supply of the items detailed below. Kindly confirm your best final corporate pricing for the listed products prior to delivery.';
+    public const DEFAULT_INTRO_UNPRICED = 'Further to our discussion regarding the procurement of IT hardware and accessories, we are pleased to issue this Work Order for the supply of the items detailed below. Kindly confirm your best final corporate pricing for the listed products prior to delivery.';
 
     public const DEFAULT_INTRO_SERVICE = 'With reference to your financial proposal, we are pleased to issue this Work Order for the installation and configuration services at our premises as detailed below:';
 
-    public const DEFAULT_TERMS_PRICED = "Product Specification: All supplied equipment must be brand new, genuine, and match the exact specifications listed above.\nDelivery Lead-time: Delivery of all items must be completed within ten (10) working days from the date of this Work Order at Noor Staffing Group premises.\nWarranty: Standard manufacturer/supplier warranty applies from the date of delivery.\nPayment Terms: Payment will be made via A/C Payee Cheque / Bank Transfer upon successful delivery, inspection, and submission of the original invoice/challan.\nTaxes: The agreed total price is inclusive of all applicable VAT and Taxes.";
+    public const DEFAULT_TERMS_PRICED = "Product Specification: All supplied equipment must be brand new, genuine, and match the exact specifications listed above.\nDelivery Lead-time: Delivery of all items must be completed within ten (10) working days from the date of this Work Order.\nWarranty: Standard manufacturer/supplier warranty applies from the date of delivery.\nPayment Terms: Payment will be made via A/C Payee Cheque / Bank Transfer upon successful delivery, inspection, and submission of the original invoice/challan.\nTaxes: The agreed total price is inclusive of all applicable VAT and Taxes.";
 
-    public const DEFAULT_TERMS_UNPRICED = "Pricing & Quotation: Final unit and total prices are to be confirmed by the vendor prior to delivery and billing.\nProduct Condition & Warranty: All supplied items must be brand-new, genuine, and covered under official manufacturer/brand warranty.\nDelivery Lead-time: Complete delivery to Noor Staffing Group's premises within two (02) working days from final price confirmation.\nTaxes & VAT: Final quoted pricing must clearly state all applicable VAT and Taxes.\nPayment Terms: Payment will be processed upon complete delivery, inspection, and submission of the final invoice/challan.";
+    public const DEFAULT_TERMS_UNPRICED = "Pricing & Quotation: Final unit and total prices are to be confirmed by the vendor prior to delivery and billing.\nProduct Condition & Warranty: All supplied items must be brand-new, genuine, and covered under official manufacturer/brand warranty.\nDelivery Lead-time: Complete delivery within two (02) working days from final price confirmation.\nTaxes & VAT: Final quoted pricing must clearly state all applicable VAT and Taxes.\nPayment Terms: Payment will be processed upon complete delivery, inspection, and submission of the final invoice/challan.";
 
-    public const DEFAULT_TERMS_SERVICE = "Equipment Provision: All routers, switches, cables, connectors, and mounting accessories will be provided by Noor Staffing Group unless specified otherwise.\nScope: The approved pricing covers installation labour, cable labelling, and setup services only.\nImplementation: Vendor will commence implementation immediately upon receipt of this Work Order.\nDelivery Lead-time: Completion of installation within four (04) working days from the date of this Work Order.\nTaxes: The agreed installation price is inclusive of all applicable VAT and Taxes.";
+    public const DEFAULT_TERMS_SERVICE = "Equipment Provision: All routers, switches, cables, connectors, and mounting accessories will be provided by our IT department unless specified otherwise.\nScope: The approved pricing covers installation labour, cable labelling, and setup services only.\nImplementation: Vendor will commence implementation immediately upon receipt of this Work Order.\nDelivery Lead-time: Completion of installation within four (04) working days from the date of this Work Order.\nTaxes: The agreed installation price is inclusive of all applicable VAT and Taxes.";
 
     /**
      * Ensure the work_orders and work_order_items tables exist.
@@ -81,8 +81,8 @@ final class WorkOrderService
     }
 
     /**
-     * Generate the next sequential Work Order number for a given date:
-     * Format: {PREFIX}/WO/YYYY-MMDD-01 (e.g. NSG/WO/2026-1124-01).
+     * Generate the next systematic annual Work Order number:
+     * Format: {PREFIX}-WO-{YYYY}-{0001} (e.g. NSG-WO-2026-0001).
      */
     public static function nextWorkOrderNumber(PDO $pdo, string $dateYmd): string
     {
@@ -90,8 +90,8 @@ final class WorkOrderService
 
         $prefix = SettingsController::getIdPrefix();
         $ts     = strtotime($dateYmd) ?: time();
-        $stamp  = date('Y-md', $ts);
-        $base   = "{$prefix}/WO/{$stamp}-";
+        $year   = date('Y', $ts);
+        $base   = "{$prefix}-WO-{$year}-";
 
         $stmt = $pdo->prepare('SELECT wo_number FROM work_orders WHERE wo_number LIKE ? ORDER BY id DESC');
         $stmt->execute([$base . '%']);
@@ -105,7 +105,7 @@ final class WorkOrderService
             }
         }
 
-        return $base . str_pad((string)($maxSeq + 1), 2, '0', STR_PAD_LEFT);
+        return $base . str_pad((string)($maxSeq + 1), 4, '0', STR_PAD_LEFT);
     }
 
     /**
@@ -157,7 +157,7 @@ final class WorkOrderService
             default => ['major' => $curr,    'minor' => 'Cents', 'system' => 'intl'],
         };
 
-        $whole   = (int)floor(abs($amount) + 0.00001);
+        $whole    = (int)floor(abs($amount) + 0.00001);
         $fraction = (int)round((abs($amount) - $whole) * 100);
         if ($fraction >= 100) {
             $whole++;

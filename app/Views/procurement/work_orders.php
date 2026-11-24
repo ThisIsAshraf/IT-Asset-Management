@@ -8,7 +8,7 @@
 $workOrders   = $workOrders ?? [];
 $vendors      = $vendors ?? [];
 $editing      = $editing ?? null;
-$nextWoNumber = $nextWoNumber ?? 'NSG/WO/' . date('Y-md') . '-01';
+$nextWoNumber = $nextWoNumber ?? (\App\Controllers\SettingsController::getIdPrefix() . '-WO-' . date('Y') . '-0001');
 $presets      = $presets ?? [];
 
 $isEditMode   = ($editing !== null && (int)($editing['id'] ?? 0) > 0);
@@ -38,10 +38,10 @@ $formCurrency = $editing['currency'] ?? 'BDT';
 $formWords    = $editing['amount_in_words'] ?? '';
 $formTerms    = $editing['terms_text'] ?? ($presets['hardware_priced']['terms'] ?? '');
 
-$defaultSigName  = (string)setting('wo_default_sig_name', 'Ashraful Alam Shihab');
-$defaultSigTitle = (string)setting('wo_default_sig_title', 'Senior Desktop Support Specialist');
-$defaultSigPhone = (string)setting('wo_default_sig_phone', '+8801982401992');
-$defaultSigEmail = (string)setting('wo_default_sig_email', 'ashihab@noorstaffing.com');
+$defaultSigName  = (string)setting('wo_default_sig_name', '');
+$defaultSigTitle = (string)setting('wo_default_sig_title', '');
+$defaultSigPhone = (string)setting('wo_default_sig_phone', '');
+$defaultSigEmail = (string)setting('wo_default_sig_email', '');
 
 $formSigName  = $editing['signatory_name'] ?? $defaultSigName;
 $formSigTitle = $editing['signatory_title'] ?? $defaultSigTitle;
@@ -190,13 +190,13 @@ foreach ($workOrders as $w) {
                 <div class="col-6 col-md-3">
                     <label class="form-label fw-semibold small">Reference Proposal #</label>
                     <input class="form-control form-control-sm" name="reference_proposal" id="woRefPropInput"
-                        value="<?= e($formRefProp) ?>" placeholder="e.g. AIM/NSG/20261124 or Pending Final Quote">
+                        value="<?= e($formRefProp) ?>" placeholder="e.g. QTN-2026-001 or Pending Final Quote">
                 </div>
 
                 <div class="col-12 col-md-3">
                     <label class="form-label fw-semibold small">Proposal Date</label>
                     <input class="form-control form-control-sm" name="proposal_date" id="woPropDateInput"
-                        value="<?= e($formPropDate) ?>" placeholder="e.g. Nov 24, 2026 or TBD">
+                        value="<?= e($formPropDate) ?>" placeholder="e.g. YYYY-MM-DD or TBD">
                 </div>
             </div>
 
@@ -225,37 +225,37 @@ foreach ($workOrders as $w) {
                 <div class="col-12 col-md-4">
                     <label class="form-label fw-semibold small">Vendor / Supplier Company Name *</label>
                     <input class="form-control form-control-sm" name="vendor_company" id="woVendorCompany"
-                        value="<?= e($formCompany) ?>" placeholder="e.g. Ryans Computers Limited" required>
+                        value="<?= e($formCompany) ?>" placeholder="e.g. Enterprise IT Solutions Ltd." required>
                 </div>
 
                 <div class="col-12 col-md-4">
                     <label class="form-label fw-semibold small">Attention / Recipient Name</label>
                     <input class="form-control form-control-sm" name="recipient_name" id="woRecipientName"
-                        value="<?= e($formRecName) ?>" placeholder="e.g. Md. Rayhan Kabir" oninput="syncSalutationFromRecipient(this.value)">
+                        value="<?= e($formRecName) ?>" placeholder="e.g. Account Representative" oninput="syncSalutationFromRecipient(this.value)">
                 </div>
 
                 <div class="col-12 col-md-4">
                     <label class="form-label fw-semibold small">Recipient Designation / Title</label>
                     <input class="form-control form-control-sm" name="recipient_title" id="woRecipientTitle"
-                        value="<?= e($formRecTitle) ?>" placeholder="e.g. Sr. Executive (Corporate Business)">
+                        value="<?= e($formRecTitle) ?>" placeholder="e.g. Corporate Sales Manager">
                 </div>
 
                 <div class="col-12 col-md-6">
                     <label class="form-label fw-semibold small">Vendor Address</label>
                     <textarea class="form-control form-control-sm" name="vendor_address" id="woVendorAddress" rows="2"
-                        placeholder="Full street address, floor, area, city..."><?= e($formAddress) ?></textarea>
+                        placeholder="Street address, floor, area, city..."><?= e($formAddress) ?></textarea>
                 </div>
 
                 <div class="col-6 col-md-3">
                     <label class="form-label fw-semibold small">Vendor Email</label>
                     <input type="email" class="form-control form-control-sm" name="vendor_email" id="woVendorEmail"
-                        value="<?= e($formEmail) ?>" placeholder="vendor@example.com">
+                        value="<?= e($formEmail) ?>" placeholder="sales@vendor.com">
                 </div>
 
                 <div class="col-6 col-md-3">
                     <label class="form-label fw-semibold small">Vendor Phone</label>
                     <input class="form-control form-control-sm" name="vendor_phone" id="woVendorPhone"
-                        value="<?= e($formPhone) ?>" placeholder="+8801...">
+                        value="<?= e($formPhone) ?>" placeholder="+880-XXXX-XXXXXX">
                     <div class="form-check mt-1" id="saveNewVendorWrap">
                         <input class="form-check-input" type="checkbox" name="save_new_vendor" value="1" id="chkSaveNewVendor">
                         <label class="form-check-label small text-secondary" for="chkSaveNewVendor">Save to Vendor Directory</label>
@@ -274,7 +274,7 @@ foreach ($workOrders as $w) {
                 <div class="col-12 col-md-4">
                     <label class="form-label fw-semibold small">Salutation</label>
                     <input class="form-control form-control-sm" name="salutation" id="woSalutationInput"
-                        value="<?= e($formSalut) ?>" placeholder="e.g. Dear Mr. Rayhan,">
+                        value="<?= e($formSalut) ?>" placeholder="e.g. Dear Sir/Madam,">
                 </div>
 
                 <div class="col-12">
@@ -285,7 +285,7 @@ foreach ($workOrders as $w) {
                 <div class="col-12">
                     <label class="form-label fw-semibold small">Optional Secondary Scope / Note Paragraph (Before Items Table)</label>
                     <input class="form-control form-control-sm" name="secondary_note" id="woSecondaryInput"
-                        value="<?= e($formSecNote) ?>" placeholder="Optional extra instruction line (e.g. Vendor is engaged strictly for installation services...)">
+                        value="<?= e($formSecNote) ?>" placeholder="Optional extra instruction line before the items table...">
                 </div>
             </div>
 
@@ -412,20 +412,20 @@ foreach ($workOrders as $w) {
                         <div class="fw-bold small text-uppercase text-secondary mb-2">Authorized Signatory ("Sincerely")</div>
                         <div class="mb-2">
                             <label class="form-label small mb-0.5">Signatory Full Name</label>
-                            <input class="form-control form-control-sm" name="signatory_name" value="<?= e($formSigName) ?>">
+                            <input class="form-control form-control-sm" name="signatory_name" value="<?= e($formSigName) ?>" placeholder="Issuer full name">
                         </div>
                         <div class="mb-2">
                             <label class="form-label small mb-0.5">Designation / Title</label>
-                            <input class="form-control form-control-sm" name="signatory_title" value="<?= e($formSigTitle) ?>">
+                            <input class="form-control form-control-sm" name="signatory_title" value="<?= e($formSigTitle) ?>" placeholder="e.g. IT Operations Lead">
                         </div>
                         <div class="row g-2">
                             <div class="col-6">
                                 <label class="form-label small mb-0.5">Phone</label>
-                                <input class="form-control form-control-sm" name="signatory_phone" value="<?= e($formSigPhone) ?>">
+                                <input class="form-control form-control-sm" name="signatory_phone" value="<?= e($formSigPhone) ?>" placeholder="+880-XXXX-XXXXXX">
                             </div>
                             <div class="col-6">
                                 <label class="form-label small mb-0.5">Email</label>
-                                <input class="form-control form-control-sm" name="signatory_email" value="<?= e($formSigEmail) ?>">
+                                <input class="form-control form-control-sm" name="signatory_email" value="<?= e($formSigEmail) ?>" placeholder="it@company.com">
                             </div>
                         </div>
                     </div>
