@@ -280,14 +280,14 @@ final class AssetOperationModel
         ');
 
         foreach ($rows as $idx => $row) {
-            $lineNum    = $idx + 2;
-            $tag        = trim((string)($row['asset_tag'] ?? ''));
-            $serial     = trim((string)($row['serial_number'] ?? ''));
-            $provider   = trim((string)($row['provider'] ?? ''));
-            $policyNum  = trim((string)($row['policy_number'] ?? ''));
-            $startRaw   = trim((string)($row['start_date'] ?? ''));
-            $expiryRaw  = trim((string)($row['expiry_date'] ?? ''));
-            $notes      = trim((string)($row['notes'] ?? ''));
+            $lineNum   = $idx + 2;
+            $tag       = trim((string)($row['asset_tag'] ?? ''));
+            $serial    = trim((string)($row['serial_number'] ?? ''));
+            $provider  = trim((string)($row['provider'] ?? ''));
+            $policyNum = trim((string)($row['policy_number'] ?? ''));
+            $startRaw  = trim((string)($row['start_date'] ?? ''));
+            $expiryRaw = trim((string)($row['expiry_date'] ?? ''));
+            $notes     = trim((string)($row['notes'] ?? ''));
 
             if ($tag === '' && $serial === '') {
                 $skipped++;
@@ -358,8 +358,12 @@ final class AssetOperationModel
     public static function getAllTransfers(PDO $pdo): array
     {
         return $pdo->query('
-            SELECT t.*, a.asset_tag, a.name AS asset_name, fb.code AS from_code, tb.code AS to_code,
-                   fe.name AS from_emp, te.name AS to_emp, u.name AS user_name
+            SELECT t.*, a.asset_tag, a.previous_asset_tag, a.name AS asset_name, a.serial_number,
+                   fb.code AS from_code, fb.name AS from_branch_name,
+                   tb.code AS to_code, tb.name AS to_branch_name,
+                   fe.name AS from_emp, fe.employee_code AS from_emp_code,
+                   te.name AS to_emp, te.employee_code AS to_emp_code,
+                   u.name AS user_name
             FROM asset_transfers t
             JOIN assets a ON a.id = t.asset_id
             JOIN branches fb ON fb.id = t.from_branch_id
@@ -367,8 +371,69 @@ final class AssetOperationModel
             LEFT JOIN employees fe ON fe.id = t.from_employee_id
             LEFT JOIN employees te ON te.id = t.to_employee_id
             JOIN users u ON u.id = t.transferred_by
-            ORDER BY t.transfer_date DESC
-        ')->fetchAll();
+            ORDER BY t.transfer_date DESC, t.id DESC
+        ')->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Fetch transfer history along with active assets, branches, and employees for the Transfers workspace.
+     *
+     * @return array<string, mixed>
+     */
+    public static function getTransfersPageData(PDO $pdo): array
+    {
+        $rows      = self::getAllTransfers($pdo);
+        $branches  = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY code ASC')->fetchAll(PDO::FETCH_ASSOC);
+        $employees = $pdo->query("SELECT id, employee_code, name FROM employees WHERE status = 'active' ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
+        $assets    = $pdo->query("
+            SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, a.serial_number, a.branch_id, a.status,
+                   b.code AS branch_code, e.name AS current_custodian
+            FROM assets a
+            JOIN branches b ON b.id = a.branch_id
+            LEFT JOIN asset_assignments aa ON aa.asset_id = a.id AND aa.returned_at IS NULL
+            LEFT JOIN employees e ON e.id = aa.employee_id
+            WHERE a.status NOT IN ('retired', 'missing')
+            ORDER BY a.asset_tag ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        return [
+            'rows'      => $rows,
+            'branches'  => $branches,
+            'employees' => $employees,
+            'assets'    => $assets,
+        ];
+    }
+
+    /**
+     * Fetch a single transfer record with full branch, asset, and custodian details for slip printing.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function getTransferById(PDO $pdo, int $transferId): ?array
+    {
+        $stmt = $pdo->prepare('
+            SELECT t.*, a.asset_tag, a.previous_asset_tag, a.name AS asset_name,
+                   a.manufacturer, a.model, a.serial_number, c.name AS category_name,
+                   fb.code AS from_code, fb.name AS from_branch_name,
+                   tb.code AS to_code, tb.name AS to_branch_name,
+                   fe.name AS from_emp, fe.employee_code AS from_emp_code,
+                   te.name AS to_emp, te.employee_code AS to_emp_code,
+                   u.name AS user_name
+            FROM asset_transfers t
+            JOIN assets a ON a.id = t.asset_id
+            LEFT JOIN asset_categories c ON c.id = a.category_id
+            JOIN branches fb ON fb.id = t.from_branch_id
+            JOIN branches tb ON tb.id = t.to_branch_id
+            LEFT JOIN employees fe ON fe.id = t.from_employee_id
+            LEFT JOIN employees te ON te.id = t.to_employee_id
+            JOIN users u ON u.id = t.transferred_by
+            WHERE t.id = ?
+            LIMIT 1
+        ');
+        $stmt->execute([$transferId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $row ?: null;
     }
 
     /**
@@ -385,7 +450,7 @@ final class AssetOperationModel
             LEFT JOIN branches b ON b.id = a.branch_id
             WHERE a.status NOT IN ('retired')
             ORDER BY a.asset_tag ASC
-        ")->fetchAll();
+        ")->fetchAll(PDO::FETCH_ASSOC);
 
         $warranties = $pdo->query('
             SELECT w.*, a.asset_tag, a.previous_asset_tag, a.name AS asset_name, a.serial_number,
@@ -395,9 +460,9 @@ final class AssetOperationModel
             JOIN assets a ON a.id = w.asset_id
             JOIN branches b ON b.id = a.branch_id
             ORDER BY w.expiry_date ASC
-        ')->fetchAll();
+        ')->fetchAll(PDO::FETCH_ASSOC);
 
-        $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY code ASC')->fetchAll();
+        $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY code ASC')->fetchAll(PDO::FETCH_ASSOC);
 
         $uninsuredCount = (int)$pdo->query("
             SELECT COUNT(*)

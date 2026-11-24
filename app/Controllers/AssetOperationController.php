@@ -18,40 +18,68 @@ use Throwable;
 final class AssetOperationController extends BaseController
 {
     /**
-     * Transfer an asset between branches and/or reassign custody (?page=transfer-asset).
+     * Transfer one or multiple assets between branches and/or reassign custody (?page=transfer-asset).
      */
     public static function transfer(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $assetId      = (int)($_POST['asset_id'] ?? 0);
+        $redirectTo   = (string)($_POST['redirect_to'] ?? 'asset');
         $toBranchId   = (int)($_POST['to_branch_id'] ?? 0);
         $toEmployeeId = (int)($_POST['to_employee_id'] ?? 0) ?: null;
         $reason       = trim((string)($_POST['reason'] ?? ''));
 
-        if ($assetId <= 0 || $toBranchId <= 0) {
-            flash('danger', 'Valid asset and destination branch are required.');
-            redirect(url('asset', ['id' => $assetId]));
+        $rawIds = $_POST['asset_ids'] ?? [];
+        if (!is_array($rawIds)) {
+            $rawIds = [];
+        }
+        $singleId = (int)($_POST['asset_id'] ?? 0);
+        if ($singleId > 0) {
+            $rawIds[] = $singleId;
+        }
+        $assetIds = array_values(array_unique(array_filter(array_map('intval', $rawIds), static fn(int $v): bool => $v > 0)));
+
+        if (empty($assetIds) || $toBranchId <= 0) {
+            flash('danger', 'Valid asset(s) and destination branch are required.');
+            redirect($redirectTo === 'transfers' ? url('transfers') : url('asset', ['id' => $singleId]));
             return;
         }
 
-        try {
-            $move = AssetOperationModel::transferAsset(
-                self::db(),
-                $assetId,
-                $toBranchId,
-                $toEmployeeId,
-                $reason,
-                self::userId()
-            );
+        $done = 0;
+        $errs = [];
 
-            audit('transfer', 'asset', $assetId, array_merge($move, ['reason' => $reason]));
-            flash('success', 'Asset transferred successfully.');
-        } catch (Throwable $e) {
-            flash('danger', 'Transfer failed: ' . $e->getMessage());
+        foreach ($assetIds as $aid) {
+            try {
+                $move = AssetOperationModel::transferAsset(
+                    self::db(),
+                    $aid,
+                    $toBranchId,
+                    $toEmployeeId,
+                    $reason,
+                    self::userId()
+                );
+
+                audit('transfer', 'asset', $aid, array_merge($move, ['reason' => $reason]));
+                $done++;
+            } catch (Throwable $e) {
+                $errs[] = "Asset #{$aid}: " . $e->getMessage();
+            }
         }
 
-        redirect(url('asset', ['id' => $assetId]));
+        if ($done > 0 && empty($errs)) {
+            flash('success', $done === 1 ? 'Asset transferred successfully.' : "{$done} assets transferred successfully.");
+        } elseif ($done > 0) {
+            flash('warning', "{$done} transferred, " . count($errs) . ' failed: ' . implode(' | ', $errs));
+        } else {
+            flash('danger', 'Transfer failed: ' . implode(' | ', $errs));
+        }
+
+        if ($redirectTo === 'transfers') {
+            redirect(url('transfers'));
+            return;
+        }
+
+        redirect(url('asset', ['id' => $assetIds[0]]));
     }
 
     /**
@@ -445,9 +473,82 @@ final class AssetOperationController extends BaseController
     {
         self::requireAuth();
 
-        self::view('operations/transfers', [
-            'rows' => AssetOperationModel::getAllTransfers(self::db()),
-        ], 'Global Asset Transfers Log');
+        $data = AssetOperationModel::getTransfersPageData(self::db());
+
+        self::view('operations/transfers', $data, 'Global Asset Transfers Log');
+    }
+
+    /**
+     * Export all inter-branch and custody transfer logs as CSV (?page=transfers-export-csv).
+     */
+    public static function exportTransfersCsv(): void
+    {
+        self::requireAuth();
+
+        $rows = AssetOperationModel::getAllTransfers(self::db());
+        audit('export_transfers_csv', 'asset_transfer', null, ['exported_rows' => count($rows)]);
+
+        $filename = 'nsg_asset_transfers_' . date('Y-m-d_His') . '.csv';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, [
+            'Transfer ID',
+            'Date & Time',
+            'Asset Tag',
+            'Device Name',
+            'Serial Number',
+            'From Branch',
+            'To Branch',
+            'Move Type',
+            'From Custodian',
+            'To Custodian',
+            'Reason / Notes',
+            'Authorized By',
+        ]);
+
+        foreach ($rows as $r) {
+            $isInterBranch = (($r['from_code'] ?? '') !== ($r['to_code'] ?? ''));
+            fputcsv($out, [
+                $r['id'] ?? '',
+                $r['transfer_date'] ?? '',
+                $r['asset_tag'] ?? '',
+                $r['asset_name'] ?? '',
+                $r['serial_number'] ?? '',
+                $r['from_code'] ?? '',
+                $r['to_code'] ?? '',
+                $isInterBranch ? 'Inter-Branch Relocation' : 'Custody / Stock Reassignment',
+                $r['from_emp'] ?? 'In Stock',
+                $r['to_emp'] ?? 'In Stock',
+                $r['reason'] ?? '',
+                $r['user_name'] ?? '',
+            ]);
+        }
+
+        fclose($out);
+        exit;
+    }
+
+    /**
+     * Render a printable Hardware Transfer Gate Pass / Movement Slip (?page=transfer-slip&id=X).
+     */
+    public static function transferSlip(): void
+    {
+        self::requireAuth();
+
+        $id       = (int)($_GET['id'] ?? 0);
+        $transfer = AssetOperationModel::getTransferById(self::db(), $id);
+
+        if (!$transfer) {
+            http_response_code(404);
+            exit('Transfer record not found.');
+        }
+
+        $companyName = (string)setting('app_name', 'Noor Staffing Group');
+        require ROOT_PATH . '/app/Views/operations/transfer_slip.php';
+        exit;
     }
 
     /**

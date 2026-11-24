@@ -21,7 +21,6 @@ use App\Controllers\SettingsController;
 use App\Services\Exports;
 use App\Services\ImportService;
 use App\Services\UploadService;
-use App\Services\BackupService;
 
 final class Router
 {
@@ -32,62 +31,65 @@ final class Router
      */
     private const GET_ROUTES = [
         // Public / Guest Routes
-        'login'                 => [AuthController::class, 'showLogin'],
-        'oauth-login'           => [AuthController::class, 'oauthRedirect'],
-        'oauth-callback'        => [AuthController::class, 'oauthCallback'],
-        'sign-allocation'       => [AllocationController::class, 'publicSignView'],
-        'sign-allocation-pdf'   => [AllocationController::class, 'publicDownloadSignedPdf'],
+        'login'                    => [AuthController::class, 'showLogin'],
+        'oauth-login'              => [AuthController::class, 'oauthRedirect'],
+        'oauth-callback'           => [AuthController::class, 'oauthCallback'],
+        'sign-allocation'          => [AllocationController::class, 'publicSignView'],
+        'sign-allocation-pdf'      => [AllocationController::class, 'publicDownloadSignedPdf'],
 
         // Session Actions
-        'logout'                => [AuthController::class, 'logout'],
+        'logout'                   => [AuthController::class, 'logout'],
 
         // JSON APIs & Exports
-        'api-category-specs'    => [ScannerApiController::class, 'apiCategorySpecs'],
-        'api-lookup-tag'        => [ScannerApiController::class, 'apiLookupTag'],
-        'api-alerts'            => [ScannerApiController::class, 'apiAlerts'],
-        'export-audit-csv'      => [DashboardReportController::class, 'exportAuditCsv'],
+        'api-category-specs'       => [ScannerApiController::class, 'apiCategorySpecs'],
+        'api-lookup-tag'           => [ScannerApiController::class, 'apiLookupTag'],
+        'api-alerts'               => [ScannerApiController::class, 'apiAlerts'],
+        'export-audit-csv'         => [DashboardReportController::class, 'exportAuditCsv'],
 
         // Labels & Print Certificates
-        'label'                 => [LabelController::class, 'single'],
-        'label-sheet'           => [LabelController::class, 'sheet'],
-        'custom-labels'         => [LabelController::class, 'customBuilder'],
-        'custom-label-print'    => [LabelController::class, 'customPrint'],
-        'clearance-print'       => [AssignmentController::class, 'clearancePrint'],
+        'label'                    => [LabelController::class, 'single'],
+        'label-sheet'              => [LabelController::class, 'sheet'],
+        'custom-labels'            => [LabelController::class, 'customBuilder'],
+        'custom-label-print'       => [LabelController::class, 'customPrint'],
+        'clearance-print'          => [AssignmentController::class, 'clearancePrint'],
 
         // Internal Application Views
-        'dashboard'             => [DashboardReportController::class, 'dashboard'],
-        'assets'                => [AssetController::class, 'index'],
-        'asset'                 => [AssetController::class, 'show'],
-        'asset-create'          => [AssetController::class, 'createForm'],
-        'assignments'           => [AssignmentController::class, 'assignments'],
-        'clearance'             => [AssignmentController::class, 'clearanceView'],
-        'transfers'             => [AssetOperationController::class, 'transfersView'],
-        'warranties'            => [AssetOperationController::class, 'warrantiesView'],
-        'warranties-export-csv' => [AssetOperationController::class, 'exportWarrantiesCsv'],
-        'warranties-template'   => [AssetOperationController::class, 'downloadWarrantyCsvTemplate'],
-        'scan'                  => [ScannerApiController::class, 'scanner'],
-        'purchases'             => [CatalogProcurementController::class, 'purchasesView'],
-        'categories'            => [CatalogProcurementController::class, 'categoriesView'],
-        'category-fields'       => [CatalogProcurementController::class, 'categoryFieldsView'],
-        'vendors'               => [CatalogProcurementController::class, 'vendorsView'],
-        'maintenance'           => [MaintenanceController::class, 'index'],
-        'inventory'             => [InventoryAuditController::class, 'index'],
-        'employees'             => [OrganizationController::class, 'employeesView'],
-        'employee'              => [OrganizationController::class, 'employeeDetail'],
-        'employees-template'    => [OrganizationController::class, 'downloadEmployeeCsvTemplate'],
-        'employees-export-csv'  => [OrganizationController::class, 'exportEmployeesCsv'],
-        'employees-export-pdf'  => [OrganizationController::class, 'exportEmployeesPdf'],
-        'branches'              => [OrganizationController::class, 'branchesView'],
-        'departments'           => [OrganizationController::class, 'departmentsView'],
-        'users'                 => [OrganizationController::class, 'usersView'],
-        'user-update-access'    => [OrganizationController::class, 'updateUserAccess'],
-        'reports'               => [DashboardReportController::class, 'reports'],
-        'import'                => [ImportController::class, 'index'],
-        'audit-logs'            => [DashboardReportController::class, 'auditLogsView'],
-        'settings'              => [SettingsController::class, 'index'],
+        'dashboard'                => [DashboardReportController::class, 'dashboard'],
+        'assets'                   => [AssetController::class, 'index'],
+        'asset'                    => [AssetController::class, 'show'],
+        'asset-create'             => [AssetController::class, 'createForm'],
+        'assignments'              => [AssignmentController::class, 'assignments'],
+        'clearance'                => [AssignmentController::class, 'clearanceView'],
+        'transfers'                => [AssetOperationController::class, 'transfersView'],
+        'transfers-export-csv'     => [AssetOperationController::class, 'exportTransfersCsv'],
+        'transfer-slip'            => [AssetOperationController::class, 'transferSlip'],
+        'warranties'               => [AssetOperationController::class, 'warrantiesView'],
+        'warranties-export-csv'    => [AssetOperationController::class, 'exportWarrantiesCsv'],
+        'warranties-template'      => [AssetOperationController::class, 'downloadWarrantyCsvTemplate'],
+        'scan'                     => [ScannerApiController::class, 'scanner'],
+        'purchases'                => [CatalogProcurementController::class, 'purchasesView'],
+        'categories'               => [CatalogProcurementController::class, 'categoriesView'],
+        'category-fields'          => [CatalogProcurementController::class, 'categoryFieldsView'],
+        'vendors'                  => [CatalogProcurementController::class, 'vendorsView'],
+        'maintenance'              => [MaintenanceController::class, 'index'],
+        'inventory'                => [InventoryAuditController::class, 'index'],
+        'inventory-export-csv'     => [InventoryAuditController::class, 'exportCsv'],
+        'employees'                => [OrganizationController::class, 'employeesView'],
+        'employee'                 => [OrganizationController::class, 'employeeDetail'],
+        'employees-template'       => [OrganizationController::class, 'downloadEmployeeCsvTemplate'],
+        'employees-export-csv'     => [OrganizationController::class, 'exportEmployeesCsv'],
+        'employees-export-pdf'     => [OrganizationController::class, 'exportEmployeesPdf'],
+        'branches'                 => [OrganizationController::class, 'branchesView'],
+        'departments'              => [OrganizationController::class, 'departmentsView'],
+        'users'                    => [OrganizationController::class, 'usersView'],
+        'user-update-access'       => [OrganizationController::class, 'updateUserAccess'],
+        'reports'                  => [DashboardReportController::class, 'reports'],
+        'import'                   => [ImportController::class, 'index'],
+        'audit-logs'               => [DashboardReportController::class, 'auditLogsView'],
+        'settings'                 => [SettingsController::class, 'index'],
         'settings-backup-download' => [SettingsController::class, 'downloadBackup'],
-        'allocation-forms'      => [AllocationController::class, 'index'],
-        'allocation-pdf'        => [AllocationController::class, 'downloadPdf'],
+        'allocation-forms'         => [AllocationController::class, 'index'],
+        'allocation-pdf'           => [AllocationController::class, 'downloadPdf'],
     ];
 
     /**
@@ -151,27 +153,21 @@ final class Router
         'maintenance-update'     => [MaintenanceController::class, 'update'],
         'maintenance-resolve'    => [MaintenanceController::class, 'resolve'],
         'inventory-create'       => [InventoryAuditController::class, 'createSession'],
+        'inventory-scan'         => [InventoryAuditController::class, 'quickScan'],
+        'inventory-complete'     => [InventoryAuditController::class, 'completeSession'],
 
         // Bulk Import, Settings & Audit Logs
         'bulk-import'            => [ImportController::class, 'process'],
         'settings-save'          => [SettingsController::class, 'save'],
         'settings-test-smtp'     => [SettingsController::class, 'sendTestMail'],
-        'settings-backup-now'      => [SettingsController::class, 'runBackupNow'],
-        'settings-backup-restore'  => [SettingsController::class, 'restoreBackup'],
-        'settings-backup-delete'   => [SettingsController::class, 'deleteBackup'],
-        'settings-api-create'      => [SettingsController::class, 'createApiKey'],
-        'settings-api-toggle'      => [SettingsController::class, 'toggleApiKey'],
-        'settings-api-update'      => [SettingsController::class, 'updateApiKey'],
-        'settings-api-delete'      => [SettingsController::class, 'deleteApiKey'],
+        'settings-backup-now'    => [SettingsController::class, 'runBackupNow'],
+        'settings-backup-restore'=> [SettingsController::class, 'restoreBackup'],
+        'settings-backup-delete' => [SettingsController::class, 'deleteBackup'],
+        'settings-api-create'    => [SettingsController::class, 'createApiKey'],
+        'settings-api-toggle'    => [SettingsController::class, 'toggleApiKey'],
+        'settings-api-update'    => [SettingsController::class, 'updateApiKey'],
+        'settings-api-delete'    => [SettingsController::class, 'deleteApiKey'],
         'audit-logs-clear'       => [DashboardReportController::class, 'clearAuditLogs'],
-
-        // Add inside GET_ROUTES:
-        'inventory'             => [InventoryAuditController::class, 'index'],
-        'inventory-export-csv'  => [InventoryAuditController::class, 'exportCsv'],
-
-        // Add inside POST_ROUTES:
-        'inventory-scan'        => [InventoryAuditController::class, 'quickScan'],
-        'inventory-complete'    => [InventoryAuditController::class, 'completeSession'],
     ];
 
     public static function dispatch(): void
