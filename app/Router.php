@@ -18,6 +18,7 @@ use App\Controllers\MaintenanceController;
 use App\Controllers\OrganizationController;
 use App\Controllers\ScannerApiController;
 use App\Controllers\SettingsController;
+use App\Controllers\WorkOrderController;
 use App\Services\Exports;
 use App\Services\ImportService;
 use App\Services\UploadService;
@@ -67,6 +68,11 @@ final class Router
         'warranties-export-csv'    => [AssetOperationController::class, 'exportWarrantiesCsv'],
         'warranties-template'      => [AssetOperationController::class, 'downloadWarrantyCsvTemplate'],
         'scan'                     => [ScannerApiController::class, 'scanner'],
+        'work-orders'              => [WorkOrderController::class, 'index'],
+        'work-order-print'         => [WorkOrderController::class, 'printView'],
+        'work-orders-export-csv'   => [WorkOrderController::class, 'exportCsv'],
+        'work-order-next-number'   => [WorkOrderController::class, 'apiNextNumber'],
+        'work-order-amount-words'  => [WorkOrderController::class, 'apiAmountWords'],
         'purchases'                => [CatalogProcurementController::class, 'purchasesView'],
         'categories'               => [CatalogProcurementController::class, 'categoriesView'],
         'category-fields'          => [CatalogProcurementController::class, 'categoryFieldsView'],
@@ -118,8 +124,12 @@ final class Router
         'employee-status'        => [OrganizationController::class, 'updateEmployeeStatus'],
         'employees-import'       => [OrganizationController::class, 'importEmployeesCsv'],
 
-        // Catalog & Procurement
+        // Catalog, Procurement & Work Orders
         'vendor-create'          => [CatalogProcurementController::class, 'createVendor'],
+        'work-order-save'        => [WorkOrderController::class, 'save'],
+        'work-order-status'      => [WorkOrderController::class, 'updateStatus'],
+        'work-order-to-po'       => [WorkOrderController::class, 'convertToPo'],
+        'work-order-delete'      => [WorkOrderController::class, 'delete'],
         'purchase-create'        => [CatalogProcurementController::class, 'createPurchase'],
         'purchase-update'        => [CatalogProcurementController::class, 'updatePurchase'],
         'category-create'        => [CatalogProcurementController::class, 'createCategory'],
@@ -161,7 +171,7 @@ final class Router
         'settings-save'          => [SettingsController::class, 'save'],
         'settings-test-smtp'     => [SettingsController::class, 'sendTestMail'],
         'settings-backup-now'    => [SettingsController::class, 'runBackupNow'],
-        'settings-backup-restore'=> [SettingsController::class, 'restoreBackup'],
+        'settings-backup-restore' => [SettingsController::class, 'restoreBackup'],
         'settings-backup-delete' => [SettingsController::class, 'deleteBackup'],
         'settings-api-create'    => [SettingsController::class, 'createApiKey'],
         'settings-api-toggle'    => [SettingsController::class, 'toggleApiKey'],

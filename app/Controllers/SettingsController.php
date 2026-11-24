@@ -12,7 +12,8 @@ use Throwable;
  *
  * Manages global system configuration, white-label branding, organization ID prefix,
  * selectable base currency & dynamic exchange rates, Allocation Form styling/templates,
- * Offboarding Clearance Certificate & Gate Pass customization, and outgoing SMTP mail dispatch.
+ * Offboarding Clearance Certificate, Gate Pass & Vendor Work Order customization,
+ * and outgoing SMTP mail dispatch.
  */
 final class SettingsController extends BaseController
 {
@@ -150,6 +151,22 @@ final class SettingsController extends BaseController
             'gatepass_sig2_label'         => 'Dispatched / Security',
             'gatepass_sig3_label'         => 'Received By & Date',
             'gatepass_footer_note'        => 'Present this signed gate pass to building security upon equipment exit or entry.',
+            'wo_show_logo'                => '1',
+            'wo_logo_height'              => '68',
+            'wo_logo_align'               => 'center',
+            'wo_accent_color'             => '#111827',
+            'wo_table_header_bg'          => '#ffffff',
+            'wo_default_sig_name'         => 'Ashraful Alam Shihab',
+            'wo_default_sig_title'        => 'Senior Desktop Support Specialist',
+            'wo_default_sig_phone'        => '+8801982401992',
+            'wo_default_sig_email'        => 'ashihab@noorstaffing.com',
+            'wo_preset_priced_intro'      => \App\Services\WorkOrderService::DEFAULT_INTRO_PRICED,
+            'wo_preset_priced_terms'      => \App\Services\WorkOrderService::DEFAULT_TERMS_PRICED,
+            'wo_preset_unpriced_intro'    => \App\Services\WorkOrderService::DEFAULT_INTRO_UNPRICED,
+            'wo_preset_unpriced_terms'    => \App\Services\WorkOrderService::DEFAULT_TERMS_UNPRICED,
+            'wo_preset_service_intro'     => \App\Services\WorkOrderService::DEFAULT_INTRO_SERVICE,
+            'wo_preset_service_terms'     => \App\Services\WorkOrderService::DEFAULT_TERMS_SERVICE,
+            'wo_footer_note'              => '',
             'app_timezone'                => 'Asia/Dhaka',
             'app_date_format'             => 'Y-m-d',
             'app_time_format'             => 'h:i:s A',
@@ -450,6 +467,40 @@ final class SettingsController extends BaseController
             }
         }
 
+        // Section 4E: Vendor Work Order Template & Default Presets
+        if ($section === 'workorder' || $section === 'all') {
+            $stmt->execute(['wo_show_logo', !empty($_POST['wo_show_logo']) ? '1' : '0']);
+            $woLogoH = max(24, min(140, (int)($_POST['wo_logo_height'] ?? 68)));
+            $stmt->execute(['wo_logo_height', (string)$woLogoH]);
+            $woAlign = in_array($_POST['wo_logo_align'] ?? 'center', ['left', 'center', 'right'], true)
+                ? (string)$_POST['wo_logo_align']
+                : 'center';
+            $stmt->execute(['wo_logo_align', $woAlign]);
+
+            $woKeys = [
+                'wo_accent_color',
+                'wo_table_header_bg',
+                'wo_default_sig_name',
+                'wo_default_sig_title',
+                'wo_default_sig_phone',
+                'wo_default_sig_email',
+                'wo_preset_priced_intro',
+                'wo_preset_priced_terms',
+                'wo_preset_unpriced_intro',
+                'wo_preset_unpriced_terms',
+                'wo_preset_service_intro',
+                'wo_preset_service_terms',
+                'wo_footer_note',
+            ];
+            foreach ($woKeys as $k) {
+                $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
+            }
+            if ($section === 'workorder') {
+                $tab = 'templates';
+                flash('success', 'Vendor Work Order template & default presets saved.');
+            }
+        }
+
         // Section 4B: Label & Sticker Style Defaults
         if ($section === 'labels' || $section === 'all') {
             $allowedStyles = ['classic', 'hybrid', 'square_qr', 'industrial', 'minimal_logo', 'double_border'];
@@ -562,7 +613,7 @@ final class SettingsController extends BaseController
         }
 
         $redirectParams = ['tab' => $tab];
-        if ($tab === 'templates' && in_array($section, ['reports_pdf', 'allocation', 'clearance', 'gatepass'], true)) {
+        if ($tab === 'templates' && in_array($section, ['reports_pdf', 'allocation', 'clearance', 'gatepass', 'workorder'], true)) {
             $redirectParams['form'] = $section;
         }
         redirect(url('settings', $redirectParams));

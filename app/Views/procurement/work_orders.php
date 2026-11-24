@@ -1,0 +1,821 @@
+<?php
+
+/** @var array<int, array<string, mixed>> $workOrders */
+/** @var array<int, array<string, mixed>> $vendors */
+/** @var array<string, mixed>|null $editing */
+/** @var string $nextWoNumber */
+/** @var array<string, array<string, string>> $presets */
+$workOrders   = $workOrders ?? [];
+$vendors      = $vendors ?? [];
+$editing      = $editing ?? null;
+$nextWoNumber = $nextWoNumber ?? 'NSG/WO/' . date('Y-md') . '-01';
+$presets      = $presets ?? [];
+
+$isEditMode   = ($editing !== null && (int)($editing['id'] ?? 0) > 0);
+$isCloneMode  = ($editing !== null && (int)($editing['id'] ?? 0) === 0);
+$openBuilder  = ($editing !== null);
+
+$formWoId     = $isEditMode ? (int)$editing['id'] : 0;
+$formWoNum    = $editing['wo_number'] ?? $nextWoNumber;
+$formWoDate   = $editing['wo_date'] ?? date('Y-m-d');
+$formMode     = $editing['wo_mode'] ?? 'priced';
+$formStatus   = $editing['status'] ?? 'issued';
+$formVendorId = (int)($editing['vendor_id'] ?? 0);
+$formRecName  = $editing['recipient_name'] ?? '';
+$formRecTitle = $editing['recipient_title'] ?? '';
+$formCompany  = $editing['vendor_company'] ?? '';
+$formAddress  = $editing['vendor_address'] ?? '';
+$formEmail    = $editing['vendor_email'] ?? '';
+$formPhone    = $editing['vendor_phone'] ?? '';
+$formRefProp  = $editing['reference_proposal'] ?? '';
+$formPropDate = $editing['proposal_date'] ?? '';
+$formSubject  = $editing['subject'] ?? 'Work Order for Supply of IT Hardware & Accessories';
+$formSalut    = $editing['salutation'] ?? 'Dear Sir/Madam,';
+$formIntro    = $editing['intro_text'] ?? ($presets['hardware_priced']['intro'] ?? '');
+$formSecNote  = $editing['secondary_note'] ?? '';
+$formColLabel = $editing['item_col_label'] ?? 'Descriptions Of Items';
+$formCurrency = $editing['currency'] ?? 'BDT';
+$formWords    = $editing['amount_in_words'] ?? '';
+$formTerms    = $editing['terms_text'] ?? ($presets['hardware_priced']['terms'] ?? '');
+
+$defaultSigName  = (string)setting('wo_default_sig_name', 'Ashraful Alam Shihab');
+$defaultSigTitle = (string)setting('wo_default_sig_title', 'Senior Desktop Support Specialist');
+$defaultSigPhone = (string)setting('wo_default_sig_phone', '+8801982401992');
+$defaultSigEmail = (string)setting('wo_default_sig_email', 'ashihab@noorstaffing.com');
+
+$formSigName  = $editing['signatory_name'] ?? $defaultSigName;
+$formSigTitle = $editing['signatory_title'] ?? $defaultSigTitle;
+$formSigPhone = $editing['signatory_phone'] ?? $defaultSigPhone;
+$formSigEmail = $editing['signatory_email'] ?? $defaultSigEmail;
+
+$formItems = !empty($editing['items']) ? $editing['items'] : [
+    ['description' => '', 'quantity' => '1', 'unit_label' => 'Unit', 'unit_price' => '', 'line_total' => ''],
+];
+
+// Summary metrics
+$totalWos      = count($workOrders);
+$issuedCnt     = 0;
+$pendingQteCnt = 0;
+$completedCnt  = 0;
+foreach ($workOrders as $w) {
+    if (($w['status'] ?? '') === 'completed') $completedCnt++;
+    else $issuedCnt++;
+    if (($w['wo_mode'] ?? '') === 'unpriced') $pendingQteCnt++;
+}
+?>
+
+<!-- Executive KPI Strip -->
+<div class="row g-3 mb-3">
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100 border-start border-4 border-dark">
+            <div class="card-body py-2.5 px-3">
+                <div class="text-secondary small fw-medium">Total Work Orders</div>
+                <div class="fs-4 fw-bold text-dark"><?= number_format($totalWos) ?></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100 border-start border-4 border-primary">
+            <div class="card-body py-2.5 px-3">
+                <div class="text-secondary small fw-medium">Active / Issued</div>
+                <div class="fs-4 fw-bold text-primary"><?= number_format($issuedCnt) ?></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100 border-start border-4 border-warning">
+            <div class="card-body py-2.5 px-3">
+                <div class="text-secondary small fw-medium">Pending Final Quote</div>
+                <div class="fs-4 fw-bold text-warning-emphasis"><?= number_format($pendingQteCnt) ?></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100 border-start border-4 border-success">
+            <div class="card-body py-2.5 px-3">
+                <div class="text-secondary small fw-medium">Completed / Converted to PO</div>
+                <div class="fs-4 fw-bold text-success"><?= number_format($completedCnt) ?></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Action Toolbar -->
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div class="small text-secondary">
+        <i class="bi bi-file-earmark-richtext text-primary me-1"></i>
+        Generate official vendor Work Orders (Priced or Pending Final Quote), print A4 PDFs, and convert to POs.
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="<?= e(url('work-orders-export-csv')) ?>" class="btn btn-sm btn-outline-secondary bg-white">
+            <i class="bi bi-filetype-csv me-1"></i> Export CSV
+        </a>
+        <button type="button" class="btn btn-sm btn-primary fw-semibold shadow-sm" onclick="toggleWoBuilder(true)">
+            <i class="bi bi-plus-lg me-1"></i> Create New Work Order
+        </button>
+    </div>
+</div>
+
+<!-- Collapsible / Active Work Order Composer -->
+<div class="card shadow-sm mb-4 border-primary <?= $openBuilder ? '' : 'd-none' ?>" id="woComposerCard">
+    <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <h6 class="mb-0 fw-bold text-primary">
+                <i class="bi bi-pencil-square me-1"></i>
+                <?= $isEditMode ? 'Edit Work Order: ' . e($formWoNum) : ($isCloneMode ? 'Duplicate Work Order (New Reference)' : 'Create New Vendor Work Order') ?>
+            </h6>
+            <small class="text-secondary">All fields are customizable and render directly onto your official A4 Work Order layout.</small>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <?php if ($openBuilder): ?>
+                <a href="<?= e(url('work-orders')) ?>" class="btn btn-sm btn-outline-secondary">Cancel / Close</a>
+            <?php else: ?>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="toggleWoBuilder(false)">Close</button>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <form method="post" action="<?= url('work-order-save') ?>" id="workOrderForm">
+        <?= csrf_field() ?>
+        <input type="hidden" name="id" value="<?= $formWoId ?>">
+
+        <div class="card-body">
+            <!-- Step 1: Work Order Mode, Presets & Reference Metadata -->
+            <div class="row g-3 mb-4 pb-3 border-bottom">
+                <div class="col-12 col-md-4">
+                    <label class="form-label fw-bold small">1. Work Order Type / Pricing Mode *</label>
+                    <select class="form-select form-select-sm fw-semibold" name="wo_mode" id="woModeSelect" onchange="applyWoMode(this.value)">
+                        <option value="priced" <?= $formMode === 'priced' ? 'selected' : '' ?>>
+                            Priced Work Order (Unit Price, Total &amp; In Words)
+                        </option>
+                        <option value="unpriced" <?= $formMode === 'unpriced' ? 'selected' : '' ?>>
+                            Unpriced / Pending Final Quote (Qty &amp; Description Only)
+                        </option>
+                    </select>
+                </div>
+
+                <div class="col-12 col-md-5">
+                    <label class="form-label fw-bold small">2. Quick Preset (Intro + Terms &amp; Conditions)</label>
+                    <select class="form-select form-select-sm" id="woPresetSelect" onchange="applyWoPreset(this.value)">
+                        <option value="">-- Choose a Preset Template (Optional) --</option>
+                        <?php foreach ($presets as $pKey => $pInfo): ?>
+                            <option value="<?= e($pKey) ?>"><?= e($pInfo['label']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="col-12 col-md-3">
+                    <label class="form-label fw-bold small">Document Status</label>
+                    <select class="form-select form-select-sm" name="status">
+                        <option value="issued" <?= $formStatus === 'issued' ? 'selected' : '' ?>>Issued</option>
+                        <option value="draft" <?= $formStatus === 'draft' ? 'selected' : '' ?>>Draft</option>
+                        <option value="delivered" <?= $formStatus === 'delivered' ? 'selected' : '' ?>>Delivered</option>
+                        <option value="completed" <?= $formStatus === 'completed' ? 'selected' : '' ?>>Completed</option>
+                        <option value="cancelled" <?= $formStatus === 'cancelled' ? 'selected' : '' ?>>Cancelled</option>
+                    </select>
+                </div>
+
+                <div class="col-12 col-md-3">
+                    <label class="form-label fw-semibold small">Work Order No *</label>
+                    <input class="form-control form-control-sm font-monospace fw-bold" name="wo_number" id="woNumberInput"
+                        value="<?= e($formWoNum) ?>" required>
+                </div>
+
+                <div class="col-6 col-md-3">
+                    <label class="form-label fw-semibold small">Issue Date *</label>
+                    <input type="date" class="form-control form-control-sm" name="wo_date" id="woDateInput"
+                        value="<?= e($formWoDate) ?>" onchange="refreshWoNumberForDate(this.value)" required>
+                </div>
+
+                <div class="col-6 col-md-3">
+                    <label class="form-label fw-semibold small">Reference Proposal #</label>
+                    <input class="form-control form-control-sm" name="reference_proposal" id="woRefPropInput"
+                        value="<?= e($formRefProp) ?>" placeholder="e.g. AIM/NSG/20261124 or Pending Final Quote">
+                </div>
+
+                <div class="col-12 col-md-3">
+                    <label class="form-label fw-semibold small">Proposal Date</label>
+                    <input class="form-control form-control-sm" name="proposal_date" id="woPropDateInput"
+                        value="<?= e($formPropDate) ?>" placeholder="e.g. Nov 24, 2026 or TBD">
+                </div>
+            </div>
+
+            <!-- Step 2: Recipient & Vendor Details -->
+            <div class="row g-3 mb-4 pb-3 border-bottom">
+                <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span class="fw-bold small text-uppercase text-secondary">Vendor &amp; Recipient ("To:") Details</span>
+                    <div class="d-flex align-items-center gap-2">
+                        <select class="form-select form-select-sm" name="vendor_id" id="woVendorSelect" style="min-width: 260px;" onchange="populateVendorFields(this)">
+                            <option value="">-- Select Saved Vendor or Type Manually --</option>
+                            <?php foreach ($vendors as $v): ?>
+                                <option value="<?= (int)$v['id'] ?>"
+                                    <?= $formVendorId === (int)$v['id'] ? 'selected' : '' ?>
+                                    data-name="<?= e($v['name'] ?? '') ?>"
+                                    data-contact="<?= e($v['contact_name'] ?? '') ?>"
+                                    data-email="<?= e($v['email'] ?? '') ?>"
+                                    data-phone="<?= e($v['phone'] ?? '') ?>"
+                                    data-address="<?= e($v['address'] ?? '') ?>">
+                                    <?= e($v['name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="col-12 col-md-4">
+                    <label class="form-label fw-semibold small">Vendor / Supplier Company Name *</label>
+                    <input class="form-control form-control-sm" name="vendor_company" id="woVendorCompany"
+                        value="<?= e($formCompany) ?>" placeholder="e.g. Ryans Computers Limited" required>
+                </div>
+
+                <div class="col-12 col-md-4">
+                    <label class="form-label fw-semibold small">Attention / Recipient Name</label>
+                    <input class="form-control form-control-sm" name="recipient_name" id="woRecipientName"
+                        value="<?= e($formRecName) ?>" placeholder="e.g. Md. Rayhan Kabir" oninput="syncSalutationFromRecipient(this.value)">
+                </div>
+
+                <div class="col-12 col-md-4">
+                    <label class="form-label fw-semibold small">Recipient Designation / Title</label>
+                    <input class="form-control form-control-sm" name="recipient_title" id="woRecipientTitle"
+                        value="<?= e($formRecTitle) ?>" placeholder="e.g. Sr. Executive (Corporate Business)">
+                </div>
+
+                <div class="col-12 col-md-6">
+                    <label class="form-label fw-semibold small">Vendor Address</label>
+                    <textarea class="form-control form-control-sm" name="vendor_address" id="woVendorAddress" rows="2"
+                        placeholder="Full street address, floor, area, city..."><?= e($formAddress) ?></textarea>
+                </div>
+
+                <div class="col-6 col-md-3">
+                    <label class="form-label fw-semibold small">Vendor Email</label>
+                    <input type="email" class="form-control form-control-sm" name="vendor_email" id="woVendorEmail"
+                        value="<?= e($formEmail) ?>" placeholder="vendor@example.com">
+                </div>
+
+                <div class="col-6 col-md-3">
+                    <label class="form-label fw-semibold small">Vendor Phone</label>
+                    <input class="form-control form-control-sm" name="vendor_phone" id="woVendorPhone"
+                        value="<?= e($formPhone) ?>" placeholder="+8801...">
+                    <div class="form-check mt-1" id="saveNewVendorWrap">
+                        <input class="form-check-input" type="checkbox" name="save_new_vendor" value="1" id="chkSaveNewVendor">
+                        <label class="form-check-label small text-secondary" for="chkSaveNewVendor">Save to Vendor Directory</label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 3: Subject, Salutation & Opening Paragraphs -->
+            <div class="row g-3 mb-4 pb-3 border-bottom">
+                <div class="col-12 col-md-8">
+                    <label class="form-label fw-semibold small">Work Order Subject *</label>
+                    <input class="form-control form-control-sm fw-semibold" name="subject" id="woSubjectInput"
+                        value="<?= e($formSubject) ?>" required>
+                </div>
+
+                <div class="col-12 col-md-4">
+                    <label class="form-label fw-semibold small">Salutation</label>
+                    <input class="form-control form-control-sm" name="salutation" id="woSalutationInput"
+                        value="<?= e($formSalut) ?>" placeholder="e.g. Dear Mr. Rayhan,">
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label fw-semibold small">Opening / Authorization Paragraph</label>
+                    <textarea class="form-control form-control-sm" name="intro_text" id="woIntroInput" rows="2"><?= e($formIntro) ?></textarea>
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label fw-semibold small">Optional Secondary Scope / Note Paragraph (Before Items Table)</label>
+                    <input class="form-control form-control-sm" name="secondary_note" id="woSecondaryInput"
+                        value="<?= e($formSecNote) ?>" placeholder="Optional extra instruction line (e.g. Vendor is engaged strictly for installation services...)">
+                </div>
+            </div>
+
+            <!-- Step 4: Dynamic Line Items Table -->
+            <div class="mb-4 pb-3 border-bottom">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="fw-bold small text-uppercase text-secondary">Line Items Schedule</span>
+                        <input type="text" class="form-control form-control-sm" name="item_col_label" id="woItemColLabel"
+                            value="<?= e($formColLabel) ?>" style="width: 220px;" title="Table Description Column Header">
+                    </div>
+
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="input-group input-group-sm wo-priced-only <?= $formMode === 'unpriced' ? 'd-none' : '' ?>" style="width: 150px;">
+                            <span class="input-group-text">Currency</span>
+                            <select class="form-select" name="currency" id="woCurrencySelect" onchange="recalcWoTotals(true)">
+                                <?php foreach (['BDT', 'USD', 'INR', 'EUR', 'GBP'] as $c): ?>
+                                    <option value="<?= $c ?>" <?= $formCurrency === $c ? 'selected' : '' ?>><?= $c ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="addWoItemRow()">
+                            <i class="bi bi-plus-circle me-1"></i> Add Line Item
+                        </button>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-bordered table-sm align-middle mb-2" id="woItemsTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="text-center" style="width: 52px;">S/N</th>
+                                <th>Item / Service Description (Multi-line supported)</th>
+                                <th style="width: 110px;">Qty</th>
+                                <th style="width: 120px;">Unit</th>
+                                <th class="wo-priced-only <?= $formMode === 'unpriced' ? 'd-none' : '' ?>" style="width: 150px;">Unit Price</th>
+                                <th class="wo-priced-only <?= $formMode === 'unpriced' ? 'd-none' : '' ?>" style="width: 160px;">Amount</th>
+                                <th class="text-center" style="width: 48px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="woItemsBody">
+                            <?php foreach ($formItems as $idx => $item): ?>
+                                <?php
+                                $qVal = is_numeric($item['quantity'] ?? null) ? rtrim(rtrim(number_format((float)$item['quantity'], 2, '.', ''), '0'), '.') : '1';
+                                $pVal = ($item['unit_price'] !== null && $item['unit_price'] !== '') ? (string)$item['unit_price'] : '';
+                                $lVal = ($item['line_total'] !== null && $item['line_total'] !== '') ? number_format((float)$item['line_total'], 2, '.', '') : '0.00';
+                                ?>
+                                <tr class="wo-item-row">
+                                    <td class="text-center fw-bold wo-sn-cell"><?= $idx + 1 ?></td>
+                                    <td>
+                                        <textarea class="form-control form-control-sm" name="item_description[]" rows="2"
+                                            placeholder="Enter product specs or service description..." required><?= e($item['description'] ?? '') ?></textarea>
+                                    </td>
+                                    <td>
+                                        <input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end wo-qty-inp"
+                                            name="item_quantity[]" value="<?= e($qVal) ?>" oninput="recalcWoTotals(true)" required>
+                                    </td>
+                                    <td>
+                                        <input type="text" class="form-control form-control-sm" name="item_unit[]"
+                                            value="<?= e($item['unit_label'] ?? 'Unit') ?>" placeholder="Pc / Units / Job" list="woUnitSuggestions">
+                                    </td>
+                                    <td class="wo-priced-only <?= $formMode === 'unpriced' ? 'd-none' : '' ?>">
+                                        <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end wo-price-inp"
+                                            name="item_unit_price[]" value="<?= e($pVal) ?>" placeholder="0.00" oninput="recalcWoTotals(true)">
+                                    </td>
+                                    <td class="wo-priced-only <?= $formMode === 'unpriced' ? 'd-none' : '' ?>">
+                                        <input type="text" class="form-control form-control-sm text-end font-monospace fw-bold bg-light wo-line-total"
+                                            value="<?= e($lVal) ?>" readonly>
+                                    </td>
+                                    <td class="text-center">
+                                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1.5" onclick="removeWoItemRow(this)" title="Remove row">
+                                            <i class="bi bi-x-lg"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                        <tfoot class="wo-priced-only <?= $formMode === 'unpriced' ? 'd-none' : '' ?>">
+                            <tr class="table-light fw-bold">
+                                <td colspan="5" class="text-end">Total Amount (<span id="woTotalCurrLabel"><?= e($formCurrency) ?></span>):</td>
+                                <td class="text-end font-monospace fs-6" id="woGrandTotalDisplay">0.00</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+
+                <datalist id="woUnitSuggestions">
+                    <option value="Pc">
+                    <option value="Pcs">
+                    <option value="Unit">
+                    <option value="Units">
+                    <option value="Job">
+                    <option value="Set">
+                    <option value="Box">
+                    <option value="Meter">
+                </datalist>
+
+                <div class="row g-2 align-items-center mt-1 wo-priced-only <?= $formMode === 'unpriced' ? 'd-none' : '' ?>">
+                    <div class="col-12">
+                        <label class="form-label fw-semibold small mb-1">Amount In Words (Auto-calculated — editable if needed)</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-light fw-bold">In Words:</span>
+                            <input type="text" class="form-control fw-semibold fst-italic" name="amount_in_words" id="woAmountWordsInput"
+                                value="<?= e($formWords) ?>">
+                            <button type="button" class="btn btn-outline-secondary" onclick="recalcWoTotals(true)" title="Regenerate words from total">
+                                <i class="bi bi-arrow-clockwise"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 5: Terms & Conditions + Authorized Signatory -->
+            <div class="row g-3">
+                <div class="col-12 col-lg-7">
+                    <label class="form-label fw-semibold small">Terms &amp; Conditions (One numbered point per line)</label>
+                    <textarea class="form-control form-control-sm" name="terms_text" id="woTermsInput" rows="6"><?= e($formTerms) ?></textarea>
+                    <div class="form-text small">Tip: Format each line as <code>Title: Description</code> (e.g., <code>Warranty: Standard 2-year warranty applies.</code>) — the title before the colon is automatically bolded on print.</div>
+                </div>
+
+                <div class="col-12 col-lg-5">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="fw-bold small text-uppercase text-secondary mb-2">Authorized Signatory ("Sincerely")</div>
+                        <div class="mb-2">
+                            <label class="form-label small mb-0.5">Signatory Full Name</label>
+                            <input class="form-control form-control-sm" name="signatory_name" value="<?= e($formSigName) ?>">
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small mb-0.5">Designation / Title</label>
+                            <input class="form-control form-control-sm" name="signatory_title" value="<?= e($formSigTitle) ?>">
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label small mb-0.5">Phone</label>
+                                <input class="form-control form-control-sm" name="signatory_phone" value="<?= e($formSigPhone) ?>">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small mb-0.5">Email</label>
+                                <input class="form-control form-control-sm" name="signatory_email" value="<?= e($formSigEmail) ?>">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card-footer bg-white py-3 d-flex flex-wrap justify-content-end gap-2">
+            <button type="submit" class="btn btn-sm btn-outline-primary fw-semibold px-3">
+                <i class="bi bi-save me-1"></i> Save Work Order
+            </button>
+            <button type="submit" name="save_and_print" value="1" class="btn btn-sm btn-primary fw-semibold px-3">
+                <i class="bi bi-printer-fill me-1"></i> Save &amp; Open Printable A4 PDF
+            </button>
+        </div>
+    </form>
+</div>
+
+<!-- Issued Work Orders Directory -->
+<div class="card shadow-sm">
+    <div class="card-header bg-white py-2.5">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <span class="fw-bold">Issued Vendor Work Orders</span>
+            <span class="badge bg-secondary" id="woVisibleCountBadge"><?= $totalWos ?> Work Orders</span>
+        </div>
+
+        <div class="row g-2 align-items-center">
+            <div class="col-12 col-md-5">
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-light text-secondary"><i class="bi bi-search"></i></span>
+                    <input type="text" class="form-control" id="woTableSearchInput"
+                        placeholder="Search WO #, vendor, contact, proposal #, or subject..."
+                        oninput="filterWorkOrderRows()">
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <select class="form-select form-select-sm" id="woModeFilter" onchange="filterWorkOrderRows()">
+                    <option value="">All Modes</option>
+                    <option value="priced">Priced Work Orders</option>
+                    <option value="unpriced">Pending Final Quote</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-4">
+                <select class="form-select form-select-sm" id="woStatusFilter" onchange="filterWorkOrderRows()">
+                    <option value="">All Statuses</option>
+                    <option value="issued">Issued</option>
+                    <option value="draft">Draft</option>
+                    <option value="delivered">Delivered</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Work Order #</th>
+                    <th>Date</th>
+                    <th>Vendor &amp; Attention</th>
+                    <th>Subject &amp; Ref Proposal</th>
+                    <th>Total Amount</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php if (empty($workOrders)): ?>
+                    <tr>
+                        <td colspan="7" class="text-center text-secondary py-5">
+                            No Work Orders created yet. Click <strong>Create New Work Order</strong> above to issue your first vendor Work Order.
+                        </td>
+                    </tr>
+                <?php endif; ?>
+                <?php foreach ($workOrders as $w): ?>
+                    <?php
+                    $wMode   = (string)($w['wo_mode'] ?? 'priced');
+                    $wStatus = (string)($w['status'] ?? 'issued');
+                    $wSearch = strtolower(trim(
+                        ($w['wo_number'] ?? '') . ' ' .
+                            ($w['vendor_company'] ?? '') . ' ' .
+                            ($w['recipient_name'] ?? '') . ' ' .
+                            ($w['reference_proposal'] ?? '') . ' ' .
+                            ($w['subject'] ?? '')
+                    ));
+                    ?>
+                    <tr class="wo-directory-row"
+                        data-search="<?= e($wSearch) ?>"
+                        data-mode="<?= e($wMode) ?>"
+                        data-status="<?= e($wStatus) ?>">
+                        <td class="text-nowrap">
+                            <a href="<?= e(url('work-order-print', ['id' => $w['id']])) ?>" target="_blank"
+                                class="fw-bold font-monospace text-decoration-none">
+                                <?= e($w['wo_number']) ?>
+                            </a>
+                            <div>
+                                <span class="badge text-bg-light border" style="font-size: 0.7rem;">
+                                    <?= (int)($w['item_count'] ?? 0) ?> item<?= ((int)($w['item_count'] ?? 0)) === 1 ? '' : 's' ?>
+                                </span>
+                            </div>
+                        </td>
+                        <td class="text-nowrap small"><?= e($w['wo_date']) ?></td>
+                        <td>
+                            <div class="fw-semibold"><?= e($w['vendor_company']) ?></div>
+                            <?php if (!empty($w['recipient_name'])): ?>
+                                <div class="small text-secondary">Attn: <?= e($w['recipient_name']) ?></div>
+                            <?php endif; ?>
+                        </td>
+                        <td>
+                            <div class="small fw-medium"><?= e($w['subject']) ?></div>
+                            <?php if (!empty($w['reference_proposal'])): ?>
+                                <div class="small text-secondary">Ref: <?= e($w['reference_proposal']) ?></div>
+                            <?php endif; ?>
+                        </td>
+                        <td class="text-nowrap">
+                            <?php if ($wMode === 'unpriced'): ?>
+                                <span class="badge text-bg-warning">Pending Quote</span>
+                            <?php else: ?>
+                                <span class="fw-bold font-monospace">
+                                    <?= e($w['currency']) ?> <?= number_format((float)$w['total_amount'], 2) ?>
+                                </span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="text-nowrap">
+                            <?php
+                            $stBadge = match ($wStatus) {
+                                'completed' => 'text-bg-success',
+                                'delivered' => 'text-bg-info',
+                                'draft'     => 'text-bg-secondary',
+                                'cancelled' => 'text-bg-danger',
+                                default     => 'text-bg-primary',
+                            };
+                            ?>
+                            <span class="badge <?= $stBadge ?> text-capitalize"><?= e($wStatus) ?></span>
+                            <?php if (!empty($w['linked_po_number'])): ?>
+                                <div class="small text-success fw-semibold" style="font-size: 0.7rem;">
+                                    <i class="bi bi-check2-all"></i> In POs
+                                </div>
+                            <?php endif; ?>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <div class="btn-group btn-group-sm">
+                                <a href="<?= e(url('work-order-print', ['id' => $w['id']])) ?>" target="_blank"
+                                    class="btn btn-outline-primary" title="Print / Save A4 PDF">
+                                    <i class="bi bi-printer"></i>
+                                </a>
+                                <a href="<?= e(url('work-orders', ['edit' => $w['id']])) ?>"
+                                    class="btn btn-outline-secondary" title="Edit Work Order">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+                                <a href="<?= e(url('work-orders', ['clone' => $w['id']])) ?>"
+                                    class="btn btn-outline-secondary" title="Duplicate as New Work Order">
+                                    <i class="bi bi-copy"></i>
+                                </a>
+                                <?php if (empty($w['purchase_id'])): ?>
+                                    <form method="post" action="<?= url('work-order-to-po') ?>" class="d-inline"
+                                        onsubmit="return confirm('Convert <?= e($w['wo_number']) ?> into a Purchase Order record?');">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="id" value="<?= (int)$w['id'] ?>">
+                                        <button type="submit" class="btn btn-outline-success" title="Convert to Purchase Order">
+                                            <i class="bi bi-cart-plus"></i>
+                                        </button>
+                                    </form>
+                                <?php endif; ?>
+                                <form method="post" action="<?= url('work-order-delete') ?>" class="d-inline"
+                                    onsubmit="return confirm('Permanently delete Work Order <?= e($w['wo_number']) ?>?');">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="id" value="<?= (int)$w['id'] ?>">
+                                    <button type="submit" class="btn btn-outline-danger" title="Delete Work Order">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    const woPresetsData = <?= json_encode($presets, JSON_UNESCAPED_UNICODE) ?>;
+    let wordsTimer = null;
+
+    function toggleWoBuilder(show) {
+        const card = document.getElementById('woComposerCard');
+        if (!card) return;
+        card.classList.toggle('d-none', !show);
+        if (show) {
+            card.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start'
+            });
+        }
+    }
+
+    function applyWoMode(mode) {
+        const isPriced = (mode === 'priced');
+        document.querySelectorAll('.wo-priced-only').forEach(el => {
+            el.classList.toggle('d-none', !isPriced);
+        });
+        if (!isPriced) {
+            const refInp = document.getElementById('woRefPropInput');
+            const propDateInp = document.getElementById('woPropDateInput');
+            if (refInp && !refInp.value) refInp.value = 'Pending Final Quote';
+            if (propDateInp && !propDateInp.value) propDateInp.value = 'TBD';
+        } else {
+            recalcWoTotals(true);
+        }
+    }
+
+    function applyWoPreset(key) {
+        if (!key || !woPresetsData[key]) return;
+        const p = woPresetsData[key];
+        const modeSel = document.getElementById('woModeSelect');
+        if (modeSel) {
+            modeSel.value = p.mode;
+            applyWoMode(p.mode);
+        }
+        const colInp = document.getElementById('woItemColLabel');
+        if (colInp) colInp.value = p.item_col;
+
+        const introInp = document.getElementById('woIntroInput');
+        if (introInp) introInp.value = p.intro;
+
+        const termsInp = document.getElementById('woTermsInput');
+        if (termsInp) termsInp.value = p.terms;
+    }
+
+    function populateVendorFields(sel) {
+        const opt = sel.options[sel.selectedIndex];
+        const saveWrap = document.getElementById('saveNewVendorWrap');
+        if (!opt || !opt.value) {
+            if (saveWrap) saveWrap.classList.remove('d-none');
+            return;
+        }
+        if (saveWrap) saveWrap.classList.add('d-none');
+
+        document.getElementById('woVendorCompany').value = opt.dataset.name || '';
+        document.getElementById('woRecipientName').value = opt.dataset.contact || '';
+        document.getElementById('woVendorEmail').value = opt.dataset.email || '';
+        document.getElementById('woVendorPhone').value = opt.dataset.phone || '';
+        document.getElementById('woVendorAddress').value = opt.dataset.address || '';
+
+        if (opt.dataset.contact) {
+            syncSalutationFromRecipient(opt.dataset.contact);
+        }
+    }
+
+    function syncSalutationFromRecipient(name) {
+        const clean = (name || '').trim();
+        const salInp = document.getElementById('woSalutationInput');
+        if (!salInp) return;
+        if (clean === '') {
+            salInp.value = 'Dear Sir/Madam,';
+            return;
+        }
+        const parts = clean.split(/\s+/);
+        const first = (parts[0] === 'Md.' || parts[0] === 'Mr.' || parts[0] === 'Ms.' || parts[0] === 'Mrs.') ?
+            (parts[0] + ' ' + (parts[1] || '')) :
+            ('Mr. ' + parts[0]);
+        salInp.value = 'Dear ' + first.trim() + ',';
+    }
+
+    function refreshWoNumberForDate(dateVal) {
+        if (!dateVal) return;
+        fetch('<?= url('work-order-next-number') ?>&date=' + encodeURIComponent(dateVal))
+            .then(r => r.json())
+            .then(data => {
+                if (data && data.wo_number) {
+                    document.getElementById('woNumberInput').value = data.wo_number;
+                }
+            })
+            .catch(() => {});
+    }
+
+    function addWoItemRow() {
+        const tbody = document.getElementById('woItemsBody');
+        const isUnpriced = (document.getElementById('woModeSelect')?.value === 'unpriced');
+        const hiddenCls = isUnpriced ? 'd-none' : '';
+        const tr = document.createElement('tr');
+        tr.className = 'wo-item-row';
+        tr.innerHTML = `
+            <td class="text-center fw-bold wo-sn-cell">1</td>
+            <td>
+                <textarea class="form-control form-control-sm" name="item_description[]" rows="2"
+                    placeholder="Enter product specs or service description..." required></textarea>
+            </td>
+            <td>
+                <input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end wo-qty-inp"
+                    name="item_quantity[]" value="1" oninput="recalcWoTotals(true)" required>
+            </td>
+            <td>
+                <input type="text" class="form-control form-control-sm" name="item_unit[]"
+                    value="Pc" placeholder="Pc / Units / Job" list="woUnitSuggestions">
+            </td>
+            <td class="wo-priced-only ${hiddenCls}">
+                <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end wo-price-inp"
+                    name="item_unit_price[]" value="" placeholder="0.00" oninput="recalcWoTotals(true)">
+            </td>
+            <td class="wo-priced-only ${hiddenCls}">
+                <input type="text" class="form-control form-control-sm text-end font-monospace fw-bold bg-light wo-line-total"
+                    value="0.00" readonly>
+            </td>
+            <td class="text-center">
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1.5" onclick="removeWoItemRow(this)" title="Remove row">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+        renumberWoRows();
+    }
+
+    function removeWoItemRow(btn) {
+        const rows = document.querySelectorAll('.wo-item-row');
+        if (rows.length <= 1) return;
+        btn.closest('tr').remove();
+        renumberWoRows();
+        recalcWoTotals(true);
+    }
+
+    function renumberWoRows() {
+        document.querySelectorAll('.wo-item-row').forEach((row, i) => {
+            const sn = row.querySelector('.wo-sn-cell');
+            if (sn) sn.textContent = String(i + 1);
+        });
+    }
+
+    function recalcWoTotals(updateWords) {
+        let grand = 0;
+        document.querySelectorAll('.wo-item-row').forEach(row => {
+            const qty = parseFloat(row.querySelector('.wo-qty-inp')?.value || '0') || 0;
+            const price = parseFloat(row.querySelector('.wo-price-inp')?.value || '0') || 0;
+            const line = qty * price;
+            grand += line;
+            const out = row.querySelector('.wo-line-total');
+            if (out) out.value = line.toFixed(2);
+        });
+
+        const curr = document.getElementById('woCurrencySelect')?.value || 'BDT';
+        const currLbl = document.getElementById('woTotalCurrLabel');
+        if (currLbl) currLbl.textContent = curr;
+
+        const grandEl = document.getElementById('woGrandTotalDisplay');
+        if (grandEl) {
+            grandEl.textContent = grand.toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        if (updateWords && document.getElementById('woModeSelect')?.value === 'priced') {
+            clearTimeout(wordsTimer);
+            wordsTimer = setTimeout(() => {
+                fetch('<?= url('work-order-amount-words') ?>&amount=' + encodeURIComponent(grand.toFixed(2)) + '&currency=' + encodeURIComponent(curr))
+                    .then(r => r.json())
+                    .then(d => {
+                        if (d && d.words) {
+                            document.getElementById('woAmountWordsInput').value = d.words;
+                        }
+                    })
+                    .catch(() => {});
+            }, 250);
+        }
+    }
+
+    function filterWorkOrderRows() {
+        const q = (document.getElementById('woTableSearchInput')?.value || '').trim().toLowerCase();
+        const mode = (document.getElementById('woModeFilter')?.value || '').trim().toLowerCase();
+        const st = (document.getElementById('woStatusFilter')?.value || '').trim().toLowerCase();
+
+        let shown = 0;
+        document.querySelectorAll('.wo-directory-row').forEach(row => {
+            const hay = row.dataset.search || '';
+            const rMode = row.dataset.mode || '';
+            const rSt = row.dataset.status || '';
+            const ok = (q === '' || hay.includes(q)) && (mode === '' || rMode === mode) && (st === '' || rSt === st);
+            row.classList.toggle('d-none', !ok);
+            if (ok) shown++;
+        });
+
+        const badge = document.getElementById('woVisibleCountBadge');
+        if (badge) badge.textContent = shown + ' Work Order' + (shown === 1 ? '' : 's');
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        recalcWoTotals(<?= $formWords === '' ? 'true' : 'false' ?>);
+    });
+</script>

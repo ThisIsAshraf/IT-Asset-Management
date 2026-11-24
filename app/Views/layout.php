@@ -77,15 +77,12 @@
             padding: 0.4rem 0;
             overflow-y: auto;
             scrollbar-width: none;
-            /* Firefox */
             -ms-overflow-style: none;
-            /* IE/Edge */
             flex-grow: 1;
         }
 
         .sidebar-menu::-webkit-scrollbar {
             display: none;
-            /* Chrome/Safari */
         }
 
         .menu-header {
@@ -272,6 +269,9 @@
                     </a>
 
                     <div class="menu-header">Procurement &amp; Care</div>
+                    <a href="<?= url('work-orders') ?>" class="menu-item <?= $activePage === 'work-orders' ? 'active' : '' ?>">
+                        <i class="bi bi-file-earmark-richtext"></i> Vendor Work Orders
+                    </a>
                     <a href="<?= url('purchases') ?>" class="menu-item <?= $activePage === 'purchases' ? 'active' : '' ?>">
                         <i class="bi bi-cart3"></i> Procurement &amp; POs
                     </a>
@@ -394,6 +394,12 @@
                 <main class="app-content">
                     <?php if ($msg = flash('success')): ?>
                         <div class="alert alert-success alert-dismissible fade show" role="alert">
+                            <?= e($msg) ?>
+                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($msg = flash('warning')): ?>
+                        <div class="alert alert-warning alert-dismissible fade show" role="alert">
                             <?= e($msg) ?>
                             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
                         </div>
