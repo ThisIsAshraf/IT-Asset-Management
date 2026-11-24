@@ -1,352 +1,1046 @@
-<div class="row g-4">
-    <!-- Full-Width Card: Exported PDF Reports Header, Title & Subtitles -->
-    <div class="col-12">
-        <form method="post" action="<?= url('settings-save') ?>">
-            <?= csrf_field() ?>
-            <input type="hidden" name="section" value="reports_pdf">
-            <input type="hidden" name="return_tab" value="templates">
-            <div class="card shadow-sm">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <div>
-                        <h6 class="mb-0 fw-bold"><i class="bi bi-file-earmark-pdf text-primary me-1"></i> Exported PDF Reports — Header, Title &amp; Subtitles</h6>
-                        <small class="text-secondary">Control the organization banner, logo, colors, footer, and custom subtitles across all Asset &amp; Employee Directory PDF exports.</small>
-                    </div>
-                    <button type="submit" class="btn btn-sm btn-primary px-3">
-                        <i class="bi bi-check2 me-1"></i> Save Report Headers
+<?php
+
+/** @var array<string, string> $settings */
+$selectedForm = trim((string)($_GET['form'] ?? 'allocation'));
+$validForms   = ['allocation', 'clearance', 'gatepass', 'reports_pdf'];
+if (!in_array($selectedForm, $validForms, true)) {
+    $selectedForm = 'allocation';
+}
+
+// Resolve uploaded organization logo as base64 Data URI for instant live preview
+$previewLogoUri = '';
+$rawLogoPath    = trim((string)($settings['app_logo'] ?? ''));
+if ($rawLogoPath !== '') {
+    $diskPath = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . ltrim($rawLogoPath, '/\\');
+    if (file_exists($diskPath) && is_file($diskPath)) {
+        $ext  = strtolower(pathinfo($diskPath, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'png'         => 'image/png',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp'        => 'image/webp',
+            'svg'         => 'image/svg+xml',
+            default       => 'image/png',
+        };
+        $bytes = @file_get_contents($diskPath);
+        if ($bytes !== false) {
+            $previewLogoUri = 'data:' . $mime . ';base64,' . base64_encode($bytes);
+        }
+    }
+}
+
+$orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')) ?: 'NOOR STAFFING GROUP';
+?>
+
+<style>
+    .template-preview-shell {
+        background: #e2e8f0;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        padding: 18px;
+        position: sticky;
+        top: 16px;
+    }
+
+    .template-paper {
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 22px 24px;
+        box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+        color: #0f172a;
+        font-size: 0.78rem;
+        line-height: 1.45;
+    }
+
+    .template-paper table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 12px;
+    }
+
+    .template-paper th,
+    .template-paper td {
+        border: 1px solid #cbd5e1;
+        padding: 5px 8px;
+        font-size: 0.73rem;
+    }
+</style>
+
+<!-- Top Form Selector Bar -->
+<div class="card shadow-sm mb-4 border-primary-subtle">
+    <div class="card-body py-3">
+        <div class="row g-3 align-items-center">
+            <div class="col-12 col-md-5">
+                <label for="templateTypeSelector" class="form-label small fw-bold text-uppercase text-secondary mb-1">
+                    <i class="bi bi-sliders2 text-primary me-1"></i> Select Form / Document Template to Configure
+                </label>
+                <select id="templateTypeSelector" class="form-select fw-semibold" onchange="switchTemplateEditor(this.value)">
+                    <option value="allocation" <?= $selectedForm === 'allocation' ? 'selected' : '' ?>>
+                        1. IT Equipment Allocation &amp; Handover Form (PDF + E-Sign Email)
+                    </option>
+                    <option value="clearance" <?= $selectedForm === 'clearance' ? 'selected' : '' ?>>
+                        2. Offboarding IT Clearance &amp; Handover Certificate
+                    </option>
+                    <option value="gatepass" <?= $selectedForm === 'gatepass' ? 'selected' : '' ?>>
+                        3. Asset Transfer Gate Pass &amp; Movement Slip
+                    </option>
+                    <option value="reports_pdf" <?= $selectedForm === 'reports_pdf' ? 'selected' : '' ?>>
+                        4. Exported PDF Reports — Header, Colors &amp; Subtitles
+                    </option>
+                </select>
+            </div>
+            <div class="col-12 col-md-7">
+                <div class="d-flex flex-wrap gap-2 justify-content-md-end pt-md-3">
+                    <button type="button" class="btn btn-sm <?= $selectedForm === 'allocation' ? 'btn-primary' : 'btn-outline-secondary' ?> tpl-quick-pill" data-target="allocation" onclick="switchTemplateEditor('allocation')">
+                        <i class="bi bi-file-earmark-text me-1"></i> Allocation Form
+                    </button>
+                    <button type="button" class="btn btn-sm <?= $selectedForm === 'clearance' ? 'btn-primary' : 'btn-outline-secondary' ?> tpl-quick-pill" data-target="clearance" onclick="switchTemplateEditor('clearance')">
+                        <i class="bi bi-person-check me-1"></i> Clearance Certificate
+                    </button>
+                    <button type="button" class="btn btn-sm <?= $selectedForm === 'gatepass' ? 'btn-primary' : 'btn-outline-secondary' ?> tpl-quick-pill" data-target="gatepass" onclick="switchTemplateEditor('gatepass')">
+                        <i class="bi bi-truck me-1"></i> Gate Pass Slip
+                    </button>
+                    <button type="button" class="btn btn-sm <?= $selectedForm === 'reports_pdf' ? 'btn-primary' : 'btn-outline-secondary' ?> tpl-quick-pill" data-target="reports_pdf" onclick="switchTemplateEditor('reports_pdf')">
+                        <i class="bi bi-file-earmark-pdf me-1"></i> PDF Reports
                     </button>
                 </div>
-                <div class="card-body">
-                    <div class="row g-3 mb-3 align-items-end">
-                        <div class="col-12 col-md-4">
-                            <label class="form-label fw-semibold">Main Header / Organization Title</label>
-                            <input class="form-control" name="report_header_title" value="<?= e($settings['report_header_title'] ?? '') ?>" placeholder="Leave blank to inherit Application Title">
-                        </div>
-                        <div class="col-12 col-md-4">
-                            <label class="form-label fw-semibold">Optional Subtitle Prefix / Tagline</label>
-                            <input class="form-control" name="report_subtitle_prefix" value="<?= e($settings['report_subtitle_prefix'] ?? '') ?>" placeholder="e.g. IT ASSET AUDIT">
-                        </div>
-                        <div class="col-6 col-md-2">
-                            <label class="form-label fw-semibold">Logo Height (px)</label>
-                            <input type="number" min="24" max="110" class="form-control" name="report_logo_height" value="<?= e($settings['report_logo_height'] ?? '46') ?>" required>
-                        </div>
-                        <div class="col-6 col-md-2 pb-1">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" role="switch" id="reportShowLogo" name="report_show_logo" value="1" <?= ($settings['report_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>>
-                                <label class="form-check-label fw-semibold" for="reportShowLogo">Show Logo</label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-12 col-md-3">
-                            <label class="form-label fw-semibold">Subtitle &amp; Divider Color</label>
-                            <div class="input-group">
-                                <input type="color" class="form-control form-control-color" name="report_accent_color" value="<?= e($settings['report_accent_color'] ?? '#0d6efd') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
-                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['report_accent_color'] ?? '#0d6efd')) ?>" readonly>
-                            </div>
-                        </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label fw-semibold">Table Header Background</label>
-                            <div class="input-group">
-                                <input type="color" class="form-control form-control-color" name="report_table_header_bg" value="<?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
-                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['report_table_header_bg'] ?? '#f1f3f5')) ?>" readonly>
-                            </div>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Optional PDF Footer Disclaimer / Note</label>
-                            <input class="form-control" name="report_footer_note" value="<?= e($settings['report_footer_note'] ?? '') ?>" placeholder="e.g. Confidential — Internal Noor Staffing Group Audit Document">
-                        </div>
-                    </div>
-
-                    <div class="border-top pt-3">
-                        <div class="small fw-bold text-uppercase text-secondary mb-2">Individual Report Subtitles</div>
-                        <div class="row g-2">
-                            <div class="col-12 col-md-6 col-xl-4">
-                                <label class="form-label small mb-1">Complete Asset Register</label>
-                                <input class="form-control form-control-sm" name="report_sub_register" value="<?= e($settings['report_sub_register'] ?? 'COMPLETE ASSET REGISTER') ?>">
-                            </div>
-                            <div class="col-12 col-md-6 col-xl-4">
-                                <label class="form-label small mb-1">Assigned Hardware &amp; Custody</label>
-                                <input class="form-control form-control-sm" name="report_sub_custody" value="<?= e($settings['report_sub_custody'] ?? 'ASSIGNED HARDWARE & EMPLOYEE CUSTODY') ?>">
-                            </div>
-                            <div class="col-12 col-md-6 col-xl-4">
-                                <label class="form-label small mb-1">Available Stock Pool</label>
-                                <input class="form-control form-control-sm" name="report_sub_available" value="<?= e($settings['report_sub_available'] ?? 'AVAILABLE STOCK POOL (UNASSIGNED)') ?>">
-                            </div>
-                            <div class="col-12 col-md-6 col-xl-4">
-                                <label class="form-label small mb-1">Financial Valuation &amp; Depreciation</label>
-                                <input class="form-control form-control-sm" name="report_sub_valuation" value="<?= e($settings['report_sub_valuation'] ?? 'FINANCIAL VALUATION & DEPRECIATION SCHEDULE') ?>">
-                            </div>
-                            <div class="col-12 col-md-6 col-xl-4">
-                                <label class="form-label small mb-1">Maintenance &amp; Watchlist</label>
-                                <input class="form-control form-control-sm" name="report_sub_maintenance" value="<?= e($settings['report_sub_maintenance'] ?? 'MAINTENANCE, REPAIR & MISSING WATCHLIST') ?>">
-                            </div>
-                            <div class="col-12 col-md-6 col-xl-4">
-                                <label class="form-label small mb-1">Decommissioned &amp; Retired</label>
-                                <input class="form-control form-control-sm" name="report_sub_decommission" value="<?= e($settings['report_sub_decommission'] ?? 'DECOMMISSIONED & RETIRED ASSETS') ?>">
-                            </div>
-                            <div class="col-12 col-md-6 col-xl-4">
-                                <label class="form-label small mb-1">Employee &amp; Manager Directory</label>
-                                <input class="form-control form-control-sm" name="report_sub_employees" value="<?= e($settings['report_sub_employees'] ?? 'CORPORATE EMPLOYEE & REPORTING MANAGER DIRECTORY') ?>">
-                            </div>
-                        </div>
-                    </div>
-                </div>
             </div>
-        </form>
-    </div>
-
-    <div class="col-12 col-lg-6">
-        <form method="post" action="<?= url('settings-save') ?>">
-            <?= csrf_field() ?>
-            <input type="hidden" name="section" value="allocation">
-            <input type="hidden" name="return_tab" value="templates">
-            <div class="card shadow-sm h-100">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <div>
-                        <h6 class="mb-0 fw-bold">IT Equipment Allocation Form</h6>
-                        <small class="text-secondary">Customize PDF colors, logo dimensions, signatory, and e-sign email.</small>
-                    </div>
-                    <button type="submit" class="btn btn-sm btn-primary px-3">
-                        <i class="bi bi-check2 me-1"></i> Save Allocation
-                    </button>
-                </div>
-                <div class="card-body">
-                    <div class="mb-3">
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" role="switch" id="allocationShowLogo" name="allocation_show_logo" value="1" <?= ($settings['allocation_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>>
-                            <label class="form-check-label fw-semibold" for="allocationShowLogo">Show Company Logo on Allocation Form PDF</label>
-                        </div>
-                    </div>
-                    <div class="row g-3 mb-3">
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Heading Color</label>
-                            <div class="input-group">
-                                <input type="color" class="form-control form-control-color" name="allocation_heading_color" value="<?= e($settings['allocation_heading_color'] ?? '#365F91') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
-                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['allocation_heading_color'] ?? '#365F91')) ?>" readonly>
-                            </div>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Table Label Background</label>
-                            <div class="input-group">
-                                <input type="color" class="form-control form-control-color" name="allocation_label_bg" value="<?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
-                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['allocation_label_bg'] ?? '#E7E6E6')) ?>" readonly>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-6 col-md-3">
-                            <label class="form-label fw-semibold">Logo H (px)</label>
-                            <input type="number" min="24" max="140" class="form-control" name="allocation_logo_height" value="<?= e($settings['allocation_logo_height'] ?? '56') ?>" required>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <label class="form-label fw-semibold">Logo W (px)</label>
-                            <input type="number" min="60" max="320" class="form-control" name="allocation_logo_width" value="<?= e($settings['allocation_logo_width'] ?? '190') ?>" required>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Default "Assigned By"</label>
-                            <input class="form-control" name="allocation_default_issuer" value="<?= e($settings['allocation_default_issuer'] ?? '') ?>" placeholder="Optional signatory name">
-                        </div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold">Form Declaration Text</label>
-                        <textarea class="form-control" name="allocation_form_declaration" rows="3"><?= e($settings['allocation_form_declaration'] ?? \App\Services\AllocationFormService::DEFAULT_DECLARATION) ?></textarea>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold">Optional PDF Footer Note</label>
-                        <input class="form-control" name="allocation_footer_note" value="<?= e($settings['allocation_footer_note'] ?? '') ?>">
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold">Email Subject</label>
-                        <input class="form-control" name="allocation_email_subject" value="<?= e($settings['allocation_email_subject'] ?? \App\Services\AllocationFormService::DEFAULT_EMAIL_SUBJECT) ?>">
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label fw-semibold">Email Body</label>
-                        <textarea class="form-control font-monospace small" name="allocation_email_body" rows="4"><?= e($settings['allocation_email_body'] ?? \App\Services\AllocationFormService::DEFAULT_EMAIL_BODY) ?></textarea>
-                        <div class="form-text">Placeholders: <code>{{employee_name}}</code>, <code>{{asset_summary}}</code>, <code>{{sign_url}}</code>, <code>{{date}}</code>, <code>{{company_name}}</code></div>
-                    </div>
-                </div>
-            </div>
-        </form>
-    </div>
-
-    <div class="col-12 col-lg-6">
-        <form method="post" action="<?= url('settings-save') ?>">
-            <?= csrf_field() ?>
-            <input type="hidden" name="section" value="clearance">
-            <input type="hidden" name="return_tab" value="templates">
-            <div class="card shadow-sm h-100">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <div>
-                        <h6 class="mb-0 fw-bold">Offboarding IT Clearance Certificate</h6>
-                        <small class="text-secondary">Customize certificate logo, header, statement, and signature labels.</small>
-                    </div>
-                    <button type="submit" class="btn btn-sm btn-primary px-3">
-                        <i class="bi bi-check2 me-1"></i> Save Certificate
-                    </button>
-                </div>
-                <div class="card-body">
-                    <div class="row g-3 mb-3 align-items-center">
-                        <div class="col-12 col-md-7">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" role="switch" id="clearanceShowLogo" name="clearance_show_logo" value="1" <?= ($settings['clearance_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>>
-                                <label class="form-check-label fw-semibold" for="clearanceShowLogo">Show Company Logo</label>
-                            </div>
-                        </div>
-                        <div class="col-12 col-md-5">
-                            <label class="form-label fw-semibold">Logo Height (px)</label>
-                            <input type="number" min="24" max="140" class="form-control" name="clearance_logo_height" value="<?= e($settings['clearance_logo_height'] ?? '56') ?>" required>
-                        </div>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Organization Header</label>
-                            <input class="form-control" name="clearance_company_header" value="<?= e($settings['clearance_company_header'] ?? 'NOOR STAFFING GROUP') ?>" required>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Certificate Title</label>
-                            <input class="form-control" name="clearance_cert_title" value="<?= e($settings['clearance_cert_title'] ?? 'IT ASSET CLEARANCE & HANDOVER CERTIFICATE') ?>" required>
-                        </div>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Accent &amp; Border Color</label>
-                            <div class="input-group">
-                                <input type="color" class="form-control form-control-color" name="clearance_accent_color" value="<?= e($settings['clearance_accent_color'] ?? '#1e293b') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
-                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['clearance_accent_color'] ?? '#1e293b')) ?>" readonly>
-                            </div>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Table Header Background</label>
-                            <div class="input-group">
-                                <input type="color" class="form-control form-control-color" name="clearance_table_header_bg" value="<?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
-                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['clearance_table_header_bg'] ?? '#f1f5f9')) ?>" readonly>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold">Certification Statement</label>
-                        <textarea class="form-control" name="clearance_statement" rows="3" required><?= e($settings['clearance_statement'] ?? \App\Controllers\SettingsController::DEFAULT_CLEARANCE_STATEMENT) ?></textarea>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Left Signatory Label</label>
-                            <input class="form-control" name="clearance_left_sig_label" value="<?= e($settings['clearance_left_sig_label'] ?? 'IT Administrator Signature') ?>" required>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="form-label fw-semibold">Right Signatory Label</label>
-                            <input class="form-control" name="clearance_right_sig_label" value="<?= e($settings['clearance_right_sig_label'] ?? 'Employee Signature') ?>" required>
-                        </div>
-                    </div>
-
-                    <div class="mb-2">
-                        <label class="form-label fw-semibold">Optional Footer Note</label>
-                        <input class="form-control" name="clearance_footer_note" value="<?= e($settings['clearance_footer_note'] ?? '') ?>">
-                    </div>
-                </div>
-            </div>
-        </form>
-    </div>
-
-    <!-- Full-Width Card: Asset Transfer Gate Pass / Movement Slip -->
-    <div class="col-12">
-        <form method="post" action="<?= url('settings-save') ?>">
-            <?= csrf_field() ?>
-            <input type="hidden" name="section" value="gatepass">
-            <input type="hidden" name="return_tab" value="templates">
-            <div class="card shadow-sm">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <div>
-                        <h6 class="mb-0 fw-bold"><i class="bi bi-truck text-primary me-1"></i> Asset Transfer Gate Pass &amp; Movement Slip</h6>
-                        <small class="text-secondary">Customize the printable inter-branch &amp; custody transfer gate pass slip (logo, QR verification code, colors, authorization text, and 3 signature blocks).</small>
-                    </div>
-                    <button type="submit" class="btn btn-sm btn-primary px-3">
-                        <i class="bi bi-check2 me-1"></i> Save Gate Pass Template
-                    </button>
-                </div>
-                <div class="card-body">
-                    <div class="row g-3 mb-3 align-items-end">
-                        <div class="col-12 col-md-4">
-                            <label class="form-label fw-semibold">Organization Header</label>
-                            <input class="form-control" name="gatepass_company_header" value="<?= e($settings['gatepass_company_header'] ?? 'NOOR STAFFING GROUP') ?>" required>
-                        </div>
-                        <div class="col-12 col-md-4">
-                            <label class="form-label fw-semibold">Document Title</label>
-                            <input class="form-control" name="gatepass_title" value="<?= e($settings['gatepass_title'] ?? 'IT ASSET MOVEMENT & GATE PASS SLIP') ?>" required>
-                        </div>
-                        <div class="col-6 col-md-2">
-                            <label class="form-label fw-semibold">Slip Ref Prefix</label>
-                            <input class="form-control font-monospace text-uppercase" name="gatepass_ref_prefix" maxlength="10" value="<?= e($settings['gatepass_ref_prefix'] ?? 'TRF') ?>" required>
-                        </div>
-                        <div class="col-6 col-md-2">
-                            <label class="form-label fw-semibold">Logo Height (px)</label>
-                            <input type="number" min="24" max="140" class="form-control" name="gatepass_logo_height" value="<?= e($settings['gatepass_logo_height'] ?? '52') ?>" required>
-                        </div>
-                    </div>
-
-                    <div class="row g-3 mb-3 align-items-center">
-                        <div class="col-6 col-md-3">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" role="switch" id="gatepassShowLogo" name="gatepass_show_logo" value="1" <?= ($settings['gatepass_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>>
-                                <label class="form-check-label fw-semibold" for="gatepassShowLogo">Show Company Logo</label>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" role="switch" id="gatepassShowQr" name="gatepass_show_qr" value="1" <?= ($settings['gatepass_show_qr'] ?? '1') === '1' ? 'checked' : '' ?>>
-                                <label class="form-check-label fw-semibold" for="gatepassShowQr">Show Verification QR</label>
-                            </div>
-                        </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label fw-semibold">Accent &amp; Border Color</label>
-                            <div class="input-group">
-                                <input type="color" class="form-control form-control-color" name="gatepass_accent_color" value="<?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
-                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['gatepass_accent_color'] ?? '#1e293b')) ?>" readonly>
-                            </div>
-                        </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label fw-semibold">Table Header Background</label>
-                            <div class="input-group">
-                                <input type="color" class="form-control form-control-color" name="gatepass_table_header_bg" value="<?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>" oninput="this.nextElementSibling.value = this.value.toUpperCase()">
-                                <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['gatepass_table_header_bg'] ?? '#f1f5f9')) ?>" readonly>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold">Authorization Declaration Statement</label>
-                        <textarea class="form-control" name="gatepass_statement" rows="2" required><?= e($settings['gatepass_statement'] ?? \App\Controllers\SettingsController::DEFAULT_GATEPASS_STATEMENT) ?></textarea>
-                    </div>
-
-                    <div class="row g-3 mb-3">
-                        <div class="col-12 col-md-4">
-                            <label class="form-label fw-semibold">Signature Block 1 (Left)</label>
-                            <input class="form-control" name="gatepass_sig1_label" value="<?= e($settings['gatepass_sig1_label'] ?? 'Authorized By (IT)') ?>" required>
-                        </div>
-                        <div class="col-12 col-md-4">
-                            <label class="form-label fw-semibold">Signature Block 2 (Center)</label>
-                            <input class="form-control" name="gatepass_sig2_label" value="<?= e($settings['gatepass_sig2_label'] ?? 'Dispatched / Security') ?>" required>
-                        </div>
-                        <div class="col-12 col-md-4">
-                            <label class="form-label fw-semibold">Signature Block 3 (Right)</label>
-                            <input class="form-control" name="gatepass_sig3_label" value="<?= e($settings['gatepass_sig3_label'] ?? 'Received By & Date') ?>" required>
-                        </div>
-                    </div>
-
-                    <div class="mb-1">
-                        <label class="form-label fw-semibold">Security / Gate Footer Notice</label>
-                        <input class="form-control" name="gatepass_footer_note" value="<?= e($settings['gatepass_footer_note'] ?? 'Present this signed gate pass to building security upon equipment exit or entry.') ?>">
-                    </div>
-                </div>
-            </div>
-        </form>
+        </div>
     </div>
 </div>
+
+<!-- ===================================================================== -->
+<!-- 1. IT EQUIPMENT ALLOCATION FORM                                       -->
+<!-- ===================================================================== -->
+<div class="template-panel <?= $selectedForm === 'allocation' ? '' : 'd-none' ?>" id="panel-allocation">
+    <div class="row g-4">
+        <div class="col-12 col-xl-6">
+            <form method="post" action="<?= url('settings-save') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="section" value="allocation">
+                <input type="hidden" name="return_tab" value="templates">
+                <div class="card shadow-sm">
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h6 class="mb-0 fw-bold">IT Equipment Allocation Form Settings</h6>
+                            <small class="text-secondary">Customize PDF colors, logo dimensions, signatory, and e-sign email.</small>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-primary px-3 fw-semibold">
+                            <i class="bi bi-check2 me-1"></i> Save Allocation
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="allocationShowLogo" name="allocation_show_logo" value="1"
+                                    <?= ($settings['allocation_show_logo'] ?? '1') === '1' ? 'checked' : '' ?>
+                                    onchange="updateAllocationPreview()">
+                                <label class="form-check-label fw-semibold" for="allocationShowLogo">Show Company Logo on Allocation Form PDF</label>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Heading Color</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="color" class="form-control form-control-color" id="inpAllocHeadingColor" name="allocation_heading_color"
+                                        value="<?= e($settings['allocation_heading_color'] ?? '#365F91') ?>"
+                                        oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateAllocationPreview();">
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['allocation_heading_color'] ?? '#365F91')) ?>" readonly>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Table Label Background</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="color" class="form-control form-control-color" id="inpAllocLabelBg" name="allocation_label_bg"
+                                        value="<?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>"
+                                        oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateAllocationPreview();">
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['allocation_label_bg'] ?? '#E7E6E6')) ?>" readonly>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-6 col-md-3">
+                                <label class="form-label fw-semibold small">Logo H (px)</label>
+                                <input type="number" min="24" max="140" class="form-control form-control-sm" id="inpAllocLogoH" name="allocation_logo_height"
+                                    value="<?= e($settings['allocation_logo_height'] ?? '56') ?>" oninput="updateAllocationPreview()" required>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label fw-semibold small">Logo W (px)</label>
+                                <input type="number" min="60" max="320" class="form-control form-control-sm" id="inpAllocLogoW" name="allocation_logo_width"
+                                    value="<?= e($settings['allocation_logo_width'] ?? '190') ?>" oninput="updateAllocationPreview()" required>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Default "Assigned By"</label>
+                                <input class="form-control form-control-sm" id="inpAllocIssuer" name="allocation_default_issuer"
+                                    value="<?= e($settings['allocation_default_issuer'] ?? '') ?>" placeholder="Optional signatory name" oninput="updateAllocationPreview()">
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold small">Form Declaration Text</label>
+                            <textarea class="form-control form-control-sm" id="inpAllocDecl" name="allocation_form_declaration" rows="3"
+                                oninput="updateAllocationPreview()"><?= e($settings['allocation_form_declaration'] ?? \App\Services\AllocationFormService::DEFAULT_DECLARATION) ?></textarea>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold small">Optional PDF Footer Note</label>
+                            <input class="form-control form-control-sm" id="inpAllocFooter" name="allocation_footer_note"
+                                value="<?= e($settings['allocation_footer_note'] ?? '') ?>" placeholder="Optional footer note..." oninput="updateAllocationPreview()">
+                        </div>
+
+                        <div class="border-top pt-3 mt-3">
+                            <div class="small fw-bold text-uppercase text-secondary mb-2">E-Sign Request Email Template</div>
+                            <div class="mb-2">
+                                <label class="form-label fw-semibold small">Email Subject</label>
+                                <input class="form-control form-control-sm" name="allocation_email_subject" value="<?= e($settings['allocation_email_subject'] ?? \App\Services\AllocationFormService::DEFAULT_EMAIL_SUBJECT) ?>">
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small">Email Body</label>
+                                <textarea class="form-control form-control-sm font-monospace" name="allocation_email_body" rows="4"><?= e($settings['allocation_email_body'] ?? \App\Services\AllocationFormService::DEFAULT_EMAIL_BODY) ?></textarea>
+                                <div class="form-text small">Placeholders: <code>{{employee_name}}</code>, <code>{{asset_summary}}</code>, <code>{{sign_url}}</code>, <code>{{date}}</code>, <code>{{company_name}}</code></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Live Preview: Allocation Form -->
+        <div class="col-12 col-xl-6">
+            <div class="template-preview-shell">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="badge text-bg-dark"><i class="bi bi-eye me-1"></i> Live Allocation Form Preview</span>
+                    <span class="small text-secondary">Updates live as you edit</span>
+                </div>
+                <div class="template-paper">
+                    <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                        <div id="prevAllocLogoWrap">
+                            <?php if ($previewLogoUri !== ''): ?>
+                                <img id="prevAllocLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
+                                    style="height: <?= (int)($settings['allocation_logo_height'] ?? 56) ?>px; max-width: <?= (int)($settings['allocation_logo_width'] ?? 190) ?>px; object-fit: contain;">
+                            <?php else: ?>
+                                <span class="fw-bold text-secondary">[Company Logo]</span>
+                            <?php endif; ?>
+                        </div>
+                        <div class="text-end">
+                            <div id="prevAllocHeading" class="fw-bold fs-6" style="color: <?= e($settings['allocation_heading_color'] ?? '#365F91') ?>;">
+                                IT EQUIPMENT ALLOCATION FORM
+                            </div>
+                            <div class="text-secondary small">Form Ref: ALLOC-2026-0014</div>
+                        </div>
+                    </div>
+
+                    <table>
+                        <tr>
+                            <th class="prev-alloc-th" style="width: 24%; background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Employee Name</th>
+                            <td style="width: 26%;">Amina Islam</td>
+                            <th class="prev-alloc-th" style="width: 24%; background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Employee ID</th>
+                            <td style="width: 26%;">NSG-EMP-0142</td>
+                        </tr>
+                        <tr>
+                            <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Department</th>
+                            <td>Talent Acquisition</td>
+                            <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Issue Date</th>
+                            <td><?= date('Y-m-d') ?></td>
+                        </tr>
+                    </table>
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Asset Tag</th>
+                                <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Hardware Description</th>
+                                <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Serial #</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="font-monospace fw-bold">NSG-DHK-100008</td>
+                                <td>Lenovo ThinkPad T14 Gen 4</td>
+                                <td class="font-monospace">PF4X92K1</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <p id="prevAllocDecl" class="small text-secondary mb-3">
+                        <?= e($settings['allocation_form_declaration'] ?? \App\Services\AllocationFormService::DEFAULT_DECLARATION) ?>
+                    </p>
+
+                    <div class="row g-3 pt-2">
+                        <div class="col-6">
+                            <div class="border-top pt-1 small">
+                                Assigned By: <strong id="prevAllocIssuer"><?= e(($settings['allocation_default_issuer'] ?? '') !== '' ? $settings['allocation_default_issuer'] : 'IT Administrator') ?></strong>
+                            </div>
+                        </div>
+                        <div class="col-6 text-end">
+                            <div class="border-top pt-1 small">
+                                Recipient Signature: <strong>Amina Islam</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="prevAllocFooter" class="border-top mt-3 pt-1 small text-secondary text-center">
+                        <?= e($settings['allocation_footer_note'] ?? '') ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================================================================== -->
+<!-- 2. OFFBOARDING IT CLEARANCE CERTIFICATE                               -->
+<!-- ===================================================================== -->
+<div class="template-panel <?= $selectedForm === 'clearance' ? '' : 'd-none' ?>" id="panel-clearance">
+    <div class="row g-4">
+        <div class="col-12 col-xl-6">
+            <form method="post" action="<?= url('settings-save') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="section" value="clearance">
+                <input type="hidden" name="return_tab" value="templates">
+                <div class="card shadow-sm">
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h6 class="mb-0 fw-bold">Offboarding IT Clearance Certificate Settings</h6>
+                            <small class="text-secondary">Customize certificate logo, header, statement, and signature labels.</small>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-primary px-3 fw-semibold">
+                            <i class="bi bi-check2 me-1"></i> Save Certificate
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3 mb-3 align-items-center">
+                            <div class="col-7">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="clearanceShowLogo" name="clearance_show_logo" value="1"
+                                        <?= ($settings['clearance_show_logo'] ?? '1') === '1' ? 'checked' : '' ?> onchange="updateClearancePreview()">
+                                    <label class="form-check-label fw-semibold" for="clearanceShowLogo">Show Company Logo</label>
+                                </div>
+                            </div>
+                            <div class="col-5">
+                                <label class="form-label fw-semibold small">Logo Height (px)</label>
+                                <input type="number" min="24" max="140" class="form-control form-control-sm" id="inpClrLogoH" name="clearance_logo_height"
+                                    value="<?= e($settings['clearance_logo_height'] ?? '56') ?>" oninput="updateClearancePreview()" required>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Organization Header</label>
+                                <input class="form-control form-control-sm" id="inpClrHeader" name="clearance_company_header"
+                                    value="<?= e($settings['clearance_company_header'] ?? 'NOOR STAFFING GROUP') ?>" oninput="updateClearancePreview()" required>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Certificate Title</label>
+                                <input class="form-control form-control-sm" id="inpClrTitle" name="clearance_cert_title"
+                                    value="<?= e($settings['clearance_cert_title'] ?? 'IT ASSET CLEARANCE & HANDOVER CERTIFICATE') ?>" oninput="updateClearancePreview()" required>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Accent &amp; Border Color</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="color" class="form-control form-control-color" id="inpClrAccent" name="clearance_accent_color"
+                                        value="<?= e($settings['clearance_accent_color'] ?? '#1e293b') ?>"
+                                        oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateClearancePreview();">
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['clearance_accent_color'] ?? '#1e293b')) ?>" readonly>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Table Header Background</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="color" class="form-control form-control-color" id="inpClrThBg" name="clearance_table_header_bg"
+                                        value="<?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>"
+                                        oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateClearancePreview();">
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['clearance_table_header_bg'] ?? '#f1f5f9')) ?>" readonly>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold small">Certification Statement</label>
+                            <textarea class="form-control form-control-sm" id="inpClrStmt" name="clearance_statement" rows="3"
+                                oninput="updateClearancePreview()" required><?= e($settings['clearance_statement'] ?? \App\Controllers\SettingsController::DEFAULT_CLEARANCE_STATEMENT) ?></textarea>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Left Signatory Label</label>
+                                <input class="form-control form-control-sm" id="inpClrSigL" name="clearance_left_sig_label"
+                                    value="<?= e($settings['clearance_left_sig_label'] ?? 'IT Administrator Signature') ?>" oninput="updateClearancePreview()" required>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Right Signatory Label</label>
+                                <input class="form-control form-control-sm" id="inpClrSigR" name="clearance_right_sig_label"
+                                    value="<?= e($settings['clearance_right_sig_label'] ?? 'Employee Signature') ?>" oninput="updateClearancePreview()" required>
+                            </div>
+                        </div>
+
+                        <div class="mb-1">
+                            <label class="form-label fw-semibold small">Optional Footer Note</label>
+                            <input class="form-control form-control-sm" id="inpClrFooter" name="clearance_footer_note"
+                                value="<?= e($settings['clearance_footer_note'] ?? '') ?>" oninput="updateClearancePreview()">
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Live Preview: Clearance Certificate -->
+        <div class="col-12 col-xl-6">
+            <div class="template-preview-shell">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="badge text-bg-dark"><i class="bi bi-eye me-1"></i> Live Clearance Certificate Preview</span>
+                    <span class="small text-secondary">Updates live as you edit</span>
+                </div>
+                <div class="template-paper" id="prevClrPaper" style="border-top: 5px solid <?= e($settings['clearance_accent_color'] ?? '#1e293b') ?>;">
+                    <div class="text-center border-bottom pb-2 mb-3">
+                        <div id="prevClrLogoWrap" class="mb-1">
+                            <?php if ($previewLogoUri !== ''): ?>
+                                <img id="prevClrLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
+                                    style="height: <?= (int)($settings['clearance_logo_height'] ?? 56) ?>px; object-fit: contain;">
+                            <?php endif; ?>
+                        </div>
+                        <div id="prevClrHeader" class="fw-bold fs-6" style="color: <?= e($settings['clearance_accent_color'] ?? '#1e293b') ?>;">
+                            <?= e($settings['clearance_company_header'] ?? 'NOOR STAFFING GROUP') ?>
+                        </div>
+                        <div id="prevClrTitle" class="fw-bold small text-uppercase text-dark">
+                            <?= e($settings['clearance_cert_title'] ?? 'IT ASSET CLEARANCE & HANDOVER CERTIFICATE') ?>
+                        </div>
+                    </div>
+
+                    <p id="prevClrStmt" class="small text-secondary mb-3">
+                        <?= e($settings['clearance_statement'] ?? \App\Controllers\SettingsController::DEFAULT_CLEARANCE_STATEMENT) ?>
+                    </p>
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Asset Tag</th>
+                                <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Returned Hardware</th>
+                                <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Condition</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="font-monospace fw-bold">NSG-DHK-200019</td>
+                                <td>BenQ 27inch Monitor</td>
+                                <td><span class="badge text-bg-success">Good / Returned</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <div class="row g-4 pt-3 mt-2">
+                        <div class="col-6 text-center">
+                            <div class="border-top pt-1 small fw-semibold" id="prevClrSigL">
+                                <?= e($settings['clearance_left_sig_label'] ?? 'IT Administrator Signature') ?>
+                            </div>
+                        </div>
+                        <div class="col-6 text-center">
+                            <div class="border-top pt-1 small fw-semibold" id="prevClrSigR">
+                                <?= e($settings['clearance_right_sig_label'] ?? 'Employee Signature') ?>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="prevClrFooter" class="border-top mt-3 pt-1 small text-secondary text-center">
+                        <?= e($settings['clearance_footer_note'] ?? '') ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================================================================== -->
+<!-- 3. ASSET TRANSFER GATE PASS & MOVEMENT SLIP                           -->
+<!-- ===================================================================== -->
+<div class="template-panel <?= $selectedForm === 'gatepass' ? '' : 'd-none' ?>" id="panel-gatepass">
+    <div class="row g-4">
+        <div class="col-12 col-xl-6">
+            <form method="post" action="<?= url('settings-save') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="section" value="gatepass">
+                <input type="hidden" name="return_tab" value="templates">
+                <div class="card shadow-sm">
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h6 class="mb-0 fw-bold">Asset Transfer Gate Pass &amp; Movement Slip</h6>
+                            <small class="text-secondary">Customize printable movement slip logo, QR code, colors, and 3 signature blocks.</small>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-primary px-3 fw-semibold">
+                            <i class="bi bi-check2 me-1"></i> Save Gate Pass
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3 mb-3 align-items-end">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Organization Header</label>
+                                <input class="form-control form-control-sm" id="inpGpHeader" name="gatepass_company_header"
+                                    value="<?= e($settings['gatepass_company_header'] ?? 'NOOR STAFFING GROUP') ?>" oninput="updateGatepassPreview()" required>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Document Title</label>
+                                <input class="form-control form-control-sm" id="inpGpTitle" name="gatepass_title"
+                                    value="<?= e($settings['gatepass_title'] ?? 'IT ASSET MOVEMENT & GATE PASS SLIP') ?>" oninput="updateGatepassPreview()" required>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3 align-items-end">
+                            <div class="col-4">
+                                <label class="form-label fw-semibold small">Slip Ref Prefix</label>
+                                <input class="form-control form-control-sm font-monospace text-uppercase" id="inpGpPrefix" name="gatepass_ref_prefix" maxlength="10"
+                                    value="<?= e($settings['gatepass_ref_prefix'] ?? 'TRF') ?>" oninput="updateGatepassPreview()" required>
+                            </div>
+                            <div class="col-4">
+                                <label class="form-label fw-semibold small">Logo Height (px)</label>
+                                <input type="number" min="24" max="140" class="form-control form-control-sm" id="inpGpLogoH" name="gatepass_logo_height"
+                                    value="<?= e($settings['gatepass_logo_height'] ?? '52') ?>" oninput="updateGatepassPreview()" required>
+                            </div>
+                            <div class="col-4">
+                                <div class="form-check form-switch mb-1">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="gatepassShowLogo" name="gatepass_show_logo" value="1"
+                                        <?= ($settings['gatepass_show_logo'] ?? '1') === '1' ? 'checked' : '' ?> onchange="updateGatepassPreview()">
+                                    <label class="form-check-label fw-semibold small" for="gatepassShowLogo">Logo</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="gatepassShowQr" name="gatepass_show_qr" value="1"
+                                        <?= ($settings['gatepass_show_qr'] ?? '1') === '1' ? 'checked' : '' ?> onchange="updateGatepassPreview()">
+                                    <label class="form-check-label fw-semibold small" for="gatepassShowQr">QR Code</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Accent &amp; Border Color</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="color" class="form-control form-control-color" id="inpGpAccent" name="gatepass_accent_color"
+                                        value="<?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>"
+                                        oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateGatepassPreview();">
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['gatepass_accent_color'] ?? '#1e293b')) ?>" readonly>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Table Header Background</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="color" class="form-control form-control-color" id="inpGpThBg" name="gatepass_table_header_bg"
+                                        value="<?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>"
+                                        oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateGatepassPreview();">
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['gatepass_table_header_bg'] ?? '#f1f5f9')) ?>" readonly>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold small">Authorization Declaration Statement</label>
+                            <textarea class="form-control form-control-sm" id="inpGpStmt" name="gatepass_statement" rows="2"
+                                oninput="updateGatepassPreview()" required><?= e($settings['gatepass_statement'] ?? \App\Controllers\SettingsController::DEFAULT_GATEPASS_STATEMENT) ?></textarea>
+                        </div>
+
+                        <div class="row g-2 mb-3">
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold small">Signature 1 (Left)</label>
+                                <input class="form-control form-control-sm" id="inpGpSig1" name="gatepass_sig1_label"
+                                    value="<?= e($settings['gatepass_sig1_label'] ?? 'Authorized By (IT)') ?>" oninput="updateGatepassPreview()" required>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold small">Signature 2 (Center)</label>
+                                <input class="form-control form-control-sm" id="inpGpSig2" name="gatepass_sig2_label"
+                                    value="<?= e($settings['gatepass_sig2_label'] ?? 'Dispatched / Security') ?>" oninput="updateGatepassPreview()" required>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold small">Signature 3 (Right)</label>
+                                <input class="form-control form-control-sm" id="inpGpSig3" name="gatepass_sig3_label"
+                                    value="<?= e($settings['gatepass_sig3_label'] ?? 'Received By & Date') ?>" oninput="updateGatepassPreview()" required>
+                            </div>
+                        </div>
+
+                        <div class="mb-1">
+                            <label class="form-label fw-semibold small">Security / Gate Footer Notice</label>
+                            <input class="form-control form-control-sm" id="inpGpFooter" name="gatepass_footer_note"
+                                value="<?= e($settings['gatepass_footer_note'] ?? 'Present this signed gate pass to building security upon equipment exit or entry.') ?>" oninput="updateGatepassPreview()">
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Live Preview: Gate Pass Slip -->
+        <div class="col-12 col-xl-6">
+            <div class="template-preview-shell">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="badge text-bg-dark"><i class="bi bi-eye me-1"></i> Live Gate Pass Slip Preview</span>
+                    <span class="small text-secondary">Updates live as you edit</span>
+                </div>
+                <div class="template-paper" id="prevGpPaper" style="border-top: 5px solid <?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>;">
+                    <div class="d-flex justify-content-between align-items-start gap-2 border-bottom pb-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <div id="prevGpLogoWrap">
+                                <?php if ($previewLogoUri !== ''): ?>
+                                    <img id="prevGpLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
+                                        style="height: <?= (int)($settings['gatepass_logo_height'] ?? 52) ?>px; object-fit: contain;">
+                                <?php endif; ?>
+                            </div>
+                            <div>
+                                <div id="prevGpHeader" class="fw-bold fs-6" style="color: <?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>;">
+                                    <?= e($settings['gatepass_company_header'] ?? 'NOOR STAFFING GROUP') ?>
+                                </div>
+                                <div id="prevGpTitle" class="fw-bold small text-uppercase">
+                                    <?= e($settings['gatepass_title'] ?? 'IT ASSET MOVEMENT & GATE PASS SLIP') ?>
+                                </div>
+                                <span class="badge text-bg-primary" style="font-size: 0.65rem;">INTER-BRANCH RELOCATION</span>
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 text-end">
+                            <div>
+                                <div class="text-secondary" style="font-size: 0.65rem;">PASS REF</div>
+                                <div id="prevGpRef" class="font-monospace fw-bold" style="color: <?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>;">
+                                    <?= e(($settings['gatepass_ref_prefix'] ?? 'TRF') . '-000001') ?>
+                                </div>
+                            </div>
+                            <div id="prevGpQrBox" class="border rounded p-1 bg-light text-center" style="width: 44px; height: 44px;">
+                                <i class="bi bi-qr-code fs-4 text-dark"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p id="prevGpStmt" class="small text-secondary mb-2">
+                        <?= e($settings['gatepass_statement'] ?? \App\Controllers\SettingsController::DEFAULT_GATEPASS_STATEMENT) ?>
+                    </p>
+
+                    <table>
+                        <tr>
+                            <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Asset Tag</th>
+                            <td class="font-monospace fw-bold">NSG-DHK-100001</td>
+                            <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Device</th>
+                            <td>IdeaPad Slim 1</td>
+                        </tr>
+                        <tr>
+                            <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Origin</th>
+                            <td>Dhaka HQ (DHK)</td>
+                            <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Destination</th>
+                            <td>Chittagong Branch (CTG)</td>
+                        </tr>
+                    </table>
+
+                    <div class="row g-2 pt-2">
+                        <div class="col-4">
+                            <div class="border rounded p-2 bg-light text-center">
+                                <div class="border-top mt-3 pt-1 fw-semibold" style="font-size: 0.68rem;" id="prevGpSig1">
+                                    <?= e($settings['gatepass_sig1_label'] ?? 'Authorized By (IT)') ?>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="border rounded p-2 bg-light text-center">
+                                <div class="border-top mt-3 pt-1 fw-semibold" style="font-size: 0.68rem;" id="prevGpSig2">
+                                    <?= e($settings['gatepass_sig2_label'] ?? 'Dispatched / Security') ?>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="border rounded p-2 bg-light text-center">
+                                <div class="border-top mt-3 pt-1 fw-semibold" style="font-size: 0.68rem;" id="prevGpSig3">
+                                    <?= e($settings['gatepass_sig3_label'] ?? 'Received By & Date') ?>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="border-top mt-2 pt-1 d-flex justify-content-between small text-secondary" style="font-size: 0.68rem;">
+                        <span id="prevGpFooter"><?= e($settings['gatepass_footer_note'] ?? 'Present this signed gate pass to building security upon equipment exit or entry.') ?></span>
+                        <span class="font-monospace" id="prevGpRefFooter"><?= e(($settings['gatepass_ref_prefix'] ?? 'TRF') . '-000001') ?></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================================================================== -->
+<!-- 4. EXPORTED PDF REPORTS — HEADER, TITLE & SUBTITLES                   -->
+<!-- ===================================================================== -->
+<div class="template-panel <?= $selectedForm === 'reports_pdf' ? '' : 'd-none' ?>" id="panel-reports_pdf">
+    <div class="row g-4">
+        <div class="col-12 col-xl-7">
+            <form method="post" action="<?= url('settings-save') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="section" value="reports_pdf">
+                <input type="hidden" name="return_tab" value="templates">
+                <div class="card shadow-sm">
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h6 class="mb-0 fw-bold">Exported PDF Reports — Header, Title &amp; Subtitles</h6>
+                            <small class="text-secondary">Control banner, logo, colors, footer, and subtitles across all PDF exports.</small>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-primary px-3 fw-semibold">
+                            <i class="bi bi-check2 me-1"></i> Save Report Headers
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3 mb-3 align-items-end">
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold small">Main Header / Org Title</label>
+                                <input class="form-control form-control-sm" id="inpRepHeader" name="report_header_title"
+                                    value="<?= e($settings['report_header_title'] ?? '') ?>" placeholder="Leave blank for App Title" oninput="updateReportPreview()">
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <label class="form-label fw-semibold small">Subtitle Prefix / Tagline</label>
+                                <input class="form-control form-control-sm" id="inpRepPrefix" name="report_subtitle_prefix"
+                                    value="<?= e($settings['report_subtitle_prefix'] ?? '') ?>" placeholder="e.g. IT ASSET AUDIT" oninput="updateReportPreview()">
+                            </div>
+                            <div class="col-6 col-md-2">
+                                <label class="form-label fw-semibold small">Logo H (px)</label>
+                                <input type="number" min="24" max="110" class="form-control form-control-sm" id="inpRepLogoH" name="report_logo_height"
+                                    value="<?= e($settings['report_logo_height'] ?? '46') ?>" oninput="updateReportPreview()" required>
+                            </div>
+                            <div class="col-6 col-md-2 pb-1">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="reportShowLogo" name="report_show_logo" value="1"
+                                        <?= ($settings['report_show_logo'] ?? '1') === '1' ? 'checked' : '' ?> onchange="updateReportPreview()">
+                                    <label class="form-check-label fw-semibold small" for="reportShowLogo">Logo</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-md-3">
+                                <label class="form-label fw-semibold small">Accent Color</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="color" class="form-control form-control-color" id="inpRepAccent" name="report_accent_color"
+                                        value="<?= e($settings['report_accent_color'] ?? '#0d6efd') ?>"
+                                        oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateReportPreview();">
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['report_accent_color'] ?? '#0d6efd')) ?>" readonly>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-3">
+                                <label class="form-label fw-semibold small">Table Header Bg</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="color" class="form-control form-control-color" id="inpRepThBg" name="report_table_header_bg"
+                                        value="<?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>"
+                                        oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateReportPreview();">
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['report_table_header_bg'] ?? '#f1f3f5')) ?>" readonly>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small">Optional PDF Footer Disclaimer / Note</label>
+                                <input class="form-control form-control-sm" id="inpRepFooter" name="report_footer_note"
+                                    value="<?= e($settings['report_footer_note'] ?? '') ?>" placeholder="e.g. Confidential — Internal Audit Document" oninput="updateReportPreview()">
+                            </div>
+                        </div>
+
+                        <div class="border-top pt-3">
+                            <div class="small fw-bold text-uppercase text-secondary mb-2">Individual Report Subtitles</div>
+                            <div class="row g-2">
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label small mb-1">Complete Asset Register</label>
+                                    <input class="form-control form-control-sm" id="inpRepSubReg" name="report_sub_register"
+                                        value="<?= e($settings['report_sub_register'] ?? 'COMPLETE ASSET REGISTER') ?>" oninput="updateReportPreview()">
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label small mb-1">Assigned Hardware &amp; Custody</label>
+                                    <input class="form-control form-control-sm" name="report_sub_custody" value="<?= e($settings['report_sub_custody'] ?? 'ASSIGNED HARDWARE & EMPLOYEE CUSTODY') ?>">
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label small mb-1">Available Stock Pool</label>
+                                    <input class="form-control form-control-sm" name="report_sub_available" value="<?= e($settings['report_sub_available'] ?? 'AVAILABLE STOCK POOL (UNASSIGNED)') ?>">
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label small mb-1">Financial Valuation &amp; Depreciation</label>
+                                    <input class="form-control form-control-sm" name="report_sub_valuation" value="<?= e($settings['report_sub_valuation'] ?? 'FINANCIAL VALUATION & DEPRECIATION SCHEDULE') ?>">
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label small mb-1">Maintenance &amp; Watchlist</label>
+                                    <input class="form-control form-control-sm" name="report_sub_maintenance" value="<?= e($settings['report_sub_maintenance'] ?? 'MAINTENANCE, REPAIR & MISSING WATCHLIST') ?>">
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label small mb-1">Decommissioned &amp; Retired</label>
+                                    <input class="form-control form-control-sm" name="report_sub_decommission" value="<?= e($settings['report_sub_decommission'] ?? 'DECOMMISSIONED & RETIRED ASSETS') ?>">
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small mb-1">Employee &amp; Manager Directory</label>
+                                    <input class="form-control form-control-sm" name="report_sub_employees" value="<?= e($settings['report_sub_employees'] ?? 'CORPORATE EMPLOYEE & REPORTING MANAGER DIRECTORY') ?>">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Live Preview: Exported PDF Report -->
+        <div class="col-12 col-xl-5">
+            <div class="template-preview-shell">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="badge text-bg-dark"><i class="bi bi-eye me-1"></i> Live PDF Report Header Preview</span>
+                    <span class="small text-secondary">Updates live as you edit</span>
+                </div>
+                <div class="template-paper">
+                    <div id="prevRepDivider" class="d-flex justify-content-between align-items-center pb-2 mb-3"
+                        style="border-bottom: 2px solid <?= e($settings['report_accent_color'] ?? '#0d6efd') ?>;">
+                        <div class="d-flex align-items-center gap-2">
+                            <div id="prevRepLogoWrap">
+                                <?php if ($previewLogoUri !== ''): ?>
+                                    <img id="prevRepLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
+                                        style="height: <?= (int)($settings['report_logo_height'] ?? 46) ?>px; object-fit: contain;">
+                                <?php endif; ?>
+                            </div>
+                            <div>
+                                <div id="prevRepHeader" class="fw-bold fs-6 text-dark">
+                                    <?= e(($settings['report_header_title'] ?? '') !== '' ? $settings['report_header_title'] : $orgFallbackName) ?>
+                                </div>
+                                <div id="prevRepSubtitle" class="fw-bold small" style="color: <?= e($settings['report_accent_color'] ?? '#0d6efd') ?>;">
+                                    <?php
+                                    $pfx = trim((string)($settings['report_subtitle_prefix'] ?? ''));
+                                    $sub = trim((string)($settings['report_sub_register'] ?? 'COMPLETE ASSET REGISTER'));
+                                    echo e($pfx !== '' ? "{$pfx} — {$sub}" : $sub);
+                                    ?>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-end text-secondary" style="font-size: 0.68rem;">
+                            Generated: <?= date('Y-m-d') ?>
+                        </div>
+                    </div>
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Asset Tag</th>
+                                <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Device</th>
+                                <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Branch</th>
+                                <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td class="font-monospace fw-bold">NSG-DHK-100001</td>
+                                <td>IdeaPad Slim 1</td>
+                                <td>DHK</td>
+                                <td>Assigned</td>
+                            </tr>
+                            <tr>
+                                <td class="font-monospace fw-bold">NSG-DHK-200026</td>
+                                <td>Acer KA22Q Monitor</td>
+                                <td>DHK</td>
+                                <td>Available</td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <div id="prevRepFooter" class="border-top mt-3 pt-1 small text-secondary text-center">
+                        <?= e($settings['report_footer_note'] ?? '') ?>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const defaultOrgName = <?= json_encode($orgFallbackName, JSON_UNESCAPED_UNICODE) ?>;
+
+    function switchTemplateEditor(formKey) {
+        const selector = document.getElementById('templateTypeSelector');
+        if (selector && selector.value !== formKey) {
+            selector.value = formKey;
+        }
+
+        document.querySelectorAll('.template-panel').forEach(panel => {
+            panel.classList.toggle('d-none', panel.id !== ('panel-' + formKey));
+        });
+
+        document.querySelectorAll('.tpl-quick-pill').forEach(btn => {
+            const active = (btn.dataset.target === formKey);
+            btn.classList.toggle('btn-primary', active);
+            btn.classList.toggle('btn-outline-secondary', !active);
+        });
+
+        // Keep URL query in sync without reloading
+        const urlObj = new URL(window.location.href);
+        urlObj.searchParams.set('tab', 'templates');
+        urlObj.searchParams.set('form', formKey);
+        window.history.replaceState({}, '', urlObj.toString());
+    }
+
+    function updateAllocationPreview() {
+        const showLogo = document.getElementById('allocationShowLogo')?.checked ?? true;
+        const hColor = document.getElementById('inpAllocHeadingColor')?.value || '#365F91';
+        const thBg = document.getElementById('inpAllocLabelBg')?.value || '#E7E6E6';
+        const logoH = document.getElementById('inpAllocLogoH')?.value || '56';
+        const logoW = document.getElementById('inpAllocLogoW')?.value || '190';
+        const issuer = document.getElementById('inpAllocIssuer')?.value.trim() || 'IT Administrator';
+        const decl = document.getElementById('inpAllocDecl')?.value || '';
+        const footer = document.getElementById('inpAllocFooter')?.value || '';
+
+        const logoWrap = document.getElementById('prevAllocLogoWrap');
+        const logoImg = document.getElementById('prevAllocLogoImg');
+        if (logoWrap) logoWrap.style.display = showLogo ? '' : 'none';
+        if (logoImg) {
+            logoImg.style.height = logoH + 'px';
+            logoImg.style.maxWidth = logoW + 'px';
+        }
+
+        const heading = document.getElementById('prevAllocHeading');
+        if (heading) heading.style.color = hColor;
+
+        document.querySelectorAll('.prev-alloc-th').forEach(th => {
+            th.style.background = thBg;
+        });
+
+        const declEl = document.getElementById('prevAllocDecl');
+        if (declEl) declEl.textContent = decl;
+
+        const issuerEl = document.getElementById('prevAllocIssuer');
+        if (issuerEl) issuerEl.textContent = issuer;
+
+        const footerEl = document.getElementById('prevAllocFooter');
+        if (footerEl) footerEl.textContent = footer;
+    }
+
+    function updateClearancePreview() {
+        const showLogo = document.getElementById('clearanceShowLogo')?.checked ?? true;
+        const logoH = document.getElementById('inpClrLogoH')?.value || '56';
+        const header = document.getElementById('inpClrHeader')?.value || '';
+        const title = document.getElementById('inpClrTitle')?.value || '';
+        const accent = document.getElementById('inpClrAccent')?.value || '#1e293b';
+        const thBg = document.getElementById('inpClrThBg')?.value || '#f1f5f9';
+        const stmt = document.getElementById('inpClrStmt')?.value || '';
+        const sigL = document.getElementById('inpClrSigL')?.value || '';
+        const sigR = document.getElementById('inpClrSigR')?.value || '';
+        const footer = document.getElementById('inpClrFooter')?.value || '';
+
+        const logoWrap = document.getElementById('prevClrLogoWrap');
+        const logoImg = document.getElementById('prevClrLogoImg');
+        if (logoWrap) logoWrap.style.display = showLogo ? '' : 'none';
+        if (logoImg) logoImg.style.height = logoH + 'px';
+
+        const paper = document.getElementById('prevClrPaper');
+        if (paper) paper.style.borderTopColor = accent;
+
+        const headerEl = document.getElementById('prevClrHeader');
+        if (headerEl) {
+            headerEl.textContent = header;
+            headerEl.style.color = accent;
+        }
+
+        const titleEl = document.getElementById('prevClrTitle');
+        if (titleEl) titleEl.textContent = title;
+
+        document.querySelectorAll('.prev-clr-th').forEach(th => {
+            th.style.background = thBg;
+        });
+
+        const stmtEl = document.getElementById('prevClrStmt');
+        if (stmtEl) stmtEl.textContent = stmt;
+
+        const sigLEl = document.getElementById('prevClrSigL');
+        if (sigLEl) sigLEl.textContent = sigL;
+
+        const sigREl = document.getElementById('prevClrSigR');
+        if (sigREl) sigREl.textContent = sigR;
+
+        const footerEl = document.getElementById('prevClrFooter');
+        if (footerEl) footerEl.textContent = footer;
+    }
+
+    function updateGatepassPreview() {
+        const showLogo = document.getElementById('gatepassShowLogo')?.checked ?? true;
+        const showQr = document.getElementById('gatepassShowQr')?.checked ?? true;
+        const logoH = document.getElementById('inpGpLogoH')?.value || '52';
+        const header = document.getElementById('inpGpHeader')?.value || '';
+        const title = document.getElementById('inpGpTitle')?.value || '';
+        const prefix = (document.getElementById('inpGpPrefix')?.value || 'TRF').toUpperCase();
+        const accent = document.getElementById('inpGpAccent')?.value || '#1e293b';
+        const thBg = document.getElementById('inpGpThBg')?.value || '#f1f5f9';
+        const stmt = document.getElementById('inpGpStmt')?.value || '';
+        const sig1 = document.getElementById('inpGpSig1')?.value || '';
+        const sig2 = document.getElementById('inpGpSig2')?.value || '';
+        const sig3 = document.getElementById('inpGpSig3')?.value || '';
+        const footer = document.getElementById('inpGpFooter')?.value || '';
+
+        const logoWrap = document.getElementById('prevGpLogoWrap');
+        const logoImg = document.getElementById('prevGpLogoImg');
+        if (logoWrap) logoWrap.style.display = showLogo ? '' : 'none';
+        if (logoImg) logoImg.style.height = logoH + 'px';
+
+        const qrBox = document.getElementById('prevGpQrBox');
+        if (qrBox) qrBox.style.display = showQr ? '' : 'none';
+
+        const paper = document.getElementById('prevGpPaper');
+        if (paper) paper.style.borderTopColor = accent;
+
+        const headerEl = document.getElementById('prevGpHeader');
+        if (headerEl) {
+            headerEl.textContent = header;
+            headerEl.style.color = accent;
+        }
+
+        const titleEl = document.getElementById('prevGpTitle');
+        if (titleEl) titleEl.textContent = title;
+
+        const refEl = document.getElementById('prevGpRef');
+        const refFoot = document.getElementById('prevGpRefFooter');
+        if (refEl) {
+            refEl.textContent = prefix + '-000001';
+            refEl.style.color = accent;
+        }
+        if (refFoot) refFoot.textContent = prefix + '-000001';
+
+        document.querySelectorAll('.prev-gp-th').forEach(th => {
+            th.style.background = thBg;
+        });
+
+        const stmtEl = document.getElementById('prevGpStmt');
+        if (stmtEl) stmtEl.textContent = stmt;
+
+        const s1 = document.getElementById('prevGpSig1');
+        const s2 = document.getElementById('prevGpSig2');
+        const s3 = document.getElementById('prevGpSig3');
+        if (s1) s1.textContent = sig1;
+        if (s2) s2.textContent = sig2;
+        if (s3) s3.textContent = sig3;
+
+        const footerEl = document.getElementById('prevGpFooter');
+        if (footerEl) footerEl.textContent = footer;
+    }
+
+    function updateReportPreview() {
+        const showLogo = document.getElementById('reportShowLogo')?.checked ?? true;
+        const logoH = document.getElementById('inpRepLogoH')?.value || '46';
+        const header = document.getElementById('inpRepHeader')?.value.trim() || defaultOrgName;
+        const prefix = document.getElementById('inpRepPrefix')?.value.trim() || '';
+        const subReg = document.getElementById('inpRepSubReg')?.value.trim() || 'COMPLETE ASSET REGISTER';
+        const accent = document.getElementById('inpRepAccent')?.value || '#0d6efd';
+        const thBg = document.getElementById('inpRepThBg')?.value || '#f1f3f5';
+        const footer = document.getElementById('inpRepFooter')?.value || '';
+
+        const logoWrap = document.getElementById('prevRepLogoWrap');
+        const logoImg = document.getElementById('prevRepLogoImg');
+        if (logoWrap) logoWrap.style.display = showLogo ? '' : 'none';
+        if (logoImg) logoImg.style.height = logoH + 'px';
+
+        const divider = document.getElementById('prevRepDivider');
+        if (divider) divider.style.borderBottomColor = accent;
+
+        const headerEl = document.getElementById('prevRepHeader');
+        if (headerEl) headerEl.textContent = header;
+
+        const subEl = document.getElementById('prevRepSubtitle');
+        if (subEl) {
+            subEl.textContent = prefix !== '' ? (prefix + ' — ' + subReg) : subReg;
+            subEl.style.color = accent;
+        }
+
+        document.querySelectorAll('.prev-rep-th').forEach(th => {
+            th.style.background = thBg;
+        });
+
+        const footerEl = document.getElementById('prevRepFooter');
+        if (footerEl) footerEl.textContent = footer;
+    }
+</script>

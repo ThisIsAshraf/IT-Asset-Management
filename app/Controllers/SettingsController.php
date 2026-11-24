@@ -27,15 +27,15 @@ final class SettingsController extends BaseController
     ];
 
     public const TABS = [
-        'branding'  => ['label' => 'Branding & Theme',      'icon' => 'bi-palette'],
-        'datetime'  => ['label' => 'Date & Timezone',       'icon' => 'bi-clock'],
-        'currency'  => ['label' => 'Currency & Rates',      'icon' => 'bi-currency-exchange'],
-        'templates' => ['label' => 'Forms & Certificates',  'icon' => 'bi-file-earmark-check'],
-        'labels'    => ['label' => 'Label & Sticker Style', 'icon' => 'bi-upc-scan'],
-        'smtp'      => ['label' => 'SMTP & Test Email',     'icon' => 'bi-envelope-at'],
+        'branding'  => ['label' => 'Branding & Theme',       'icon' => 'bi-palette'],
+        'datetime'  => ['label' => 'Date & Timezone',        'icon' => 'bi-clock'],
+        'currency'  => ['label' => 'Currency & Rates',       'icon' => 'bi-currency-exchange'],
+        'templates' => ['label' => 'Forms & Certificates',   'icon' => 'bi-file-earmark-check'],
+        'labels'    => ['label' => 'Label & Sticker Style',  'icon' => 'bi-upc-scan'],
+        'smtp'      => ['label' => 'SMTP & Test Email',      'icon' => 'bi-envelope-at'],
         'sso'       => ['label' => 'Google & Microsoft SSO', 'icon' => 'bi-shield-lock'],
         'api'       => ['label' => 'API Keys & RBAC',        'icon' => 'bi-key'],
-        'backup'    => ['label' => 'Backup & Recovery',     'icon' => 'bi-database-down'],
+        'backup'    => ['label' => 'Backup & Recovery',      'icon' => 'bi-database-down'],
     ];
 
     /**
@@ -207,8 +207,8 @@ final class SettingsController extends BaseController
 
         try {
             $apiRoles  = $pdo->query('SELECT id, name FROM roles ORDER BY id ASC')->fetchAll(\PDO::FETCH_ASSOC);
-            $apiKeys = \App\Api\ApiKeyService::listKeys($pdo);
-            $apiLogs = \App\Api\ApiKeyService::recentLogs($pdo, 40);
+            $apiKeys   = \App\Api\ApiKeyService::listKeys($pdo);
+            $apiLogs   = \App\Api\ApiKeyService::recentLogs($pdo, 40);
         } catch (Throwable) {
             // Migration 2026_11_19_000006 not applied yet
         }
@@ -560,7 +560,12 @@ final class SettingsController extends BaseController
         if (!array_key_exists($tab, self::TABS)) {
             $tab = 'branding';
         }
-        redirect(url('settings', ['tab' => $tab]));
+
+        $redirectParams = ['tab' => $tab];
+        if ($tab === 'templates' && in_array($section, ['reports_pdf', 'allocation', 'clearance', 'gatepass'], true)) {
+            $redirectParams['form'] = $section;
+        }
+        redirect(url('settings', $redirectParams));
     }
 
     public static function sendTestMail(): void
@@ -641,8 +646,8 @@ final class SettingsController extends BaseController
     }
 
     /*
-        System Backup Management
-    */
+     * System Backup Management
+     */
 
     public static function runBackupNow(): void
     {
@@ -830,7 +835,7 @@ final class SettingsController extends BaseController
                 if ($path === null) {
                     throw new \RuntimeException('Selected backup archive was not found.');
                 }
-                $res = \App\Services\BackupService::restoreFromSource($path, basename($path), $restoreUploads);
+                $res         = \App\Services\BackupService::restoreFromSource($path, basename($path), $restoreUploads);
                 $sourceLabel = basename($path);
             } elseif (isset($_FILES['backup_file']) && ($_FILES['backup_file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
                 $up = $_FILES['backup_file'];
@@ -838,7 +843,7 @@ final class SettingsController extends BaseController
                     throw new \RuntimeException('File upload failed with error code ' . (int)$up['error'] . '. Check PHP upload_max_filesize / post_max_size.');
                 }
                 $sourceLabel = basename((string)($up['name'] ?? 'upload.tar.gz'));
-                $res = \App\Services\BackupService::restoreFromSource((string)$up['tmp_name'], $sourceLabel, $restoreUploads);
+                $res         = \App\Services\BackupService::restoreFromSource((string)$up['tmp_name'], $sourceLabel, $restoreUploads);
             } else {
                 throw new \RuntimeException('Please select a stored archive or upload a .tar.gz / .sql backup file.');
             }
