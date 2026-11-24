@@ -33,35 +33,50 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
 
 <style>
     .template-preview-shell {
-        background: #e2e8f0;
-        border: 1px solid #cbd5e1;
+        background: #cbd5e1;
+        border: 1px solid #94a3b8;
         border-radius: 10px;
         padding: 18px;
         position: sticky;
         top: 16px;
     }
 
-    .template-paper {
+    .template-a4-viewport {
+        max-height: 760px;
+        overflow-y: auto;
+        padding: 4px;
+        display: flex;
+        justify-content: center;
+    }
+
+    /* True ISO A4 Portrait Aspect Ratio (210mm x 297mm) */
+    .template-paper-a4 {
+        width: 100%;
+        max-width: 560px;
+        aspect-ratio: 210 / 297;
+        min-height: 740px;
         background: #ffffff;
-        border: 1px solid #cbd5e1;
-        border-radius: 6px;
-        padding: 22px 24px;
-        box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+        border: 1px solid #94a3b8;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+        padding: 34px 36px;
         color: #0f172a;
         font-size: 0.78rem;
-        line-height: 1.45;
+        line-height: 1.48;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
     }
 
-    .template-paper table {
+    .template-paper-a4 table {
         width: 100%;
         border-collapse: collapse;
-        margin-bottom: 12px;
+        margin-bottom: 14px;
     }
 
-    .template-paper th,
-    .template-paper td {
+    .template-paper-a4 th,
+    .template-paper-a4 td {
         border: 1px solid #cbd5e1;
-        padding: 5px 8px;
+        padding: 6px 8px;
         font-size: 0.73rem;
     }
 </style>
@@ -207,82 +222,99 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
             </form>
         </div>
 
-        <!-- Live Preview: Allocation Form -->
+        <!-- Live Preview: Allocation Form (A4 Sheet) -->
         <div class="col-12 col-xl-6">
             <div class="template-preview-shell">
                 <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="badge text-bg-dark"><i class="bi bi-eye me-1"></i> Live Allocation Form Preview</span>
-                    <span class="small text-secondary">Updates live as you edit</span>
+                    <span class="badge text-bg-dark"><i class="bi bi-file-earmark me-1"></i> A4 Live Preview &middot; Allocation Form</span>
+                    <span class="small text-dark fw-medium">210mm &times; 297mm</span>
                 </div>
-                <div class="template-paper">
-                    <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
-                        <div id="prevAllocLogoWrap">
-                            <?php if ($previewLogoUri !== ''): ?>
-                                <img id="prevAllocLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
-                                    style="height: <?= (int)($settings['allocation_logo_height'] ?? 56) ?>px; max-width: <?= (int)($settings['allocation_logo_width'] ?? 190) ?>px; object-fit: contain;">
-                            <?php else: ?>
-                                <span class="fw-bold text-secondary">[Company Logo]</span>
-                            <?php endif; ?>
-                        </div>
-                        <div class="text-end">
-                            <div id="prevAllocHeading" class="fw-bold fs-6" style="color: <?= e($settings['allocation_heading_color'] ?? '#365F91') ?>;">
-                                IT EQUIPMENT ALLOCATION FORM
+                <div class="template-a4-viewport">
+                    <div class="template-paper-a4">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3">
+                                <div id="prevAllocLogoWrap">
+                                    <?php if ($previewLogoUri !== ''): ?>
+                                        <img id="prevAllocLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
+                                            style="height: <?= (int)($settings['allocation_logo_height'] ?? 56) ?>px; max-width: <?= (int)($settings['allocation_logo_width'] ?? 190) ?>px; object-fit: contain;">
+                                    <?php else: ?>
+                                        <span class="fw-bold text-secondary">[Company Logo]</span>
+                                    <?php endif; ?>
+                                </div>
+                                <div class="text-end">
+                                    <div id="prevAllocHeading" class="fw-bold fs-6" style="color: <?= e($settings['allocation_heading_color'] ?? '#365F91') ?>;">
+                                        IT EQUIPMENT ALLOCATION FORM
+                                    </div>
+                                    <div class="text-secondary small">Form Ref: ALLOC-YYYY-0001</div>
+                                </div>
                             </div>
-                            <div class="text-secondary small">Form Ref: ALLOC-2026-0014</div>
+
+                            <table>
+                                <tr>
+                                    <th class="prev-alloc-th" style="width: 24%; background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Employee Name</th>
+                                    <td style="width: 26%;">John Doe</td>
+                                    <th class="prev-alloc-th" style="width: 24%; background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Employee ID</th>
+                                    <td style="width: 26%;">EMP-0001</td>
+                                </tr>
+                                <tr>
+                                    <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Department</th>
+                                    <td>Operations</td>
+                                    <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Issue Date</th>
+                                    <td><?= date('Y-m-d') ?></td>
+                                </tr>
+                                <tr>
+                                    <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Office / Branch</th>
+                                    <td>Head Office</td>
+                                    <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Work Mode</th>
+                                    <td>Onsite</td>
+                                </tr>
+                            </table>
+
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Asset Tag</th>
+                                        <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Hardware Description</th>
+                                        <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Serial #</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="font-monospace fw-bold">TAG-000001</td>
+                                        <td>Enterprise Laptop 14"</td>
+                                        <td class="font-monospace">SN-00000001</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="font-monospace fw-bold">TAG-000002</td>
+                                        <td>24" Full HD Monitor</td>
+                                        <td class="font-monospace">SN-00000002</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+
+                            <p id="prevAllocDecl" class="small text-secondary mt-3 mb-4">
+                                <?= e($settings['allocation_form_declaration'] ?? \App\Services\AllocationFormService::DEFAULT_DECLARATION) ?>
+                            </p>
                         </div>
-                    </div>
 
-                    <table>
-                        <tr>
-                            <th class="prev-alloc-th" style="width: 24%; background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Employee Name</th>
-                            <td style="width: 26%;">Amina Islam</td>
-                            <th class="prev-alloc-th" style="width: 24%; background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Employee ID</th>
-                            <td style="width: 26%;">NSG-EMP-0142</td>
-                        </tr>
-                        <tr>
-                            <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Department</th>
-                            <td>Talent Acquisition</td>
-                            <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Issue Date</th>
-                            <td><?= date('Y-m-d') ?></td>
-                        </tr>
-                    </table>
+                        <div>
+                            <div class="row g-4 pt-4 mb-3">
+                                <div class="col-6">
+                                    <div class="border-top border-secondary pt-1 small">
+                                        Assigned By: <strong id="prevAllocIssuer"><?= e(($settings['allocation_default_issuer'] ?? '') !== '' ? $settings['allocation_default_issuer'] : 'IT Administrator') ?></strong>
+                                    </div>
+                                </div>
+                                <div class="col-6 text-end">
+                                    <div class="border-top border-secondary pt-1 small">
+                                        Recipient Signature: <strong>Employee</strong>
+                                    </div>
+                                </div>
+                            </div>
 
-                    <table>
-                        <thead>
-                            <tr>
-                                <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Asset Tag</th>
-                                <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Hardware Description</th>
-                                <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Serial #</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td class="font-monospace fw-bold">NSG-DHK-100008</td>
-                                <td>Lenovo ThinkPad T14 Gen 4</td>
-                                <td class="font-monospace">PF4X92K1</td>
-                            </tr>
-                        </tbody>
-                    </table>
-
-                    <p id="prevAllocDecl" class="small text-secondary mb-3">
-                        <?= e($settings['allocation_form_declaration'] ?? \App\Services\AllocationFormService::DEFAULT_DECLARATION) ?>
-                    </p>
-
-                    <div class="row g-3 pt-2">
-                        <div class="col-6">
-                            <div class="border-top pt-1 small">
-                                Assigned By: <strong id="prevAllocIssuer"><?= e(($settings['allocation_default_issuer'] ?? '') !== '' ? $settings['allocation_default_issuer'] : 'IT Administrator') ?></strong>
+                            <div id="prevAllocFooter" class="border-top pt-2 small text-secondary text-center">
+                                <?= e($settings['allocation_footer_note'] ?? '') ?>
                             </div>
                         </div>
-                        <div class="col-6 text-end">
-                            <div class="border-top pt-1 small">
-                                Recipient Signature: <strong>Amina Islam</strong>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div id="prevAllocFooter" class="border-top mt-3 pt-1 small text-secondary text-center">
-                        <?= e($settings['allocation_footer_note'] ?? '') ?>
                     </div>
                 </div>
             </div>
@@ -389,65 +421,91 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
             </form>
         </div>
 
-        <!-- Live Preview: Clearance Certificate -->
+        <!-- Live Preview: Clearance Certificate (A4 Sheet) -->
         <div class="col-12 col-xl-6">
             <div class="template-preview-shell">
                 <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="badge text-bg-dark"><i class="bi bi-eye me-1"></i> Live Clearance Certificate Preview</span>
-                    <span class="small text-secondary">Updates live as you edit</span>
+                    <span class="badge text-bg-dark"><i class="bi bi-file-earmark me-1"></i> A4 Live Preview &middot; Clearance Certificate</span>
+                    <span class="small text-dark fw-medium">210mm &times; 297mm</span>
                 </div>
-                <div class="template-paper" id="prevClrPaper" style="border-top: 5px solid <?= e($settings['clearance_accent_color'] ?? '#1e293b') ?>;">
-                    <div class="text-center border-bottom pb-2 mb-3">
-                        <div id="prevClrLogoWrap" class="mb-1">
-                            <?php if ($previewLogoUri !== ''): ?>
-                                <img id="prevClrLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
-                                    style="height: <?= (int)($settings['clearance_logo_height'] ?? 56) ?>px; object-fit: contain;">
-                            <?php endif; ?>
-                        </div>
-                        <div id="prevClrHeader" class="fw-bold fs-6" style="color: <?= e($settings['clearance_accent_color'] ?? '#1e293b') ?>;">
-                            <?= e($settings['clearance_company_header'] ?? 'NOOR STAFFING GROUP') ?>
-                        </div>
-                        <div id="prevClrTitle" class="fw-bold small text-uppercase text-dark">
-                            <?= e($settings['clearance_cert_title'] ?? 'IT ASSET CLEARANCE & HANDOVER CERTIFICATE') ?>
-                        </div>
-                    </div>
+                <div class="template-a4-viewport">
+                    <div class="template-paper-a4" id="prevClrPaper" style="border-top: 6px solid <?= e($settings['clearance_accent_color'] ?? '#1e293b') ?>;">
+                        <div>
+                            <div class="text-center border-bottom pb-3 mb-3">
+                                <div id="prevClrLogoWrap" class="mb-2">
+                                    <?php if ($previewLogoUri !== ''): ?>
+                                        <img id="prevClrLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
+                                            style="height: <?= (int)($settings['clearance_logo_height'] ?? 56) ?>px; object-fit: contain;">
+                                    <?php endif; ?>
+                                </div>
+                                <div id="prevClrHeader" class="fw-bold fs-6" style="color: <?= e($settings['clearance_accent_color'] ?? '#1e293b') ?>;">
+                                    <?= e($settings['clearance_company_header'] ?? 'NOOR STAFFING GROUP') ?>
+                                </div>
+                                <div id="prevClrTitle" class="fw-bold small text-uppercase text-dark mt-1">
+                                    <?= e($settings['clearance_cert_title'] ?? 'IT ASSET CLEARANCE & HANDOVER CERTIFICATE') ?>
+                                </div>
+                            </div>
 
-                    <p id="prevClrStmt" class="small text-secondary mb-3">
-                        <?= e($settings['clearance_statement'] ?? \App\Controllers\SettingsController::DEFAULT_CLEARANCE_STATEMENT) ?>
-                    </p>
+                            <table>
+                                <tr>
+                                    <th class="prev-clr-th" style="width: 25%; background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Employee Name</th>
+                                    <td style="width: 25%;">John Doe</td>
+                                    <th class="prev-clr-th" style="width: 25%; background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Employee ID</th>
+                                    <td style="width: 25%;">EMP-0001</td>
+                                </tr>
+                                <tr>
+                                    <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Department</th>
+                                    <td>Operations</td>
+                                    <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Clearance Date</th>
+                                    <td><?= date('Y-m-d') ?></td>
+                                </tr>
+                            </table>
 
-                    <table>
-                        <thead>
-                            <tr>
-                                <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Asset Tag</th>
-                                <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Returned Hardware</th>
-                                <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Condition</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td class="font-monospace fw-bold">NSG-DHK-200019</td>
-                                <td>BenQ 27inch Monitor</td>
-                                <td><span class="badge text-bg-success">Good / Returned</span></td>
-                            </tr>
-                        </tbody>
-                    </table>
+                            <p id="prevClrStmt" class="small text-secondary mb-3">
+                                <?= e($settings['clearance_statement'] ?? \App\Controllers\SettingsController::DEFAULT_CLEARANCE_STATEMENT) ?>
+                            </p>
 
-                    <div class="row g-4 pt-3 mt-2">
-                        <div class="col-6 text-center">
-                            <div class="border-top pt-1 small fw-semibold" id="prevClrSigL">
-                                <?= e($settings['clearance_left_sig_label'] ?? 'IT Administrator Signature') ?>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Asset Tag</th>
+                                        <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Returned Hardware</th>
+                                        <th class="prev-clr-th" style="background: <?= e($settings['clearance_table_header_bg'] ?? '#f1f5f9') ?>;">Condition</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="font-monospace fw-bold">TAG-000001</td>
+                                        <td>Enterprise Laptop 14"</td>
+                                        <td><span class="badge text-bg-success">Good / Returned</span></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="font-monospace fw-bold">TAG-000002</td>
+                                        <td>24" Full HD Monitor</td>
+                                        <td><span class="badge text-bg-success">Good / Returned</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div>
+                            <div class="row g-4 pt-4 mb-3">
+                                <div class="col-6 text-center">
+                                    <div class="border-top border-secondary pt-1 small fw-semibold" id="prevClrSigL">
+                                        <?= e($settings['clearance_left_sig_label'] ?? 'IT Administrator Signature') ?>
+                                    </div>
+                                </div>
+                                <div class="col-6 text-center">
+                                    <div class="border-top border-secondary pt-1 small fw-semibold" id="prevClrSigR">
+                                        <?= e($settings['clearance_right_sig_label'] ?? 'Employee Signature') ?>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="prevClrFooter" class="border-top pt-2 small text-secondary text-center">
+                                <?= e($settings['clearance_footer_note'] ?? '') ?>
                             </div>
                         </div>
-                        <div class="col-6 text-center">
-                            <div class="border-top pt-1 small fw-semibold" id="prevClrSigR">
-                                <?= e($settings['clearance_right_sig_label'] ?? 'Employee Signature') ?>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div id="prevClrFooter" class="border-top mt-3 pt-1 small text-secondary text-center">
-                        <?= e($settings['clearance_footer_note'] ?? '') ?>
                     </div>
                 </div>
             </div>
@@ -569,91 +627,124 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
             </form>
         </div>
 
-        <!-- Live Preview: Gate Pass Slip -->
+        <!-- Live Preview: Gate Pass Slip (A4 Sheet) -->
         <div class="col-12 col-xl-6">
             <div class="template-preview-shell">
                 <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="badge text-bg-dark"><i class="bi bi-eye me-1"></i> Live Gate Pass Slip Preview</span>
-                    <span class="small text-secondary">Updates live as you edit</span>
+                    <span class="badge text-bg-dark"><i class="bi bi-file-earmark me-1"></i> A4 Live Preview &middot; Gate Pass Slip</span>
+                    <span class="small text-dark fw-medium">210mm &times; 297mm</span>
                 </div>
-                <div class="template-paper" id="prevGpPaper" style="border-top: 5px solid <?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>;">
-                    <div class="d-flex justify-content-between align-items-start gap-2 border-bottom pb-2 mb-2">
-                        <div class="d-flex align-items-center gap-2">
-                            <div id="prevGpLogoWrap">
-                                <?php if ($previewLogoUri !== ''): ?>
-                                    <img id="prevGpLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
-                                        style="height: <?= (int)($settings['gatepass_logo_height'] ?? 52) ?>px; object-fit: contain;">
-                                <?php endif; ?>
-                            </div>
-                            <div>
-                                <div id="prevGpHeader" class="fw-bold fs-6" style="color: <?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>;">
-                                    <?= e($settings['gatepass_company_header'] ?? 'NOOR STAFFING GROUP') ?>
+                <div class="template-a4-viewport">
+                    <div class="template-paper-a4" id="prevGpPaper" style="border-top: 6px solid <?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>;">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-start gap-2 border-bottom pb-3 mb-3">
+                                <div class="d-flex align-items-center gap-2">
+                                    <div id="prevGpLogoWrap">
+                                        <?php if ($previewLogoUri !== ''): ?>
+                                            <img id="prevGpLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
+                                                style="height: <?= (int)($settings['gatepass_logo_height'] ?? 52) ?>px; object-fit: contain;">
+                                        <?php endif; ?>
+                                    </div>
+                                    <div>
+                                        <div id="prevGpHeader" class="fw-bold fs-6" style="color: <?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>;">
+                                            <?= e($settings['gatepass_company_header'] ?? 'NOOR STAFFING GROUP') ?>
+                                        </div>
+                                        <div id="prevGpTitle" class="fw-bold small text-uppercase">
+                                            <?= e($settings['gatepass_title'] ?? 'IT ASSET MOVEMENT & GATE PASS SLIP') ?>
+                                        </div>
+                                        <span class="badge text-bg-primary mt-1" style="font-size: 0.65rem;">INTER-BRANCH RELOCATION</span>
+                                    </div>
                                 </div>
-                                <div id="prevGpTitle" class="fw-bold small text-uppercase">
-                                    <?= e($settings['gatepass_title'] ?? 'IT ASSET MOVEMENT & GATE PASS SLIP') ?>
+                                <div class="d-flex align-items-center gap-2 text-end">
+                                    <div>
+                                        <div class="text-secondary" style="font-size: 0.65rem;">PASS REF</div>
+                                        <div id="prevGpRef" class="font-monospace fw-bold" style="color: <?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>;">
+                                            <?= e(($settings['gatepass_ref_prefix'] ?? 'TRF') . '-000001') ?>
+                                        </div>
+                                        <div class="text-secondary" style="font-size: 0.68rem;">Issued: <?= date('Y-m-d') ?></div>
+                                    </div>
+                                    <div id="prevGpQrBox" class="border rounded p-1 bg-light text-center" style="width: 48px; height: 48px;">
+                                        <i class="bi bi-qr-code fs-4 text-dark"></i>
+                                    </div>
                                 </div>
-                                <span class="badge text-bg-primary" style="font-size: 0.65rem;">INTER-BRANCH RELOCATION</span>
                             </div>
-                        </div>
-                        <div class="d-flex align-items-center gap-2 text-end">
-                            <div>
-                                <div class="text-secondary" style="font-size: 0.65rem;">PASS REF</div>
-                                <div id="prevGpRef" class="font-monospace fw-bold" style="color: <?= e($settings['gatepass_accent_color'] ?? '#1e293b') ?>;">
-                                    <?= e(($settings['gatepass_ref_prefix'] ?? 'TRF') . '-000001') ?>
-                                </div>
-                            </div>
-                            <div id="prevGpQrBox" class="border rounded p-1 bg-light text-center" style="width: 44px; height: 44px;">
-                                <i class="bi bi-qr-code fs-4 text-dark"></i>
-                            </div>
-                        </div>
-                    </div>
 
-                    <p id="prevGpStmt" class="small text-secondary mb-2">
-                        <?= e($settings['gatepass_statement'] ?? \App\Controllers\SettingsController::DEFAULT_GATEPASS_STATEMENT) ?>
-                    </p>
+                            <p id="prevGpStmt" class="small text-secondary mb-3">
+                                <?= e($settings['gatepass_statement'] ?? \App\Controllers\SettingsController::DEFAULT_GATEPASS_STATEMENT) ?>
+                            </p>
 
-                    <table>
-                        <tr>
-                            <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Asset Tag</th>
-                            <td class="font-monospace fw-bold">NSG-DHK-100001</td>
-                            <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Device</th>
-                            <td>IdeaPad Slim 1</td>
-                        </tr>
-                        <tr>
-                            <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Origin</th>
-                            <td>Dhaka HQ (DHK)</td>
-                            <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Destination</th>
-                            <td>Chittagong Branch (CTG)</td>
-                        </tr>
-                    </table>
+                            <table>
+                                <tr>
+                                    <th class="prev-gp-th" style="width: 24%; background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Asset Tag</th>
+                                    <td class="font-monospace fw-bold" style="width: 26%;">TAG-000001</td>
+                                    <th class="prev-gp-th" style="width: 24%; background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Category</th>
+                                    <td style="width: 26%;">Laptop</td>
+                                </tr>
+                                <tr>
+                                    <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Device Name</th>
+                                    <td>Enterprise Laptop 14"</td>
+                                    <th class="prev-gp-th" style="background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Serial Number</th>
+                                    <td class="font-monospace">SN-00000001</td>
+                                </tr>
+                            </table>
 
-                    <div class="row g-2 pt-2">
-                        <div class="col-4">
-                            <div class="border rounded p-2 bg-light text-center">
-                                <div class="border-top mt-3 pt-1 fw-semibold" style="font-size: 0.68rem;" id="prevGpSig1">
-                                    <?= e($settings['gatepass_sig1_label'] ?? 'Authorized By (IT)') ?>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th class="prev-gp-th" style="width: 50%; background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Released From (Origin)</th>
+                                        <th class="prev-gp-th" style="width: 50%; background: <?= e($settings['gatepass_table_header_bg'] ?? '#f1f5f9') ?>;">Transferred To (Destination)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td>
+                                            <strong>Branch A (HQ)</strong><br>
+                                            <span class="text-secondary">Custodian: IT Stock Pool</span>
+                                        </td>
+                                        <td>
+                                            <strong>Branch B (Regional)</strong><br>
+                                            <span class="text-secondary">Custodian: John Doe</span>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td colspan="2">
+                                            <span class="text-secondary">Reason:</span> <strong>Standard operational hardware relocation</strong>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div>
+                            <div class="row g-2 pt-3 mb-3">
+                                <div class="col-4">
+                                    <div class="border rounded p-2 bg-light text-center">
+                                        <div class="border-top border-secondary mt-4 pt-1 fw-semibold" style="font-size: 0.68rem;" id="prevGpSig1">
+                                            <?= e($settings['gatepass_sig1_label'] ?? 'Authorized By (IT)') ?>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="border rounded p-2 bg-light text-center">
+                                        <div class="border-top border-secondary mt-4 pt-1 fw-semibold" style="font-size: 0.68rem;" id="prevGpSig2">
+                                            <?= e($settings['gatepass_sig2_label'] ?? 'Dispatched / Security') ?>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-4">
+                                    <div class="border rounded p-2 bg-light text-center">
+                                        <div class="border-top border-secondary mt-4 pt-1 fw-semibold" style="font-size: 0.68rem;" id="prevGpSig3">
+                                            <?= e($settings['gatepass_sig3_label'] ?? 'Received By & Date') ?>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                        <div class="col-4">
-                            <div class="border rounded p-2 bg-light text-center">
-                                <div class="border-top mt-3 pt-1 fw-semibold" style="font-size: 0.68rem;" id="prevGpSig2">
-                                    <?= e($settings['gatepass_sig2_label'] ?? 'Dispatched / Security') ?>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-4">
-                            <div class="border rounded p-2 bg-light text-center">
-                                <div class="border-top mt-3 pt-1 fw-semibold" style="font-size: 0.68rem;" id="prevGpSig3">
-                                    <?= e($settings['gatepass_sig3_label'] ?? 'Received By & Date') ?>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
 
-                    <div class="border-top mt-2 pt-1 d-flex justify-content-between small text-secondary" style="font-size: 0.68rem;">
-                        <span id="prevGpFooter"><?= e($settings['gatepass_footer_note'] ?? 'Present this signed gate pass to building security upon equipment exit or entry.') ?></span>
-                        <span class="font-monospace" id="prevGpRefFooter"><?= e(($settings['gatepass_ref_prefix'] ?? 'TRF') . '-000001') ?></span>
+                            <div class="border-top pt-2 d-flex justify-content-between small text-secondary" style="font-size: 0.68rem;">
+                                <span id="prevGpFooter"><?= e($settings['gatepass_footer_note'] ?? 'Present this signed gate pass to building security upon equipment exit or entry.') ?></span>
+                                <span class="font-monospace" id="prevGpRefFooter"><?= e(($settings['gatepass_ref_prefix'] ?? 'TRF') . '-000001') ?></span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -666,7 +757,7 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
 <!-- ===================================================================== -->
 <div class="template-panel <?= $selectedForm === 'reports_pdf' ? '' : 'd-none' ?>" id="panel-reports_pdf">
     <div class="row g-4">
-        <div class="col-12 col-xl-7">
+        <div class="col-12 col-xl-6">
             <form method="post" action="<?= url('settings-save') ?>">
                 <?= csrf_field() ?>
                 <input type="hidden" name="section" value="reports_pdf">
@@ -772,68 +863,82 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
             </form>
         </div>
 
-        <!-- Live Preview: Exported PDF Report -->
-        <div class="col-12 col-xl-5">
+        <!-- Live Preview: Exported PDF Report (A4 Sheet) -->
+        <div class="col-12 col-xl-6">
             <div class="template-preview-shell">
                 <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="badge text-bg-dark"><i class="bi bi-eye me-1"></i> Live PDF Report Header Preview</span>
-                    <span class="small text-secondary">Updates live as you edit</span>
+                    <span class="badge text-bg-dark"><i class="bi bi-file-earmark me-1"></i> A4 Live Preview &middot; PDF Report</span>
+                    <span class="small text-dark fw-medium">210mm &times; 297mm</span>
                 </div>
-                <div class="template-paper">
-                    <div id="prevRepDivider" class="d-flex justify-content-between align-items-center pb-2 mb-3"
-                        style="border-bottom: 2px solid <?= e($settings['report_accent_color'] ?? '#0d6efd') ?>;">
-                        <div class="d-flex align-items-center gap-2">
-                            <div id="prevRepLogoWrap">
-                                <?php if ($previewLogoUri !== ''): ?>
-                                    <img id="prevRepLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
-                                        style="height: <?= (int)($settings['report_logo_height'] ?? 46) ?>px; object-fit: contain;">
-                                <?php endif; ?>
-                            </div>
-                            <div>
-                                <div id="prevRepHeader" class="fw-bold fs-6 text-dark">
-                                    <?= e(($settings['report_header_title'] ?? '') !== '' ? $settings['report_header_title'] : $orgFallbackName) ?>
+                <div class="template-a4-viewport">
+                    <div class="template-paper-a4">
+                        <div>
+                            <div id="prevRepDivider" class="d-flex justify-content-between align-items-center pb-3 mb-3"
+                                style="border-bottom: 2px solid <?= e($settings['report_accent_color'] ?? '#0d6efd') ?>;">
+                                <div class="d-flex align-items-center gap-2">
+                                    <div id="prevRepLogoWrap">
+                                        <?php if ($previewLogoUri !== ''): ?>
+                                            <img id="prevRepLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
+                                                style="height: <?= (int)($settings['report_logo_height'] ?? 46) ?>px; object-fit: contain;">
+                                        <?php endif; ?>
+                                    </div>
+                                    <div>
+                                        <div id="prevRepHeader" class="fw-bold fs-6 text-dark">
+                                            <?= e(($settings['report_header_title'] ?? '') !== '' ? $settings['report_header_title'] : $orgFallbackName) ?>
+                                        </div>
+                                        <div id="prevRepSubtitle" class="fw-bold small" style="color: <?= e($settings['report_accent_color'] ?? '#0d6efd') ?>;">
+                                            <?php
+                                            $pfx = trim((string)($settings['report_subtitle_prefix'] ?? ''));
+                                            $sub = trim((string)($settings['report_sub_register'] ?? 'COMPLETE ASSET REGISTER'));
+                                            echo e($pfx !== '' ? "{$pfx} — {$sub}" : $sub);
+                                            ?>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div id="prevRepSubtitle" class="fw-bold small" style="color: <?= e($settings['report_accent_color'] ?? '#0d6efd') ?>;">
-                                    <?php
-                                    $pfx = trim((string)($settings['report_subtitle_prefix'] ?? ''));
-                                    $sub = trim((string)($settings['report_sub_register'] ?? 'COMPLETE ASSET REGISTER'));
-                                    echo e($pfx !== '' ? "{$pfx} — {$sub}" : $sub);
-                                    ?>
+                                <div class="text-end text-secondary" style="font-size: 0.68rem;">
+                                    Generated: <?= date('Y-m-d') ?>
                                 </div>
                             </div>
-                        </div>
-                        <div class="text-end text-secondary" style="font-size: 0.68rem;">
-                            Generated: <?= date('Y-m-d') ?>
-                        </div>
-                    </div>
 
-                    <table>
-                        <thead>
-                            <tr>
-                                <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Asset Tag</th>
-                                <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Device</th>
-                                <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Branch</th>
-                                <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td class="font-monospace fw-bold">NSG-DHK-100001</td>
-                                <td>IdeaPad Slim 1</td>
-                                <td>DHK</td>
-                                <td>Assigned</td>
-                            </tr>
-                            <tr>
-                                <td class="font-monospace fw-bold">NSG-DHK-200026</td>
-                                <td>Acer KA22Q Monitor</td>
-                                <td>DHK</td>
-                                <td>Available</td>
-                            </tr>
-                        </tbody>
-                    </table>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Asset Tag</th>
+                                        <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Device</th>
+                                        <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Branch</th>
+                                        <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Custodian</th>
+                                        <th class="prev-rep-th" style="background: <?= e($settings['report_table_header_bg'] ?? '#f1f3f5') ?>;">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="font-monospace fw-bold">TAG-000001</td>
+                                        <td>Enterprise Laptop 14"</td>
+                                        <td>HQ</td>
+                                        <td>John Doe</td>
+                                        <td>Assigned</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="font-monospace fw-bold">TAG-000002</td>
+                                        <td>24" Full HD Monitor</td>
+                                        <td>HQ</td>
+                                        <td>In Stock</td>
+                                        <td>Available</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="font-monospace fw-bold">TAG-000003</td>
+                                        <td>Wireless Headset</td>
+                                        <td>BR-02</td>
+                                        <td>Jane Smith</td>
+                                        <td>Assigned</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
 
-                    <div id="prevRepFooter" class="border-top mt-3 pt-1 small text-secondary text-center">
-                        <?= e($settings['report_footer_note'] ?? '') ?>
+                        <div id="prevRepFooter" class="border-top pt-2 small text-secondary text-center">
+                            <?= e($settings['report_footer_note'] ?? '') ?>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -860,7 +965,6 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
             btn.classList.toggle('btn-outline-secondary', !active);
         });
 
-        // Keep URL query in sync without reloading
         const urlObj = new URL(window.location.href);
         urlObj.searchParams.set('tab', 'templates');
         urlObj.searchParams.set('form', formKey);
