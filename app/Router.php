@@ -164,6 +164,14 @@ final class Router
         'settings-api-update'      => [SettingsController::class, 'updateApiKey'],
         'settings-api-delete'      => [SettingsController::class, 'deleteApiKey'],
         'audit-logs-clear'       => [DashboardReportController::class, 'clearAuditLogs'],
+
+        // Add inside GET_ROUTES:
+        'inventory'             => [InventoryAuditController::class, 'index'],
+        'inventory-export-csv'  => [InventoryAuditController::class, 'exportCsv'],
+
+        // Add inside POST_ROUTES:
+        'inventory-scan'        => [InventoryAuditController::class, 'quickScan'],
+        'inventory-complete'    => [InventoryAuditController::class, 'completeSession'],
     ];
 
     public static function dispatch(): void
