@@ -29,6 +29,8 @@ if ($rawLogoPath !== '') {
 }
 
 $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')) ?: 'NOOR STAFFING GROUP';
+$allocHeadingCol = trim((string)($settings['allocation_heading_color'] ?? '#365F91')) ?: '#365F91';
+$allocLabelBg    = trim((string)($settings['allocation_label_bg'] ?? '#E7E6E6')) ?: '#E7E6E6';
 ?>
 
 <style>
@@ -36,13 +38,13 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
         background: #cbd5e1;
         border: 1px solid #94a3b8;
         border-radius: 10px;
-        padding: 18px;
+        padding: 16px;
         position: sticky;
         top: 16px;
     }
 
     .template-a4-viewport {
-        max-height: 760px;
+        max-height: 820px;
         overflow-y: auto;
         padding: 4px;
         display: flex;
@@ -52,16 +54,17 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
     /* True ISO A4 Portrait Aspect Ratio (210mm x 297mm) */
     .template-paper-a4 {
         width: 100%;
-        max-width: 560px;
+        max-width: 595px;
         aspect-ratio: 210 / 297;
-        min-height: 740px;
+        min-height: 800px;
         background: #ffffff;
         border: 1px solid #94a3b8;
         box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
-        padding: 34px 36px;
-        color: #0f172a;
-        font-size: 0.78rem;
-        line-height: 1.48;
+        padding: 30px 34px;
+        color: #111827;
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 0.72rem;
+        line-height: 1.4;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -70,14 +73,29 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
     .template-paper-a4 table {
         width: 100%;
         border-collapse: collapse;
-        margin-bottom: 14px;
+        margin-bottom: 10px;
     }
 
     .template-paper-a4 th,
     .template-paper-a4 td {
-        border: 1px solid #cbd5e1;
-        padding: 6px 8px;
-        font-size: 0.73rem;
+        border: 1px solid #4b5563;
+        padding: 4px 7px;
+        font-size: 0.68rem;
+        vertical-align: middle;
+    }
+
+    .alloc-sec-title {
+        font-weight: 700;
+        font-size: 0.78rem;
+        margin-top: 8px;
+        margin-bottom: 3px;
+    }
+
+    .alloc-sec-sub {
+        font-style: italic;
+        color: #374151;
+        font-size: 0.65rem;
+        margin-bottom: 4px;
     }
 </style>
 
@@ -159,18 +177,18 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
                                 <label class="form-label fw-semibold small">Heading Color</label>
                                 <div class="input-group input-group-sm">
                                     <input type="color" class="form-control form-control-color" id="inpAllocHeadingColor" name="allocation_heading_color"
-                                        value="<?= e($settings['allocation_heading_color'] ?? '#365F91') ?>"
+                                        value="<?= e($allocHeadingCol) ?>"
                                         oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateAllocationPreview();">
-                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['allocation_heading_color'] ?? '#365F91')) ?>" readonly>
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($allocHeadingCol)) ?>" readonly>
                                 </div>
                             </div>
                             <div class="col-12 col-md-6">
                                 <label class="form-label fw-semibold small">Table Label Background</label>
                                 <div class="input-group input-group-sm">
                                     <input type="color" class="form-control form-control-color" id="inpAllocLabelBg" name="allocation_label_bg"
-                                        value="<?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>"
+                                        value="<?= e($allocLabelBg) ?>"
                                         oninput="this.nextElementSibling.value = this.value.toUpperCase(); updateAllocationPreview();">
-                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($settings['allocation_label_bg'] ?? '#E7E6E6')) ?>" readonly>
+                                    <input type="text" class="form-control font-monospace" value="<?= e(strtoupper($allocLabelBg)) ?>" readonly>
                                 </div>
                             </div>
                         </div>
@@ -195,7 +213,7 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
 
                         <div class="mb-3">
                             <label class="form-label fw-semibold small">Form Declaration Text</label>
-                            <textarea class="form-control form-control-sm" id="inpAllocDecl" name="allocation_form_declaration" rows="3"
+                            <textarea class="form-control form-control-sm" id="inpAllocDecl" name="allocation_form_declaration" rows="4"
                                 oninput="updateAllocationPreview()"><?= e($settings['allocation_form_declaration'] ?? \App\Services\AllocationFormService::DEFAULT_DECLARATION) ?></textarea>
                         </div>
 
@@ -222,7 +240,7 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
             </form>
         </div>
 
-        <!-- Live Preview: Allocation Form (A4 Sheet) -->
+        <!-- Live Preview: Exact Allocation Form PDF Layout (A4 Sheet) -->
         <div class="col-12 col-xl-6">
             <div class="template-preview-shell">
                 <div class="d-flex justify-content-between align-items-center mb-2">
@@ -232,8 +250,12 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
                 <div class="template-a4-viewport">
                     <div class="template-paper-a4">
                         <div>
-                            <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3">
-                                <div id="prevAllocLogoWrap">
+                            <!-- Header: Title Left, Logo Right -->
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div class="alloc-main-title fw-bold" style="color: <?= e($allocHeadingCol) ?>; font-size: 0.98rem; letter-spacing: 0.01em;">
+                                    IT EQUIPMENT ALLOCATION FORM (MULTI-ITEM)
+                                </div>
+                                <div id="prevAllocLogoWrap" class="text-end">
                                     <?php if ($previewLogoUri !== ''): ?>
                                         <img id="prevAllocLogoImg" src="<?= $previewLogoUri ?>" alt="Logo"
                                             style="height: <?= (int)($settings['allocation_logo_height'] ?? 56) ?>px; max-width: <?= (int)($settings['allocation_logo_width'] ?? 190) ?>px; object-fit: contain;">
@@ -241,77 +263,139 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
                                         <span class="fw-bold text-secondary">[Company Logo]</span>
                                     <?php endif; ?>
                                 </div>
-                                <div class="text-end">
-                                    <div id="prevAllocHeading" class="fw-bold fs-6" style="color: <?= e($settings['allocation_heading_color'] ?? '#365F91') ?>;">
-                                        IT EQUIPMENT ALLOCATION FORM
-                                    </div>
-                                    <div class="text-secondary small">Form Ref: ALLOC-YYYY-0001</div>
-                                </div>
                             </div>
 
+                            <!-- 1. Employee Details -->
+                            <div class="alloc-sec-title alloc-heading-el" style="color: <?= e($allocHeadingCol) ?>;">1. Employee Details</div>
                             <table>
                                 <tr>
-                                    <th class="prev-alloc-th" style="width: 24%; background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Employee Name</th>
-                                    <td style="width: 26%;">John Doe</td>
-                                    <th class="prev-alloc-th" style="width: 24%; background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Employee ID</th>
-                                    <td style="width: 26%;">EMP-0001</td>
+                                    <th class="prev-alloc-th fw-bold" style="width: 34%; background: <?= e($allocLabelBg) ?>;">Assigned to (Name)</th>
+                                    <td class="fw-bold" style="width: 66%;">John Doe</td>
                                 </tr>
                                 <tr>
-                                    <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Department</th>
-                                    <td>Operations</td>
-                                    <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Issue Date</th>
-                                    <td><?= date('Y-m-d') ?></td>
+                                    <th class="prev-alloc-th fw-bold" style="background: <?= e($allocLabelBg) ?>;">Employee ID</th>
+                                    <td>john.doe@company.com</td>
                                 </tr>
                                 <tr>
-                                    <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Office / Branch</th>
-                                    <td>Head Office</td>
-                                    <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Work Mode</th>
-                                    <td>Onsite</td>
+                                    <th class="prev-alloc-th fw-bold" style="background: <?= e($allocLabelBg) ?>;">Date of Issue</th>
+                                    <td><?= date('jS F Y') ?></td>
                                 </tr>
                             </table>
 
+                            <!-- 2. Asset Inventory List -->
+                            <div class="alloc-sec-title alloc-heading-el" style="color: <?= e($allocHeadingCol) ?>;">2. Asset Inventory List</div>
+                            <div class="alloc-sec-sub">Please list all equipment being assigned to the employee in this bundle (e.g., Laptop, Monitor, Keyboard, Mouse).</div>
                             <table>
                                 <thead>
                                     <tr>
-                                        <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Asset Tag</th>
-                                        <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Hardware Description</th>
-                                        <th class="prev-alloc-th" style="background: <?= e($settings['allocation_label_bg'] ?? '#E7E6E6') ?>;">Serial #</th>
+                                        <th class="prev-alloc-th fw-bold text-center" style="width: 7%; background: <?= e($allocLabelBg) ?>;">No.</th>
+                                        <th class="prev-alloc-th fw-bold" style="width: 23%; background: <?= e($allocLabelBg) ?>;">Equipment Category</th>
+                                        <th class="prev-alloc-th fw-bold" style="width: 24%; background: <?= e($allocLabelBg) ?>;">Brand &amp; Model</th>
+                                        <th class="prev-alloc-th fw-bold" style="width: 24%; background: <?= e($allocLabelBg) ?>;">Serial Number</th>
+                                        <th class="prev-alloc-th fw-bold" style="width: 22%; background: <?= e($allocLabelBg) ?>;">Equipment ID</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <tr>
-                                        <td class="font-monospace fw-bold">TAG-000001</td>
+                                        <td class="text-center">1</td>
+                                        <td>Laptop</td>
                                         <td>Enterprise Laptop 14"</td>
-                                        <td class="font-monospace">SN-00000001</td>
+                                        <td class="font-monospace">SN0000000001</td>
+                                        <td class="font-monospace fw-bold">TAG-000001</td>
                                     </tr>
                                     <tr>
-                                        <td class="font-monospace fw-bold">TAG-000002</td>
+                                        <td class="text-center">2</td>
+                                        <td>Monitor</td>
                                         <td>24" Full HD Monitor</td>
-                                        <td class="font-monospace">SN-00000002</td>
+                                        <td class="font-monospace">SN0000000002</td>
+                                        <td class="font-monospace fw-bold">TAG-000002</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-center">3</td>
+                                        <td>Headphone</td>
+                                        <td>Business Headset</td>
+                                        <td></td>
+                                        <td class="font-monospace fw-bold">TAG-000003</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-center">4</td>
+                                        <td>Keyboard&amp;Mouse</td>
+                                        <td>Wireless Combo</td>
+                                        <td></td>
+                                        <td class="font-monospace fw-bold">TAG-000004</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="text-center">5</td>
+                                        <td>&nbsp;</td>
+                                        <td>&nbsp;</td>
+                                        <td>&nbsp;</td>
+                                        <td>&nbsp;</td>
                                     </tr>
                                 </tbody>
                             </table>
 
-                            <p id="prevAllocDecl" class="small text-secondary mt-3 mb-4">
+                            <!-- 3. Primary Device Details -->
+                            <div class="alloc-sec-title alloc-heading-el" style="color: <?= e($allocHeadingCol) ?>;">3. Primary Device Details (If Applicable)</div>
+                            <div class="alloc-sec-sub">Fill this out only for the main computing device (like the laptop or desktop) in the bundle above.</div>
+                            <table>
+                                <tr>
+                                    <th class="prev-alloc-th fw-bold" style="width: 34%; background: <?= e($allocLabelBg) ?>;">MAC Address (Wi-Fi)</th>
+                                    <td style="width: 66%;">&nbsp;</td>
+                                </tr>
+                                <tr>
+                                    <th class="prev-alloc-th fw-bold" style="background: <?= e($allocLabelBg) ?>;">MAC Address (LAN)</th>
+                                    <td>&nbsp;</td>
+                                </tr>
+                                <tr>
+                                    <th class="prev-alloc-th fw-bold" style="background: <?= e($allocLabelBg) ?>;">Operating System</th>
+                                    <td>&nbsp;</td>
+                                </tr>
+                                <tr>
+                                    <th class="prev-alloc-th fw-bold" style="background: <?= e($allocLabelBg) ?>;">RAM / Storage</th>
+                                    <td>&nbsp;</td>
+                                </tr>
+                            </table>
+
+                            <!-- 4. Condition & Remarks -->
+                            <div class="alloc-sec-title alloc-heading-el" style="color: <?= e($allocHeadingCol) ?>;">4. Condition &amp; Remarks</div>
+                            <table>
+                                <tr>
+                                    <th class="prev-alloc-th fw-bold" style="width: 34%; background: <?= e($allocLabelBg) ?>;">Accessories Included (Cables, Chargers, Bags)</th>
+                                    <td style="width: 66%;">&nbsp;</td>
+                                </tr>
+                                <tr>
+                                    <th class="prev-alloc-th fw-bold" style="background: <?= e($allocLabelBg) ?>;">Defects or Missing Items (if any)</th>
+                                    <td>&nbsp;</td>
+                                </tr>
+                            </table>
+
+                            <!-- 5. Declaration -->
+                            <div class="alloc-sec-title alloc-heading-el" style="color: <?= e($allocHeadingCol) ?>;">5. Declaration</div>
+                            <p id="prevAllocDecl" style="font-size: 0.66rem; line-height: 1.42; color: #1f2937; margin-bottom: 14px;">
                                 <?= e($settings['allocation_form_declaration'] ?? \App\Services\AllocationFormService::DEFAULT_DECLARATION) ?>
                             </p>
                         </div>
 
+                        <!-- Bottom Signature Blocks -->
                         <div>
-                            <div class="row g-4 pt-4 mb-3">
+                            <div class="row g-4 pt-2">
                                 <div class="col-6">
-                                    <div class="border-top border-secondary pt-1 small">
-                                        Assigned By: <strong id="prevAllocIssuer"><?= e(($settings['allocation_default_issuer'] ?? '') !== '' ? $settings['allocation_default_issuer'] : 'IT Administrator') ?></strong>
+                                    <div style="height: 16px;"></div>
+                                    <div style="border-top: 1px solid #111827; padding-top: 4px; font-weight: 700; font-size: 0.7rem;">
+                                        Signature (Employee)
                                     </div>
                                 </div>
-                                <div class="col-6 text-end">
-                                    <div class="border-top border-secondary pt-1 small">
-                                        Recipient Signature: <strong>Employee</strong>
+                                <div class="col-6">
+                                    <div id="prevAllocIssuer" class="fst-italic text-secondary" style="height: 16px; font-size: 0.68rem;">
+                                        <?= e(($settings['allocation_default_issuer'] ?? '') !== '' ? $settings['allocation_default_issuer'] : 'IT Administrator') ?>
+                                    </div>
+                                    <div style="border-top: 1px solid #111827; padding-top: 4px; font-weight: 700; font-size: 0.7rem;">
+                                        Assigned By (Name &amp; Signature)
                                     </div>
                                 </div>
                             </div>
 
-                            <div id="prevAllocFooter" class="border-top pt-2 small text-secondary text-center">
+                            <div id="prevAllocFooter" class="mt-2 pt-1 text-secondary text-center" style="font-size: 0.64rem;">
                                 <?= e($settings['allocation_footer_note'] ?? '') ?>
                             </div>
                         </div>
@@ -927,7 +1011,7 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
                                     </tr>
                                     <tr>
                                         <td class="font-monospace fw-bold">TAG-000003</td>
-                                        <td>Wireless Headset</td>
+                                        <td>Business Headset</td>
                                         <td>BR-02</td>
                                         <td>Jane Smith</td>
                                         <td>Assigned</td>
@@ -989,8 +1073,9 @@ $orgFallbackName = trim((string)($settings['app_name'] ?? 'NOOR STAFFING GROUP')
             logoImg.style.maxWidth = logoW + 'px';
         }
 
-        const heading = document.getElementById('prevAllocHeading');
-        if (heading) heading.style.color = hColor;
+        document.querySelectorAll('.alloc-main-title, .alloc-heading-el').forEach(el => {
+            el.style.color = hColor;
+        });
 
         document.querySelectorAll('.prev-alloc-th').forEach(th => {
             th.style.background = thBg;
