@@ -212,6 +212,145 @@ final class AssetOperationModel
     }
 
     /**
+     * Update an existing warranty policy.
+     */
+    public static function updateWarranty(
+        PDO $pdo,
+        int $warrantyId,
+        string $provider,
+        string $policyNumber,
+        ?string $startDate,
+        string $expiryDate,
+        string $notes
+    ): void {
+        $stmt = $pdo->prepare('
+            UPDATE warranties
+            SET provider = ?, policy_number = ?, start_date = ?, expiry_date = ?, notes = ?
+            WHERE id = ?
+        ');
+        $stmt->execute([
+            $provider !== '' ? $provider : null,
+            $policyNumber !== '' ? $policyNumber : null,
+            $startDate,
+            $expiryDate,
+            $notes !== '' ? $notes : null,
+            $warrantyId,
+        ]);
+    }
+
+    /**
+     * Delete a warranty policy by ID.
+     */
+    public static function deleteWarranty(PDO $pdo, int $warrantyId): void
+    {
+        $stmt = $pdo->prepare('DELETE FROM warranties WHERE id = ?');
+        $stmt->execute([$warrantyId]);
+    }
+
+    /**
+     * Bulk import or update warranty policies from parsed CSV rows.
+     * Matches assets by asset_tag, previous_asset_tag, or serial_number.
+     *
+     * @param array<int, array<string, string>> $rows
+     * @return array{inserted: int, updated: int, skipped: int, errors: array<int, string>}
+     */
+    public static function importWarrantiesFromCsv(PDO $pdo, array $rows): array
+    {
+        $inserted = 0;
+        $updated  = 0;
+        $skipped  = 0;
+        $errors   = [];
+
+        $findByTag = $pdo->prepare('SELECT id FROM assets WHERE asset_tag = ? OR previous_asset_tag = ? LIMIT 1');
+        $findBySn  = $pdo->prepare('SELECT id FROM assets WHERE serial_number = ? LIMIT 1');
+        $findExist = $pdo->prepare('
+            SELECT id FROM warranties
+            WHERE asset_id = ? AND COALESCE(policy_number, "") = ?
+            LIMIT 1
+        ');
+
+        $insStmt = $pdo->prepare('
+            INSERT INTO warranties(asset_id, provider, policy_number, start_date, expiry_date, notes)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ');
+        $updStmt = $pdo->prepare('
+            UPDATE warranties
+            SET provider = ?, start_date = ?, expiry_date = ?, notes = ?
+            WHERE id = ?
+        ');
+
+        foreach ($rows as $idx => $row) {
+            $lineNum    = $idx + 2;
+            $tag        = trim((string)($row['asset_tag'] ?? ''));
+            $serial     = trim((string)($row['serial_number'] ?? ''));
+            $provider   = trim((string)($row['provider'] ?? ''));
+            $policyNum  = trim((string)($row['policy_number'] ?? ''));
+            $startRaw   = trim((string)($row['start_date'] ?? ''));
+            $expiryRaw  = trim((string)($row['expiry_date'] ?? ''));
+            $notes      = trim((string)($row['notes'] ?? ''));
+
+            if ($tag === '' && $serial === '') {
+                $skipped++;
+                continue;
+            }
+
+            if ($expiryRaw === '' || strtotime($expiryRaw) === false) {
+                $errors[] = "Row {$lineNum}: Invalid or missing expiry_date ('{$expiryRaw}').";
+                continue;
+            }
+            $expiryDate = date('Y-m-d', strtotime($expiryRaw));
+            $startDate  = ($startRaw !== '' && strtotime($startRaw) !== false) ? date('Y-m-d', strtotime($startRaw)) : null;
+
+            $assetId = 0;
+            if ($tag !== '') {
+                $findByTag->execute([$tag, $tag]);
+                $assetId = (int)($findByTag->fetchColumn() ?: 0);
+            }
+            if ($assetId === 0 && $serial !== '') {
+                $findBySn->execute([$serial]);
+                $assetId = (int)($findBySn->fetchColumn() ?: 0);
+            }
+
+            if ($assetId === 0) {
+                $ident    = $tag !== '' ? $tag : $serial;
+                $errors[] = "Row {$lineNum}: Asset '{$ident}' not found.";
+                continue;
+            }
+
+            $findExist->execute([$assetId, $policyNum]);
+            $existingId = (int)($findExist->fetchColumn() ?: 0);
+
+            if ($existingId > 0) {
+                $updStmt->execute([
+                    $provider !== '' ? $provider : null,
+                    $startDate,
+                    $expiryDate,
+                    $notes !== '' ? $notes : null,
+                    $existingId,
+                ]);
+                $updated++;
+            } else {
+                $insStmt->execute([
+                    $assetId,
+                    $provider !== '' ? $provider : null,
+                    $policyNum !== '' ? $policyNum : null,
+                    $startDate,
+                    $expiryDate,
+                    $notes !== '' ? $notes : null,
+                ]);
+                $inserted++;
+            }
+        }
+
+        return [
+            'inserted' => $inserted,
+            'updated'  => $updated,
+            'skipped'  => $skipped,
+            'errors'   => $errors,
+        ];
+    }
+
+    /**
      * Fetch all global asset transfer records.
      *
      * @return array<int, array<string, mixed>>
@@ -233,15 +372,24 @@ final class AssetOperationModel
     }
 
     /**
-     * Fetch warranty policies and eligible active assets for the Warranties view.
+     * Fetch warranty policies, eligible assets, branches, and coverage metrics for the Warranties view.
      *
-     * @return array{warranties: array<int, array<string, mixed>>, assets: array<int, array<string, mixed>>}
+     * @return array<string, mixed>
      */
     public static function getWarrantiesData(PDO $pdo): array
     {
-        $assets     = $pdo->query("SELECT id, asset_tag, name FROM assets WHERE status NOT IN ('retired') ORDER BY asset_tag ASC")->fetchAll();
+        $assets = $pdo->query("
+            SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, a.serial_number, a.status,
+                   b.code AS branch_code
+            FROM assets a
+            LEFT JOIN branches b ON b.id = a.branch_id
+            WHERE a.status NOT IN ('retired')
+            ORDER BY a.asset_tag ASC
+        ")->fetchAll();
+
         $warranties = $pdo->query('
-            SELECT w.*, a.asset_tag, a.name AS asset_name, b.code AS branch_code,
+            SELECT w.*, a.asset_tag, a.previous_asset_tag, a.name AS asset_name, a.serial_number,
+                   b.code AS branch_code, b.name AS branch_name,
                    DATEDIFF(w.expiry_date, CURDATE()) AS days_left
             FROM warranties w
             JOIN assets a ON a.id = w.asset_id
@@ -249,9 +397,22 @@ final class AssetOperationModel
             ORDER BY w.expiry_date ASC
         ')->fetchAll();
 
+        $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY code ASC')->fetchAll();
+
+        $uninsuredCount = (int)$pdo->query("
+            SELECT COUNT(*)
+            FROM assets a
+            WHERE a.status NOT IN ('retired', 'missing')
+              AND NOT EXISTS (
+                  SELECT 1 FROM warranties w WHERE w.asset_id = a.id AND w.expiry_date >= CURDATE()
+              )
+        ")->fetchColumn();
+
         return [
-            'warranties' => $warranties,
-            'assets'     => $assets,
+            'warranties'     => $warranties,
+            'assets'         => $assets,
+            'branches'       => $branches,
+            'uninsuredCount' => $uninsuredCount,
         ];
     }
 }
