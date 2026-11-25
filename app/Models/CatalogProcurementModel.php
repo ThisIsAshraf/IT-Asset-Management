@@ -6,10 +6,39 @@ namespace App\Models;
 
 use App\Services\DepreciationService;
 use App\Services\UploadService;
+use App\Services\WorkOrderService;
 use PDO;
+use RuntimeException;
+use Throwable;
 
 final class CatalogProcurementModel
 {
+    /**
+     * Ensure extended supplier columns exist on `vendors` without breaking older schemas.
+     */
+    public static function ensureVendorColumns(PDO $pdo): void
+    {
+        $cols = $pdo->query('SHOW COLUMNS FROM vendors')->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('vendor_type', $cols, true)) {
+            $pdo->exec("ALTER TABLE vendors ADD COLUMN vendor_type ENUM('supplier','service','both') NOT NULL DEFAULT 'both' AFTER name");
+        }
+        if (!in_array('payment_terms', $cols, true)) {
+            $pdo->exec("ALTER TABLE vendors ADD COLUMN payment_terms VARCHAR(120) NULL AFTER address");
+        }
+        if (!in_array('tax_id', $cols, true)) {
+            $pdo->exec("ALTER TABLE vendors ADD COLUMN tax_id VARCHAR(80) NULL AFTER payment_terms");
+        }
+        if (!in_array('website', $cols, true)) {
+            $pdo->exec("ALTER TABLE vendors ADD COLUMN website VARCHAR(190) NULL AFTER tax_id");
+        }
+        if (!in_array('notes', $cols, true)) {
+            $pdo->exec("ALTER TABLE vendors ADD COLUMN notes TEXT NULL AFTER website");
+        }
+        if (!in_array('is_active', $cols, true)) {
+            $pdo->exec("ALTER TABLE vendors ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER notes");
+        }
+    }
+
     /**
      * @return array<int, array<string, mixed>>
      */
@@ -97,34 +126,215 @@ final class CatalogProcurementModel
     }
 
     /**
+     * Fetch all vendors along with PO count, Work Order count, Repair Ticket count, and total spend.
+     *
      * @return array<int, array<string, mixed>>
      */
     public static function getAllVendors(PDO $pdo): array
     {
+        self::ensureVendorColumns($pdo);
+        WorkOrderService::ensureTables($pdo);
+
         return $pdo->query('
-            SELECT v.*, 
+            SELECT v.*,
                    (SELECT COUNT(*) FROM purchases WHERE vendor_id = v.id) AS po_count,
+                   (SELECT COALESCE(SUM(total_amount), 0) FROM purchases WHERE vendor_id = v.id) AS po_spend,
+                   (SELECT COUNT(*) FROM work_orders WHERE vendor_id = v.id) AS wo_count,
                    (SELECT COUNT(*) FROM maintenance_records WHERE vendor_id = v.id) AS repair_count
             FROM vendors v
-            ORDER BY v.name ASC
-        ')->fetchAll();
+            ORDER BY v.is_active DESC, v.name ASC
+        ')->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    public static function createVendor(PDO $pdo, string $name, string $contact, string $email, string $phone, string $address): int
+    /**
+     * Fetch recent Work Orders, Purchase Orders, and Maintenance tickets grouped by vendor ID
+     * for the Vendor 360° Activity modal.
+     *
+     * @return array<int, array{work_orders: array<int, array<string, mixed>>, purchases: array<int, array<string, mixed>>, repairs: array<int, array<string, mixed>>}>
+     */
+    public static function getVendorActivityMap(PDO $pdo): array
     {
+        WorkOrderService::ensureTables($pdo);
+        $map = [];
+
+        $wos = $pdo->query('
+            SELECT id, vendor_id, wo_number, wo_date, wo_mode, status, subject, currency, total_amount
+            FROM work_orders
+            WHERE vendor_id IS NOT NULL
+            ORDER BY wo_date DESC, id DESC
+        ')->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($wos as $w) {
+            $vid = (int)$w['vendor_id'];
+            $map[$vid] ??= ['work_orders' => [], 'purchases' => [], 'repairs' => []];
+            if (count($map[$vid]['work_orders']) < 15) {
+                $map[$vid]['work_orders'][] = $w;
+            }
+        }
+
+        $pos = $pdo->query('
+            SELECT id, vendor_id, po_number, purchase_date, currency, total_amount, notes
+            FROM purchases
+            WHERE vendor_id IS NOT NULL
+            ORDER BY purchase_date DESC, id DESC
+        ')->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($pos as $p) {
+            $vid = (int)$p['vendor_id'];
+            $map[$vid] ??= ['work_orders' => [], 'purchases' => [], 'repairs' => []];
+            if (count($map[$vid]['purchases']) < 15) {
+                $map[$vid]['purchases'][] = $p;
+            }
+        }
+
+        $reps = $pdo->query('
+            SELECT m.id, m.vendor_id, m.issue, m.status, m.cost, m.currency, m.opened_at, a.asset_tag, a.name AS asset_name
+            FROM maintenance_records m
+            JOIN assets a ON a.id = m.asset_id
+            WHERE m.vendor_id IS NOT NULL
+            ORDER BY m.id DESC
+        ')->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($reps as $r) {
+            $vid = (int)$r['vendor_id'];
+            $map[$vid] ??= ['work_orders' => [], 'purchases' => [], 'repairs' => []];
+            if (count($map[$vid]['repairs']) < 15) {
+                $map[$vid]['repairs'][] = $r;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     */
+    public static function createVendor(PDO $pdo, array $input): int
+    {
+        self::ensureVendorColumns($pdo);
+
+        $name         = trim((string)($input['name'] ?? ''));
+        $vendorType   = in_array($input['vendor_type'] ?? 'both', ['supplier', 'service', 'both'], true)
+            ? (string)$input['vendor_type']
+            : 'both';
+        $contact      = trim((string)($input['contact_name'] ?? ''));
+        $email        = trim((string)($input['email'] ?? ''));
+        $phone        = trim((string)($input['phone'] ?? ''));
+        $address      = trim((string)($input['address'] ?? ''));
+        $paymentTerms = trim((string)($input['payment_terms'] ?? ''));
+        $taxId        = trim((string)($input['tax_id'] ?? ''));
+        $website      = trim((string)($input['website'] ?? ''));
+        $notes        = trim((string)($input['notes'] ?? ''));
+
         $stmt = $pdo->prepare('
-            INSERT INTO vendors(name, contact_name, email, phone, address, created_at)
-            VALUES (?, ?, ?, ?, ?, NOW())
+            INSERT INTO vendors(name, vendor_type, contact_name, email, phone, address, payment_terms, tax_id, website, notes, is_active, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())
         ');
         $stmt->execute([
             $name,
+            $vendorType,
             $contact !== '' ? $contact : null,
             $email !== '' ? $email : null,
             $phone !== '' ? $phone : null,
             $address !== '' ? $address : null,
+            $paymentTerms !== '' ? $paymentTerms : null,
+            $taxId !== '' ? $taxId : null,
+            $website !== '' ? $website : null,
+            $notes !== '' ? $notes : null,
         ]);
 
         return (int)$pdo->lastInsertId();
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     */
+    public static function updateVendor(PDO $pdo, int $id, array $input): void
+    {
+        self::ensureVendorColumns($pdo);
+
+        $name         = trim((string)($input['name'] ?? ''));
+        $vendorType   = in_array($input['vendor_type'] ?? 'both', ['supplier', 'service', 'both'], true)
+            ? (string)$input['vendor_type']
+            : 'both';
+        $contact      = trim((string)($input['contact_name'] ?? ''));
+        $email        = trim((string)($input['email'] ?? ''));
+        $phone        = trim((string)($input['phone'] ?? ''));
+        $address      = trim((string)($input['address'] ?? ''));
+        $paymentTerms = trim((string)($input['payment_terms'] ?? ''));
+        $taxId        = trim((string)($input['tax_id'] ?? ''));
+        $website      = trim((string)($input['website'] ?? ''));
+        $notes        = trim((string)($input['notes'] ?? ''));
+        $isActive     = !empty($input['is_active']) ? 1 : 0;
+
+        $stmt = $pdo->prepare('
+            UPDATE vendors
+            SET name = ?, vendor_type = ?, contact_name = ?, email = ?, phone = ?,
+                address = ?, payment_terms = ?, tax_id = ?, website = ?, notes = ?, is_active = ?
+            WHERE id = ?
+        ');
+        $stmt->execute([
+            $name,
+            $vendorType,
+            $contact !== '' ? $contact : null,
+            $email !== '' ? $email : null,
+            $phone !== '' ? $phone : null,
+            $address !== '' ? $address : null,
+            $paymentTerms !== '' ? $paymentTerms : null,
+            $taxId !== '' ? $taxId : null,
+            $website !== '' ? $website : null,
+            $notes !== '' ? $notes : null,
+            $isActive,
+            $id,
+        ]);
+    }
+
+    public static function toggleVendorStatus(PDO $pdo, int $id): void
+    {
+        self::ensureVendorColumns($pdo);
+        $pdo->prepare('UPDATE vendors SET is_active = IF(is_active = 1, 0, 1) WHERE id = ?')->execute([$id]);
+    }
+
+    /**
+     * Merge a duplicate vendor into a target primary vendor, reassigning all POs,
+     * Work Orders, and Maintenance Tickets atomically before deleting the duplicate.
+     */
+    public static function mergeVendors(PDO $pdo, int $sourceVendorId, int $targetVendorId): void
+    {
+        if ($sourceVendorId <= 0 || $targetVendorId <= 0 || $sourceVendorId === $targetVendorId) {
+            throw new RuntimeException('Please select two distinct vendors to merge.');
+        }
+
+        WorkOrderService::ensureTables($pdo);
+
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE purchases SET vendor_id = ? WHERE vendor_id = ?')->execute([$targetVendorId, $sourceVendorId]);
+            $pdo->prepare('UPDATE work_orders SET vendor_id = ? WHERE vendor_id = ?')->execute([$targetVendorId, $sourceVendorId]);
+            $pdo->prepare('UPDATE maintenance_records SET vendor_id = ? WHERE vendor_id = ?')->execute([$targetVendorId, $sourceVendorId]);
+            $pdo->prepare('DELETE FROM vendors WHERE id = ?')->execute([$sourceVendorId]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Delete a vendor only if it has no linked POs, Work Orders, or Maintenance records.
+     */
+    public static function deleteVendor(PDO $pdo, int $id): void
+    {
+        WorkOrderService::ensureTables($pdo);
+
+        $poCnt  = (int)$pdo->query("SELECT COUNT(*) FROM purchases WHERE vendor_id = {$id}")->fetchColumn();
+        $woCnt  = (int)$pdo->query("SELECT COUNT(*) FROM work_orders WHERE vendor_id = {$id}")->fetchColumn();
+        $repCnt = (int)$pdo->query("SELECT COUNT(*) FROM maintenance_records WHERE vendor_id = {$id}")->fetchColumn();
+
+        if ($poCnt > 0 || $woCnt > 0 || $repCnt > 0) {
+            throw new RuntimeException("Cannot delete vendor with linked records ({$poCnt} POs, {$woCnt} Work Orders, {$repCnt} Tickets). Merge it into another vendor or mark it Inactive instead.");
+        }
+
+        $pdo->prepare('DELETE FROM vendors WHERE id = ?')->execute([$id]);
     }
 
     /**
@@ -155,7 +365,7 @@ final class CatalogProcurementModel
      */
     public static function createPurchase(PDO $pdo, array $input, ?array $invoiceFile, int $userId): int
     {
-        $defaultCurr = \function_exists('base_currency') ? \base_currency() : 'BDT';
+        $defaultCurr  = \function_exists('base_currency') ? \base_currency() : 'BDT';
         $poNumber     = trim((string)($input['po_number'] ?? ''));
         $vendorId     = (int)($input['vendor_id'] ?? 0) ?: null;
         $purchaseDate = !empty($input['purchase_date']) ? (string)$input['purchase_date'] : date('Y-m-d');
@@ -193,7 +403,7 @@ final class CatalogProcurementModel
      */
     public static function updatePurchase(PDO $pdo, int $id, array $input, ?array $invoiceFile, int $userId): void
     {
-        $defaultCurr = \function_exists('base_currency') ? \base_currency() : 'BDT';
+        $defaultCurr  = \function_exists('base_currency') ? \base_currency() : 'BDT';
         $poNumber     = trim((string)($input['po_number'] ?? ''));
         $vendorId     = (int)($input['vendor_id'] ?? 0) ?: null;
         $purchaseDate = !empty($input['purchase_date']) ? (string)$input['purchase_date'] : date('Y-m-d');

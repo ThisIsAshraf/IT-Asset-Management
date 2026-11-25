@@ -159,8 +159,10 @@ final class CatalogProcurementController extends BaseController
     {
         self::requireAuth();
 
+        $pdo = self::db();
         self::view('catalog/vendors', [
-            'vendors' => CatalogProcurementModel::getAllVendors(self::db()),
+            'vendors'     => CatalogProcurementModel::getAllVendors($pdo),
+            'activityMap' => CatalogProcurementModel::getVendorActivityMap($pdo),
         ], 'Vendor Directory');
     }
 
@@ -171,12 +173,7 @@ final class CatalogProcurementController extends BaseController
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $name    = trim((string)($_POST['name'] ?? ''));
-        $contact = trim((string)($_POST['contact_name'] ?? ''));
-        $email   = trim((string)($_POST['email'] ?? ''));
-        $phone   = trim((string)($_POST['phone'] ?? ''));
-        $address = trim((string)($_POST['address'] ?? ''));
-
+        $name = trim((string)($_POST['name'] ?? ''));
         if ($name === '') {
             flash('danger', 'Vendor company name is required.');
             redirect(url('vendors'));
@@ -184,14 +181,159 @@ final class CatalogProcurementController extends BaseController
         }
 
         try {
-            $id = CatalogProcurementModel::createVendor(self::db(), $name, $contact, $email, $phone, $address);
+            $id = CatalogProcurementModel::createVendor(self::db(), $_POST);
             audit('create', 'vendor', $id, ['name' => $name]);
-            flash('success', "Vendor [{$name}] created successfully.");
+            flash('success', "Vendor [{$name}] registered successfully.");
         } catch (Throwable $e) {
             flash('danger', 'Failed to create vendor: ' . $e->getMessage());
         }
 
         redirect(url('vendors'));
+    }
+
+    /**
+     * Update an existing vendor's contact, address, terms, or status (?page=vendor-update).
+     */
+    public static function updateVendor(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $id   = (int)($_POST['id'] ?? 0);
+        $name = trim((string)($_POST['name'] ?? ''));
+        if ($id <= 0 || $name === '') {
+            flash('danger', 'Valid vendor and company name are required.');
+            redirect(url('vendors'));
+            return;
+        }
+
+        try {
+            CatalogProcurementModel::updateVendor(self::db(), $id, $_POST);
+            audit('update', 'vendor', $id, ['name' => $name]);
+            flash('success', "Vendor [{$name}] updated successfully.");
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to update vendor: ' . $e->getMessage());
+        }
+
+        redirect(url('vendors'));
+    }
+
+    /**
+     * Toggle active/inactive status for a vendor (?page=vendor-toggle).
+     */
+    public static function toggleVendor(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0) {
+            CatalogProcurementModel::toggleVendorStatus(self::db(), $id);
+            audit('toggle_status', 'vendor', $id);
+            flash('success', 'Vendor status updated.');
+        }
+
+        redirect(url('vendors'));
+    }
+
+    /**
+     * Merge a duplicate vendor record into a primary vendor (?page=vendor-merge).
+     */
+    public static function mergeVendor(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $sourceId = (int)($_POST['source_vendor_id'] ?? 0);
+        $targetId = (int)($_POST['target_vendor_id'] ?? 0);
+
+        try {
+            CatalogProcurementModel::mergeVendors(self::db(), $sourceId, $targetId);
+            audit('merge_vendor', 'vendor', $targetId, ['merged_from' => $sourceId]);
+            flash('success', 'Duplicate vendor merged and all linked POs, Work Orders, and Tickets transferred.');
+        } catch (Throwable $e) {
+            flash('danger', 'Merge failed: ' . $e->getMessage());
+        }
+
+        redirect(url('vendors'));
+    }
+
+    /**
+     * Delete a vendor with zero linked records (?page=vendor-delete).
+     */
+    public static function deleteVendor(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0) {
+            try {
+                CatalogProcurementModel::deleteVendor(self::db(), $id);
+                audit('delete', 'vendor', $id);
+                flash('success', 'Vendor removed from directory.');
+            } catch (Throwable $e) {
+                flash('danger', $e->getMessage());
+            }
+        }
+
+        redirect(url('vendors'));
+    }
+
+    /**
+     * Export the Vendor Directory and procurement summary as CSV (?page=vendors-export-csv).
+     */
+    public static function exportVendorsCsv(): void
+    {
+        self::requireAuth();
+
+        $vendors = CatalogProcurementModel::getAllVendors(self::db());
+        audit('export_vendors_csv', 'vendor', null, ['rows' => count($vendors)]);
+
+        $filename = 'nsg_vendors_' . date('Y-m-d_His') . '.csv';
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, [
+            'Vendor ID',
+            'Company Name',
+            'Category',
+            'Status',
+            'Account Representative',
+            'Email',
+            'Phone',
+            'Address',
+            'Payment Terms',
+            'Tax / BIN ID',
+            'Website',
+            'Work Orders',
+            'Purchase Orders',
+            'Repair Tickets',
+            'Total PO Spend',
+            'Notes',
+        ]);
+
+        foreach ($vendors as $v) {
+            fputcsv($out, [
+                $v['id'] ?? '',
+                $v['name'] ?? '',
+                ucfirst((string)($v['vendor_type'] ?? 'both')),
+                ((int)($v['is_active'] ?? 1)) === 1 ? 'Active' : 'Inactive',
+                $v['contact_name'] ?? '',
+                $v['email'] ?? '',
+                $v['phone'] ?? '',
+                $v['address'] ?? '',
+                $v['payment_terms'] ?? '',
+                $v['tax_id'] ?? '',
+                $v['website'] ?? '',
+                $v['wo_count'] ?? 0,
+                $v['po_count'] ?? 0,
+                $v['repair_count'] ?? 0,
+                number_format((float)($v['po_spend'] ?? 0), 2, '.', ''),
+                $v['notes'] ?? '',
+            ]);
+        }
+
+        fclose($out);
+        exit;
     }
 
     /**

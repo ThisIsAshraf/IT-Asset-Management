@@ -78,6 +78,7 @@ final class Router
         'categories'               => [CatalogProcurementController::class, 'categoriesView'],
         'category-fields'          => [CatalogProcurementController::class, 'categoryFieldsView'],
         'vendors'                  => [CatalogProcurementController::class, 'vendorsView'],
+        'vendors-export-csv'       => [CatalogProcurementController::class, 'exportVendorsCsv'],
         'maintenance'              => [MaintenanceController::class, 'index'],
         'inventory'                => [InventoryAuditController::class, 'index'],
         'inventory-export-csv'     => [InventoryAuditController::class, 'exportCsv'],
@@ -127,6 +128,10 @@ final class Router
 
         // Catalog, Procurement & Work Orders
         'vendor-create'          => [CatalogProcurementController::class, 'createVendor'],
+        'vendor-update'          => [CatalogProcurementController::class, 'updateVendor'],
+        'vendor-toggle'          => [CatalogProcurementController::class, 'toggleVendor'],
+        'vendor-merge'           => [CatalogProcurementController::class, 'mergeVendor'],
+        'vendor-delete'          => [CatalogProcurementController::class, 'deleteVendor'],
         'work-order-save'        => [WorkOrderController::class, 'save'],
         'work-order-send-email'  => [WorkOrderController::class, 'sendEmail'],
         'work-order-status'      => [WorkOrderController::class, 'updateStatus'],
