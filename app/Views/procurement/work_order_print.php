@@ -42,20 +42,14 @@ $termsLines    = array_values(array_filter(
     static fn(string $l): bool => $l !== ''
 ));
 
-$formatMoney = static function (float $val) use ($currency): string {
-    if (in_array($currency, ['BDT', 'INR'], true)) {
-        $intPart = (int)round($val);
-        $str     = (string)$intPart;
-        if (strlen($str) > 3) {
-            $last3 = substr($str, -3);
-            $rest  = substr($str, 0, -3);
-            $rest  = preg_replace('/\B(?=(\d{2})+(?!\d))/', ',', $rest) ?? $rest;
-            return $rest . ',' . $last3 . '/-';
-        }
-        return $str . '/-';
-    }
-    return number_format($val, 2);
-};
+$defaultGreeting = !empty($wo['recipient_name']) ? ('Dear ' . $wo['recipient_name'] . ',') : 'Dear Sir/Madam,';
+$defaultMailBody = $defaultGreeting . "\n\n"
+    . ($isPriced
+        ? "Please find attached our official Work Order ({$wo['wo_number']}) issued to {$wo['vendor_company']}. Kindly acknowledge receipt and proceed with delivery as per the terms outlined in the attached document."
+        : "Please find attached our official Work Order ({$wo['wo_number']}) detailing the requested IT hardware items. Kindly confirm your best final corporate quotation prior to delivery.")
+    . "\n\nBest regards,\n"
+    . (($wo['signatory_name'] ?? '') !== '' ? $wo['signatory_name'] : $companyName) . "\n"
+    . $companyName;
 ?>
 <!doctype html>
 <html lang="en">
@@ -164,16 +158,31 @@ $formatMoney = static function (float $val) use ($currency): string {
                 <i class="bi bi-arrow-left me-1"></i> All Work Orders
             </a>
             <a href="<?= e(url('work-orders', ['edit' => $wo['id']])) ?>" class="btn btn-sm btn-outline-dark">
-                <i class="bi bi-pencil me-1"></i> Edit Work Order
+                <i class="bi bi-pencil me-1"></i> Edit
             </a>
             <a href="<?= e(url('settings', ['tab' => 'templates', 'form' => 'workorder'])) ?>" class="btn btn-sm btn-outline-secondary">
-                <i class="bi bi-sliders me-1"></i> Template Settings
+                <i class="bi bi-sliders me-1"></i> Template
             </a>
         </div>
-        <button type="button" class="btn btn-sm btn-primary fw-semibold px-3" onclick="window.print()">
-            <i class="bi bi-printer-fill me-1"></i> Print / Save as PDF
-        </button>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#printSendWoEmailModal">
+                <i class="bi bi-envelope-paper me-1"></i> Email to Vendor (CC/BCC)
+            </button>
+            <a href="<?= e(url('work-order-pdf', ['id' => $wo['id']])) ?>" class="btn btn-sm btn-outline-dark fw-semibold">
+                <i class="bi bi-file-earmark-pdf me-1"></i> Download PDF
+            </a>
+            <button type="button" class="btn btn-sm btn-primary fw-semibold px-3" onclick="window.print()">
+                <i class="bi bi-printer-fill me-1"></i> Print
+            </button>
+        </div>
     </div>
+
+    <?php if ($msg = flash('success')): ?>
+        <div class="alert alert-success no-print" style="max-width: 210mm; margin: 0 auto 12px auto;"><?= e($msg) ?></div>
+    <?php endif; ?>
+    <?php if ($msg = flash('danger')): ?>
+        <div class="alert alert-danger no-print" style="max-width: 210mm; margin: 0 auto 12px auto;"><?= e($msg) ?></div>
+    <?php endif; ?>
 
     <!-- Official A4 Work Order Sheet -->
     <div class="a4-sheet">
@@ -274,7 +283,7 @@ $formatMoney = static function (float $val) use ($currency): string {
                                 <?= $it['unit_price'] !== null ? e((string)(int)round((float)$it['unit_price']) == (float)$it['unit_price'] ? (string)(int)round((float)$it['unit_price']) : number_format((float)$it['unit_price'], 2)) : '—' ?>
                             </td>
                             <td class="text-end text-nowrap">
-                                <?= $it['line_total'] !== null ? e($formatMoney((float)$it['line_total'])) : '—' ?>
+                                <?= $it['line_total'] !== null ? e(\App\Services\WorkOrderService::formatMoney((float)$it['line_total'], $currency)) : '—' ?>
                             </td>
                         <?php endif; ?>
                     </tr>
@@ -284,7 +293,7 @@ $formatMoney = static function (float $val) use ($currency): string {
                 <tfoot>
                     <tr>
                         <td colspan="4" class="text-end fw-bold">Total Amount <?= e($currency) ?>:</td>
-                        <td class="text-end fw-bold text-nowrap"><?= e($formatMoney((float)$wo['total_amount'])) ?></td>
+                        <td class="text-end fw-bold text-nowrap"><?= e(\App\Services\WorkOrderService::formatMoney((float)$wo['total_amount'], $currency)) ?></td>
                     </tr>
                 </tfoot>
             <?php endif; ?>
@@ -340,6 +349,71 @@ $formatMoney = static function (float $val) use ($currency): string {
             </div>
         <?php endif; ?>
     </div>
+
+    <!-- Modal: Send Work Order Email Directly from Print View -->
+    <div class="modal fade no-print" id="printSendWoEmailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">
+                        <i class="bi bi-envelope-paper text-primary me-2"></i>Email Work Order to Vendor
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form method="post" action="<?= url('work-order-send-email') ?>">
+                    <div class="modal-body">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="id" value="<?= (int)$wo['id'] ?>">
+                        <input type="hidden" name="return_to" value="print">
+
+                        <div class="row g-2 mb-2">
+                            <div class="col-12">
+                                <label class="form-label fw-semibold small mb-1">To (Vendor Email Address) *</label>
+                                <input type="text" class="form-control form-control-sm" name="to_email"
+                                    value="<?= e($wo['vendor_email'] ?? '') ?>" placeholder="vendor@example.com" required>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small mb-1">CC (Optional)</label>
+                                <input type="text" class="form-control form-control-sm" name="cc_emails"
+                                    placeholder="manager@company.com, finance@company.com">
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label fw-semibold small mb-1">BCC (Optional)</label>
+                                <input type="text" class="form-control form-control-sm" name="bcc_emails"
+                                    placeholder="audit@company.com">
+                            </div>
+                        </div>
+
+                        <div class="mb-2">
+                            <label class="form-label fw-semibold small mb-1">Email Subject *</label>
+                            <input type="text" class="form-control form-control-sm fw-semibold" name="email_subject"
+                                value="<?= e($wo['wo_number'] . ' — ' . $wo['subject']) ?>" required>
+                        </div>
+
+                        <div class="mb-2">
+                            <label class="form-label fw-semibold small mb-1">Email Message *</label>
+                            <textarea class="form-control form-control-sm" name="email_body" rows="6" required><?= e($defaultMailBody) ?></textarea>
+                        </div>
+
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="attach_pdf" value="1" id="chkPrintAttachWoPdf" checked>
+                            <label class="form-check-label small fw-semibold" for="chkPrintAttachWoPdf">
+                                Attach official A4 Work Order PDF (<span class="font-monospace"><?= e((preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)$wo['wo_number']) ?: 'Work_Order') . '.pdf') ?></span>)
+                            </label>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-sm btn-primary fw-semibold px-3">
+                            <i class="bi bi-send-fill me-1"></i> Send Email Now
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 </body>
 
 </html>

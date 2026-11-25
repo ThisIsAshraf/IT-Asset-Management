@@ -21,7 +21,22 @@ $formWoDate   = $editing['wo_date'] ?? date('Y-m-d');
 $formMode     = $editing['wo_mode'] ?? 'priced';
 $formStatus   = $editing['status'] ?? 'issued';
 $formVendorId = (int)($editing['vendor_id'] ?? 0);
-$formRecName  = $editing['recipient_name'] ?? '';
+
+// Split stored recipient_name into Honorific + Base Name for clean editing
+$rawRecName   = trim((string)($editing['recipient_name'] ?? ''));
+$formHonorific = 'Mr.';
+$formRecName   = $rawRecName;
+if ($rawRecName !== '') {
+    if (preg_match('/^(Mr\.?|Ms\.?|Mrs\.?|Md\.?|Engr\.?|Dr\.?)\s+(.+)$/i', $rawRecName, $m)) {
+        $prefixNorm    = rtrim($m[1], '.') . '.';
+        $formHonorific = $prefixNorm;
+        $formRecName   = trim($m[2]);
+    } else {
+        $formHonorific = 'Mr.';
+        $formRecName   = $rawRecName;
+    }
+}
+
 $formRecTitle = $editing['recipient_title'] ?? '';
 $formCompany  = $editing['vendor_company'] ?? '';
 $formAddress  = $editing['vendor_address'] ?? '';
@@ -104,7 +119,7 @@ foreach ($workOrders as $w) {
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div class="small text-secondary">
         <i class="bi bi-file-earmark-richtext text-primary me-1"></i>
-        Generate official vendor Work Orders (Priced or Pending Final Quote), print A4 PDFs, and convert to POs.
+        Generate official vendor Work Orders (Priced or Pending Final Quote), email PDFs with CC/BCC, and convert to POs.
     </div>
     <div class="d-flex flex-wrap gap-2">
         <a href="<?= e(url('work-orders-export-csv')) ?>" class="btn btn-sm btn-outline-secondary bg-white">
@@ -230,8 +245,16 @@ foreach ($workOrders as $w) {
 
                 <div class="col-12 col-md-4">
                     <label class="form-label fw-semibold small">Attention / Recipient Name</label>
-                    <input class="form-control form-control-sm" name="recipient_name" id="woRecipientName"
-                        value="<?= e($formRecName) ?>" placeholder="e.g. Account Representative" oninput="syncSalutationFromRecipient(this.value)">
+                    <div class="input-group input-group-sm">
+                        <select class="form-select" name="recipient_honorific" id="woRecipientHonorific" style="max-width: 82px;" onchange="syncSalutationFromRecipient()">
+                            <option value="">None</option>
+                            <?php foreach (['Mr.', 'Ms.', 'Mrs.', 'Md.', 'Engr.', 'Dr.'] as $hon): ?>
+                                <option value="<?= $hon ?>" <?= $formHonorific === $hon ? 'selected' : '' ?>><?= $hon ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <input class="form-control" name="recipient_name" id="woRecipientName"
+                            value="<?= e($formRecName) ?>" placeholder="Recipient full name" oninput="syncSalutationFromRecipient()">
+                    </div>
                 </div>
 
                 <div class="col-12 col-md-4">
@@ -535,6 +558,9 @@ foreach ($workOrders as $w) {
                             <?php if (!empty($w['recipient_name'])): ?>
                                 <div class="small text-secondary">Attn: <?= e($w['recipient_name']) ?></div>
                             <?php endif; ?>
+                            <?php if (!empty($w['vendor_email'])): ?>
+                                <div class="small text-secondary" style="font-size: 0.72rem;"><?= e($w['vendor_email']) ?></div>
+                            <?php endif; ?>
                         </td>
                         <td>
                             <div class="small fw-medium"><?= e($w['subject']) ?></div>
@@ -562,6 +588,11 @@ foreach ($workOrders as $w) {
                             };
                             ?>
                             <span class="badge <?= $stBadge ?> text-capitalize"><?= e($wStatus) ?></span>
+                            <?php if (!empty($w['last_emailed_at'])): ?>
+                                <div class="small text-primary" style="font-size: 0.7rem;" title="Emailed to: <?= e($w['last_emailed_to'] ?? '') ?>">
+                                    <i class="bi bi-envelope-check"></i> Sent <?= e(date('M d', strtotime((string)$w['last_emailed_at']))) ?>
+                                </div>
+                            <?php endif; ?>
                             <?php if (!empty($w['linked_po_number'])): ?>
                                 <div class="small text-success fw-semibold" style="font-size: 0.7rem;">
                                     <i class="bi bi-check2-all"></i> In POs
@@ -570,9 +601,25 @@ foreach ($workOrders as $w) {
                         </td>
                         <td class="text-end text-nowrap">
                             <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-primary"
+                                    title="Send Work Order / Quote via Email (CC/BCC)"
+                                    data-id="<?= (int)$w['id'] ?>"
+                                    data-number="<?= e($w['wo_number']) ?>"
+                                    data-company="<?= e($w['vendor_company']) ?>"
+                                    data-recipient="<?= e($w['recipient_name'] ?? '') ?>"
+                                    data-email="<?= e($w['vendor_email'] ?? '') ?>"
+                                    data-subject="<?= e($w['subject']) ?>"
+                                    data-mode="<?= e($wMode) ?>"
+                                    onclick="openWoEmailModal(this)">
+                                    <i class="bi bi-envelope"></i>
+                                </button>
                                 <a href="<?= e(url('work-order-print', ['id' => $w['id']])) ?>" target="_blank"
-                                    class="btn btn-outline-primary" title="Print / Save A4 PDF">
+                                    class="btn btn-outline-dark" title="Print / View A4">
                                     <i class="bi bi-printer"></i>
+                                </a>
+                                <a href="<?= e(url('work-order-pdf', ['id' => $w['id']])) ?>"
+                                    class="btn btn-outline-secondary" title="Download A4 PDF">
+                                    <i class="bi bi-file-earmark-pdf"></i>
                                 </a>
                                 <a href="<?= e(url('work-orders', ['edit' => $w['id']])) ?>"
                                     class="btn btn-outline-secondary" title="Edit Work Order">
@@ -609,8 +656,77 @@ foreach ($workOrders as $w) {
     </div>
 </div>
 
+<!-- Modal: Send Work Order / Quote via Email with CC & BCC -->
+<div class="modal fade" id="sendWoEmailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-envelope-paper text-primary me-2"></i>Send Work Order / Quote to Vendor
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('work-order-send-email') ?>">
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="id" id="modalWoEmailId" value="">
+                    <input type="hidden" name="return_to" value="list">
+
+                    <div class="alert alert-light border py-2 px-3 mb-3 small d-flex justify-content-between align-items-center">
+                        <span>Sending <strong class="font-monospace" id="modalWoEmailRef"></strong> to <strong id="modalWoEmailVendor"></strong></span>
+                        <span class="badge text-bg-primary">A4 PDF Attached</span>
+                    </div>
+
+                    <div class="row g-2 mb-2">
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small mb-1">To (Vendor Email Address) *</label>
+                            <input type="text" class="form-control form-control-sm" name="to_email" id="modalWoToInput"
+                                placeholder="vendor@example.com (comma-separated for multiple)" required>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold small mb-1">CC (Optional)</label>
+                            <input type="text" class="form-control form-control-sm" name="cc_emails"
+                                placeholder="manager@company.com, procurement@company.com">
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold small mb-1">BCC (Optional)</label>
+                            <input type="text" class="form-control form-control-sm" name="bcc_emails"
+                                placeholder="audit@company.com">
+                        </div>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold small mb-1">Email Subject *</label>
+                        <input type="text" class="form-control form-control-sm fw-semibold" name="email_subject" id="modalWoSubjectInput" required>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold small mb-1">Email Message *</label>
+                        <textarea class="form-control form-control-sm" name="email_body" id="modalWoBodyInput" rows="6" required></textarea>
+                    </div>
+
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="attach_pdf" value="1" id="chkModalAttachWoPdf" checked>
+                        <label class="form-check-label small fw-semibold" for="chkModalAttachWoPdf">
+                            Attach official A4 Work Order PDF (<span class="font-monospace" id="modalWoPdfFilename">Work_Order.pdf</span>)
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-primary fw-semibold px-3">
+                        <i class="bi bi-send-fill me-1"></i> Send Email Now
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script>
     const woPresetsData = <?= json_encode($presets, JSON_UNESCAPED_UNICODE) ?>;
+    const defaultSenderName = <?= json_encode($defaultSigName ?: setting('app_name', 'IT Procurement Desk'), JSON_UNESCAPED_UNICODE) ?>;
+    const orgDisplayName = <?= json_encode(setting('app_name', 'Noor Staffing Group'), JSON_UNESCAPED_UNICODE) ?>;
     let wordsTimer = null;
 
     function toggleWoBuilder(show) {
@@ -668,29 +784,38 @@ foreach ($workOrders as $w) {
         if (saveWrap) saveWrap.classList.add('d-none');
 
         document.getElementById('woVendorCompany').value = opt.dataset.name || '';
-        document.getElementById('woRecipientName').value = opt.dataset.contact || '';
         document.getElementById('woVendorEmail').value = opt.dataset.email || '';
         document.getElementById('woVendorPhone').value = opt.dataset.phone || '';
         document.getElementById('woVendorAddress').value = opt.dataset.address || '';
 
-        if (opt.dataset.contact) {
-            syncSalutationFromRecipient(opt.dataset.contact);
+        const rawContact = (opt.dataset.contact || '').trim();
+        const honSel = document.getElementById('woRecipientHonorific');
+        const nameInp = document.getElementById('woRecipientName');
+        const prefixMatch = rawContact.match(/^(Mr\.?|Ms\.?|Mrs\.?|Md\.?|Engr\.?|Dr\.?)\s+(.+)$/i);
+        if (prefixMatch) {
+            if (honSel) honSel.value = prefixMatch[1].replace(/\.?$/, '.');
+            if (nameInp) nameInp.value = prefixMatch[2].trim();
+        } else {
+            if (honSel && honSel.value === '') honSel.value = 'Mr.';
+            if (nameInp) nameInp.value = rawContact;
         }
+
+        syncSalutationFromRecipient();
     }
 
-    function syncSalutationFromRecipient(name) {
-        const clean = (name || '').trim();
+    function syncSalutationFromRecipient() {
+        const hon = (document.getElementById('woRecipientHonorific')?.value || '').trim();
+        const clean = (document.getElementById('woRecipientName')?.value || '').trim();
         const salInp = document.getElementById('woSalutationInput');
         if (!salInp) return;
+
         if (clean === '') {
             salInp.value = 'Dear Sir/Madam,';
             return;
         }
-        const parts = clean.split(/\s+/);
-        const first = (parts[0] === 'Md.' || parts[0] === 'Mr.' || parts[0] === 'Ms.' || parts[0] === 'Mrs.') ?
-            (parts[0] + ' ' + (parts[1] || '')) :
-            ('Mr. ' + parts[0]);
-        salInp.value = 'Dear ' + first.trim() + ',';
+        const firstWord = clean.split(/\s+/)[0];
+        const greeting = hon !== '' ? (hon + ' ' + firstWord) : firstWord;
+        salInp.value = 'Dear ' + greeting.trim() + ',';
     }
 
     function refreshWoNumberForDate(dateVal) {
@@ -794,6 +919,38 @@ foreach ($workOrders as $w) {
                     .catch(() => {});
             }, 250);
         }
+    }
+
+    function openWoEmailModal(btn) {
+        const id = btn.dataset.id || '';
+        const num = btn.dataset.number || '';
+        const company = btn.dataset.company || '';
+        const recipient = btn.dataset.recipient || '';
+        const email = btn.dataset.email || '';
+        const subject = btn.dataset.subject || '';
+        const mode = btn.dataset.mode || 'priced';
+
+        document.getElementById('modalWoEmailId').value = id;
+        document.getElementById('modalWoEmailRef').textContent = num;
+        document.getElementById('modalWoEmailVendor').textContent = company;
+        document.getElementById('modalWoToInput').value = email;
+        document.getElementById('modalWoPdfFilename').textContent = num.replace(/[^A-Za-z0-9_-]+/g, '_') + '.pdf';
+        document.getElementById('modalWoSubjectInput').value = num + ' — ' + subject;
+
+        const greeting = recipient ? ('Dear ' + recipient + ',') : 'Dear Sir/Madam,';
+        const actionLine = mode === 'unpriced' ?
+            'Please find attached our official Work Order (' + num + ') detailing the requested IT hardware items. Kindly confirm your best final corporate quotation prior to delivery.' :
+            'Please find attached our official Work Order (' + num + ') issued to ' + company + '. Kindly acknowledge receipt and proceed with delivery as per the terms outlined in the attached document.';
+
+        document.getElementById('modalWoBodyInput').value =
+            greeting + '\n\n' +
+            actionLine + '\n\n' +
+            'Best regards,\n' +
+            defaultSenderName + '\n' +
+            orgDisplayName;
+
+        const modalEl = document.getElementById('sendWoEmailModal');
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 
     function filterWorkOrderRows() {

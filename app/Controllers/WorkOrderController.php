@@ -12,7 +12,7 @@ use Throwable;
  * WorkOrderController
  *
  * Manages Vendor Work Orders (creation, editing, duplication, printable A4 generation,
- * CSV export, and one-click conversion to Purchase Orders).
+ * PDF download, direct vendor email dispatch with CC/BCC, CSV export, and PO conversion).
  */
 final class WorkOrderController extends BaseController
 {
@@ -32,6 +32,13 @@ final class WorkOrderController extends BaseController
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
         try {
+            // Combine optional honorific prefix with recipient name cleanly
+            $honorific = trim((string)($_POST['recipient_honorific'] ?? ''));
+            $rawName   = trim((string)($_POST['recipient_name'] ?? ''));
+            if ($honorific !== '' && $rawName !== '' && !preg_match('/^(Mr\.?|Ms\.?|Mrs\.?|Md\.?|Engr\.?|Dr\.?)\s+/i', $rawName)) {
+                $_POST['recipient_name'] = $honorific . ' ' . $rawName;
+            }
+
             $woId   = WorkOrderModel::saveWorkOrder(self::db(), $_POST, self::userId());
             $action = ((int)($_POST['id'] ?? 0) > 0) ? 'update' : 'create';
             audit($action, 'work_order', $woId, [
@@ -67,6 +74,89 @@ final class WorkOrderController extends BaseController
         $companyName = (string)setting('app_name', 'Noor Staffing Group');
         require ROOT_PATH . '/app/Views/procurement/work_order_print.php';
         exit;
+    }
+
+    /**
+     * Download the Work Order directly as an A4 PDF file (?page=work-order-pdf&id=X).
+     */
+    public static function downloadPdf(): void
+    {
+        self::requireAuth();
+
+        $id = (int)($_GET['id'] ?? 0);
+        $wo = WorkOrderModel::findWithItems(self::db(), $id);
+
+        if (!$wo) {
+            http_response_code(404);
+            exit('Work Order not found.');
+        }
+
+        $companyName = (string)setting('app_name', 'Noor Staffing Group');
+        $pdfBytes    = WorkOrderService::buildPdfBinary($wo, $companyName);
+        $safeName    = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)$wo['wo_number']) ?: 'Work_Order';
+
+        audit('download_work_order_pdf', 'work_order', $id, ['wo_number' => $wo['wo_number']]);
+
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="' . $safeName . '.pdf"');
+        header('Content-Length: ' . strlen($pdfBytes));
+        echo $pdfBytes;
+        exit;
+    }
+
+    /**
+     * Send the Work Order / Quote directly to the vendor via SMTP with CC & BCC (?page=work-order-send-email).
+     */
+    public static function sendEmail(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $id        = (int)($_POST['id'] ?? 0);
+        $returnTo  = (string)($_POST['return_to'] ?? 'list');
+        $toEmail   = trim((string)($_POST['to_email'] ?? ''));
+        $ccEmails  = trim((string)($_POST['cc_emails'] ?? ''));
+        $bccEmails = trim((string)($_POST['bcc_emails'] ?? ''));
+        $subject   = trim((string)($_POST['email_subject'] ?? ''));
+        $bodyText  = trim((string)($_POST['email_body'] ?? ''));
+        $attachPdf = !empty($_POST['attach_pdf']);
+
+        $wo = WorkOrderModel::findWithItems(self::db(), $id);
+        if (!$wo) {
+            flash('danger', 'Work Order not found.');
+            redirect(url('work-orders'));
+            return;
+        }
+
+        try {
+            WorkOrderService::sendWorkOrderEmail(
+                self::db(),
+                $wo,
+                $toEmail,
+                $ccEmails,
+                $bccEmails,
+                $subject,
+                $bodyText,
+                $attachPdf
+            );
+
+            audit('email_work_order', 'work_order', $id, [
+                'wo_number' => $wo['wo_number'],
+                'to'        => $toEmail,
+                'cc'        => $ccEmails,
+                'bcc'       => $bccEmails,
+            ]);
+
+            flash('success', "Work Order {$wo['wo_number']} emailed successfully to {$toEmail}.");
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to send Work Order email: ' . $e->getMessage());
+        }
+
+        if ($returnTo === 'print') {
+            redirect(url('work-order-print', ['id' => $id]));
+            return;
+        }
+
+        redirect(url('work-orders'));
     }
 
     public static function updateStatus(): void
@@ -162,12 +252,14 @@ final class WorkOrderController extends BaseController
             'Status',
             'Vendor Company',
             'Recipient Attention',
+            'Vendor Email',
             'Reference Proposal',
             'Subject',
             'Items Count',
             'Currency',
             'Total Amount',
             'Amount In Words',
+            'Last Emailed To',
             'Issued By',
         ]);
 
@@ -179,12 +271,14 @@ final class WorkOrderController extends BaseController
                 ucfirst((string)($r['status'] ?? 'issued')),
                 $r['vendor_company'] ?? '',
                 $r['recipient_name'] ?? '',
+                $r['vendor_email'] ?? '',
                 $r['reference_proposal'] ?? '',
                 $r['subject'] ?? '',
                 $r['item_count'] ?? 0,
                 $r['currency'] ?? 'BDT',
                 ($r['wo_mode'] ?? 'priced') === 'priced' ? ($r['total_amount'] ?? '0.00') : 'Pending Quote',
                 $r['amount_in_words'] ?? '',
+                $r['last_emailed_to'] ?? '',
                 $r['creator_name'] ?? '',
             ]);
         }

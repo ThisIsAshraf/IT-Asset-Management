@@ -70,6 +70,7 @@ final class Router
         'scan'                     => [ScannerApiController::class, 'scanner'],
         'work-orders'              => [WorkOrderController::class, 'index'],
         'work-order-print'         => [WorkOrderController::class, 'printView'],
+        'work-order-pdf'           => [WorkOrderController::class, 'downloadPdf'],
         'work-orders-export-csv'   => [WorkOrderController::class, 'exportCsv'],
         'work-order-next-number'   => [WorkOrderController::class, 'apiNextNumber'],
         'work-order-amount-words'  => [WorkOrderController::class, 'apiAmountWords'],
@@ -127,6 +128,7 @@ final class Router
         // Catalog, Procurement & Work Orders
         'vendor-create'          => [CatalogProcurementController::class, 'createVendor'],
         'work-order-save'        => [WorkOrderController::class, 'save'],
+        'work-order-send-email'  => [WorkOrderController::class, 'sendEmail'],
         'work-order-status'      => [WorkOrderController::class, 'updateStatus'],
         'work-order-to-po'       => [WorkOrderController::class, 'convertToPo'],
         'work-order-delete'      => [WorkOrderController::class, 'delete'],
