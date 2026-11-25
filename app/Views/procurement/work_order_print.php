@@ -360,7 +360,7 @@ $defaultMailBody = $defaultGreeting . "\n\n"
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <form method="post" action="<?= url('work-order-send-email') ?>">
+                <form method="post" action="<?= url('work-order-send-email') ?>" enctype="multipart/form-data">
                     <div class="modal-body">
                         <?= csrf_field() ?>
                         <input type="hidden" name="id" value="<?= (int)$wo['id'] ?>">
@@ -392,14 +392,28 @@ $defaultMailBody = $defaultGreeting . "\n\n"
 
                         <div class="mb-2">
                             <label class="form-label fw-semibold small mb-1">Email Message *</label>
-                            <textarea class="form-control form-control-sm" name="email_body" rows="6" required><?= e($defaultMailBody) ?></textarea>
+                            <textarea class="form-control form-control-sm" name="email_body" rows="5" required><?= e($defaultMailBody) ?></textarea>
                         </div>
 
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="attach_pdf" value="1" id="chkPrintAttachWoPdf" checked>
-                            <label class="form-check-label small fw-semibold" for="chkPrintAttachWoPdf">
-                                Attach official A4 Work Order PDF (<span class="font-monospace"><?= e((preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)$wo['wo_number']) ?: 'Work_Order') . '.pdf') ?></span>)
-                            </label>
+                        <div class="border rounded p-2.5 bg-light">
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" name="attach_pdf" value="1" id="chkPrintAttachWoPdf" checked>
+                                <label class="form-check-label small fw-semibold" for="chkPrintAttachWoPdf">
+                                    Attach official A4 Work Order PDF (<span class="font-monospace"><?= e((preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)$wo['wo_number']) ?: 'Work_Order') . '.pdf') ?></span>)
+                                </label>
+                            </div>
+
+                            <div>
+                                <label class="form-label fw-semibold small mb-1">
+                                    <i class="bi bi-paperclip me-1"></i>Additional Attachments (Optional — Quotes, Specs, BOQ, etc.)
+                                </label>
+                                <input type="file" class="form-control form-control-sm" name="extra_attachments[]"
+                                    multiple
+                                    accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
+                                    onchange="renderPrintSelectedFiles(this)">
+                                <div class="form-text small">Hold <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> to select multiple files (max 10 MB each).</div>
+                                <div id="printSelectedFilesList" class="d-flex flex-wrap gap-1 mt-1"></div>
+                            </div>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -414,6 +428,21 @@ $defaultMailBody = $defaultGreeting . "\n\n"
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function renderPrintSelectedFiles(input) {
+            const list = document.getElementById('printSelectedFilesList');
+            if (!list) return;
+            list.innerHTML = '';
+            if (!input.files || input.files.length === 0) return;
+            Array.from(input.files).forEach(f => {
+                const kb = Math.max(1, Math.round(f.size / 1024));
+                const badge = document.createElement('span');
+                badge.className = 'badge text-bg-secondary fw-normal';
+                badge.textContent = f.name + ' (' + kb + ' KB)';
+                list.appendChild(badge);
+            });
+        }
+    </script>
 </body>
 
 </html>

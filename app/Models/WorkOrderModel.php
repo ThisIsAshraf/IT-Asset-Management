@@ -18,8 +18,6 @@ final class WorkOrderModel
      */
     public static function getIndexData(PDO $pdo, ?int $editId = null, ?int $cloneId = null): array
     {
-        WorkOrderService::ensureTables($pdo);
-
         $workOrders = $pdo->query('
             SELECT w.*, u.name AS creator_name, p.po_number AS linked_po_number,
                    (SELECT COUNT(*) FROM work_order_items i WHERE i.work_order_id = w.id) AS item_count
@@ -62,8 +60,6 @@ final class WorkOrderModel
      */
     public static function findWithItems(PDO $pdo, int $id): ?array
     {
-        WorkOrderService::ensureTables($pdo);
-
         $stmt = $pdo->prepare('
             SELECT w.*, u.name AS creator_name, p.po_number AS linked_po_number
             FROM work_orders w
@@ -93,8 +89,6 @@ final class WorkOrderModel
      */
     public static function saveWorkOrder(PDO $pdo, array $post, int $userId): int
     {
-        WorkOrderService::ensureTables($pdo);
-
         $id            = (int)($post['id'] ?? 0);
         $woDate        = trim((string)($post['wo_date'] ?? date('Y-m-d'))) ?: date('Y-m-d');
         $woNumber      = trim((string)($post['wo_number'] ?? ''));
@@ -145,7 +139,7 @@ final class WorkOrderModel
             if ($desc === '') {
                 continue;
             }
-            $qty = isset($qtys[$idx]) && is_numeric($qtys[$idx]) ? max(0.01, (float)$qtys[$idx]) : 1.0;
+            $qty  = isset($qtys[$idx]) && is_numeric($qtys[$idx]) ? max(0.01, (float)$qtys[$idx]) : 1.0;
             $unit = trim((string)($units[$idx] ?? 'Unit')) ?: 'Unit';
 
             $uPrice = null;
@@ -176,7 +170,6 @@ final class WorkOrderModel
 
         $pdo->beginTransaction();
         try {
-            // Optionally register new vendor in directory if requested
             if ($vendorId === null && !empty($post['save_new_vendor'])) {
                 $vIns = $pdo->prepare('
                     INSERT INTO vendors(name, contact_name, email, phone, address, created_at)
@@ -312,7 +305,6 @@ final class WorkOrderModel
      */
     public static function updateStatus(PDO $pdo, int $id, string $status): void
     {
-        WorkOrderService::ensureTables($pdo);
         $allowed = ['draft', 'issued', 'delivered', 'completed', 'cancelled'];
         if (!in_array($status, $allowed, true)) {
             return;
@@ -374,7 +366,6 @@ final class WorkOrderModel
      */
     public static function deleteWorkOrder(PDO $pdo, int $id): void
     {
-        WorkOrderService::ensureTables($pdo);
         $pdo->prepare('DELETE FROM work_orders WHERE id = ?')->execute([$id]);
     }
 }

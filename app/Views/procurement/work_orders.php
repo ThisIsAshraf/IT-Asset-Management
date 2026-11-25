@@ -22,8 +22,7 @@ $formMode     = $editing['wo_mode'] ?? 'priced';
 $formStatus   = $editing['status'] ?? 'issued';
 $formVendorId = (int)($editing['vendor_id'] ?? 0);
 
-// Split stored recipient_name into Honorific + Base Name for clean editing
-$rawRecName   = trim((string)($editing['recipient_name'] ?? ''));
+$rawRecName    = trim((string)($editing['recipient_name'] ?? ''));
 $formHonorific = 'Mr.';
 $formRecName   = $rawRecName;
 if ($rawRecName !== '') {
@@ -67,7 +66,6 @@ $formItems = !empty($editing['items']) ? $editing['items'] : [
     ['description' => '', 'quantity' => '1', 'unit_label' => 'Unit', 'unit_price' => '', 'line_total' => ''],
 ];
 
-// Summary metrics
 $totalWos      = count($workOrders);
 $issuedCnt     = 0;
 $pendingQteCnt = 0;
@@ -602,7 +600,7 @@ foreach ($workOrders as $w) {
                         <td class="text-end text-nowrap">
                             <div class="btn-group btn-group-sm">
                                 <button type="button" class="btn btn-outline-primary"
-                                    title="Send Work Order / Quote via Email (CC/BCC)"
+                                    title="Send Work Order / Quote via Email (CC/BCC & Attachments)"
                                     data-id="<?= (int)$w['id'] ?>"
                                     data-number="<?= e($w['wo_number']) ?>"
                                     data-company="<?= e($w['vendor_company']) ?>"
@@ -656,7 +654,7 @@ foreach ($workOrders as $w) {
     </div>
 </div>
 
-<!-- Modal: Send Work Order / Quote via Email with CC & BCC -->
+<!-- Modal: Send Work Order / Quote via Email with CC, BCC & Additional Attachments -->
 <div class="modal fade" id="sendWoEmailModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
@@ -666,7 +664,7 @@ foreach ($workOrders as $w) {
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form method="post" action="<?= url('work-order-send-email') ?>">
+            <form method="post" action="<?= url('work-order-send-email') ?>" enctype="multipart/form-data">
                 <div class="modal-body">
                     <?= csrf_field() ?>
                     <input type="hidden" name="id" id="modalWoEmailId" value="">
@@ -674,7 +672,7 @@ foreach ($workOrders as $w) {
 
                     <div class="alert alert-light border py-2 px-3 mb-3 small d-flex justify-content-between align-items-center">
                         <span>Sending <strong class="font-monospace" id="modalWoEmailRef"></strong> to <strong id="modalWoEmailVendor"></strong></span>
-                        <span class="badge text-bg-primary">A4 PDF Attached</span>
+                        <span class="badge text-bg-primary">A4 PDF Ready</span>
                     </div>
 
                     <div class="row g-2 mb-2">
@@ -702,14 +700,28 @@ foreach ($workOrders as $w) {
 
                     <div class="mb-2">
                         <label class="form-label fw-semibold small mb-1">Email Message *</label>
-                        <textarea class="form-control form-control-sm" name="email_body" id="modalWoBodyInput" rows="6" required></textarea>
+                        <textarea class="form-control form-control-sm" name="email_body" id="modalWoBodyInput" rows="5" required></textarea>
                     </div>
 
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="attach_pdf" value="1" id="chkModalAttachWoPdf" checked>
-                        <label class="form-check-label small fw-semibold" for="chkModalAttachWoPdf">
-                            Attach official A4 Work Order PDF (<span class="font-monospace" id="modalWoPdfFilename">Work_Order.pdf</span>)
-                        </label>
+                    <div class="border rounded p-2.5 bg-light">
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" name="attach_pdf" value="1" id="chkModalAttachWoPdf" checked>
+                            <label class="form-check-label small fw-semibold" for="chkModalAttachWoPdf">
+                                Attach official A4 Work Order PDF (<span class="font-monospace" id="modalWoPdfFilename">Work_Order.pdf</span>)
+                            </label>
+                        </div>
+
+                        <div>
+                            <label class="form-label fw-semibold small mb-1">
+                                <i class="bi bi-paperclip me-1"></i>Additional Attachments (Optional — Quotes, Specs, BOQ, etc.)
+                            </label>
+                            <input type="file" class="form-control form-control-sm" name="extra_attachments[]" id="modalWoExtraFiles"
+                                multiple
+                                accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
+                                onchange="renderSelectedWoFiles(this, 'modalWoSelectedFilesList')">
+                            <div class="form-text small">Hold <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> to select multiple files (PDF, Excel, Word, Images, ZIP &middot; max 10 MB each).</div>
+                            <div id="modalWoSelectedFilesList" class="d-flex flex-wrap gap-1 mt-1"></div>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -921,6 +933,20 @@ foreach ($workOrders as $w) {
         }
     }
 
+    function renderSelectedWoFiles(input, listId) {
+        const list = document.getElementById(listId);
+        if (!list) return;
+        list.innerHTML = '';
+        if (!input.files || input.files.length === 0) return;
+        Array.from(input.files).forEach(f => {
+            const kb = Math.max(1, Math.round(f.size / 1024));
+            const badge = document.createElement('span');
+            badge.className = 'badge text-bg-secondary fw-normal';
+            badge.textContent = f.name + ' (' + kb + ' KB)';
+            list.appendChild(badge);
+        });
+    }
+
     function openWoEmailModal(btn) {
         const id = btn.dataset.id || '';
         const num = btn.dataset.number || '';
@@ -936,6 +962,11 @@ foreach ($workOrders as $w) {
         document.getElementById('modalWoToInput').value = email;
         document.getElementById('modalWoPdfFilename').textContent = num.replace(/[^A-Za-z0-9_-]+/g, '_') + '.pdf';
         document.getElementById('modalWoSubjectInput').value = num + ' — ' + subject;
+
+        const fileInp = document.getElementById('modalWoExtraFiles');
+        if (fileInp) fileInp.value = '';
+        const listEl = document.getElementById('modalWoSelectedFilesList');
+        if (listEl) listEl.innerHTML = '';
 
         const greeting = recipient ? ('Dear ' + recipient + ',') : 'Dear Sir/Madam,';
         const actionLine = mode === 'unpriced' ?

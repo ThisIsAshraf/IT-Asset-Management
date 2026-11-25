@@ -25,74 +25,22 @@ final class WorkOrderService
 
     public const DEFAULT_TERMS_SERVICE = "Equipment Provision: All routers, switches, cables, connectors, and mounting accessories will be provided by our IT department unless specified otherwise.\nScope: The approved pricing covers installation labour, cable labelling, and setup services only.\nImplementation: Vendor will commence implementation immediately upon receipt of this Work Order.\nDelivery Lead-time: Completion of installation within four (04) working days from the date of this Work Order.\nTaxes: The agreed installation price is inclusive of all applicable VAT and Taxes.";
 
-    /**
-     * Ensure the work_orders and work_order_items tables (and email tracking columns) exist.
-     */
-    public static function ensureTables(PDO $pdo): void
-    {
-        $pdo->exec("
-            CREATE TABLE IF NOT EXISTS work_orders (
-                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                wo_number VARCHAR(60) NOT NULL UNIQUE,
-                wo_date DATE NOT NULL,
-                wo_mode ENUM('priced','unpriced') NOT NULL DEFAULT 'priced',
-                status ENUM('draft','issued','delivered','completed','cancelled') NOT NULL DEFAULT 'issued',
-                vendor_id BIGINT UNSIGNED NULL,
-                recipient_name VARCHAR(150) NULL,
-                recipient_title VARCHAR(150) NULL,
-                vendor_company VARCHAR(190) NOT NULL,
-                vendor_address TEXT NULL,
-                vendor_email VARCHAR(190) NULL,
-                vendor_phone VARCHAR(60) NULL,
-                reference_proposal VARCHAR(150) NULL,
-                proposal_date VARCHAR(60) NULL,
-                subject VARCHAR(255) NOT NULL,
-                salutation VARCHAR(150) NULL,
-                intro_text TEXT NULL,
-                secondary_note TEXT NULL,
-                item_col_label VARCHAR(80) NOT NULL DEFAULT 'Descriptions Of Items',
-                currency CHAR(3) NOT NULL DEFAULT 'BDT',
-                total_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-                amount_in_words VARCHAR(255) NULL,
-                terms_text TEXT NULL,
-                signatory_name VARCHAR(150) NULL,
-                signatory_title VARCHAR(150) NULL,
-                signatory_phone VARCHAR(60) NULL,
-                signatory_email VARCHAR(190) NULL,
-                purchase_id BIGINT UNSIGNED NULL,
-                last_emailed_to VARCHAR(255) NULL,
-                last_emailed_at DATETIME NULL,
-                created_by BIGINT UNSIGNED NOT NULL,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                INDEX idx_wo_date (wo_date),
-                INDEX idx_wo_vendor (vendor_id)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-        ");
+    private const ALLOWED_ATTACHMENT_EXTS = [
+        'pdf',
+        'png',
+        'jpg',
+        'jpeg',
+        'webp',
+        'doc',
+        'docx',
+        'xls',
+        'xlsx',
+        'csv',
+        'txt',
+        'zip',
+    ];
 
-        $cols = $pdo->query("SHOW COLUMNS FROM work_orders")->fetchAll(PDO::FETCH_COLUMN);
-        if (!in_array('last_emailed_to', $cols, true)) {
-            $pdo->exec("ALTER TABLE work_orders ADD COLUMN last_emailed_to VARCHAR(255) NULL AFTER purchase_id");
-        }
-        if (!in_array('last_emailed_at', $cols, true)) {
-            $pdo->exec("ALTER TABLE work_orders ADD COLUMN last_emailed_at DATETIME NULL AFTER last_emailed_to");
-        }
-
-        $pdo->exec("
-            CREATE TABLE IF NOT EXISTS work_order_items (
-                id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-                work_order_id BIGINT UNSIGNED NOT NULL,
-                sort_order INT NOT NULL DEFAULT 1,
-                description TEXT NOT NULL,
-                quantity DECIMAL(12,2) NOT NULL DEFAULT 1.00,
-                unit_label VARCHAR(40) NOT NULL DEFAULT 'Unit',
-                unit_price DECIMAL(14,2) NULL,
-                line_total DECIMAL(14,2) NULL,
-                INDEX idx_wo_items_wo (work_order_id),
-                CONSTRAINT fk_wo_items_wo FOREIGN KEY (work_order_id) REFERENCES work_orders(id) ON DELETE CASCADE
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-        ");
-    }
+    private const MAX_ATTACHMENT_BYTES = 10485760; // 10 MB per file
 
     /**
      * Generate the next systematic annual Work Order number:
@@ -100,8 +48,6 @@ final class WorkOrderService
      */
     public static function nextWorkOrderNumber(PDO $pdo, string $dateYmd): string
     {
-        self::ensureTables($pdo);
-
         $prefix = SettingsController::getIdPrefix();
         $ts     = strtotime($dateYmd) ?: time();
         $year   = date('Y', $ts);
@@ -474,9 +420,56 @@ final class WorkOrderService
     }
 
     /**
-     * Send a Work Order email to the vendor with CC/BCC support and optional A4 PDF attachment.
+     * Normalize PHP $_FILES['extra_attachments'] into a flat array of validated upload entries.
+     *
+     * @param array<string, mixed>|null $fileBag
+     * @return array<int, array{tmp_name: string, name: string}>
+     */
+    public static function parseUploadedAttachments(?array $fileBag): array
+    {
+        if ($fileBag === null || !isset($fileBag['name']) || !is_array($fileBag['name'])) {
+            return [];
+        }
+
+        $attachments = [];
+        $count       = count($fileBag['name']);
+
+        for ($i = 0; $i < $count; $i++) {
+            $err = (int)($fileBag['error'][$i] ?? UPLOAD_ERR_NO_FILE);
+            if ($err === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            if ($err !== UPLOAD_ERR_OK) {
+                throw new RuntimeException('Additional attachment upload failed (error code ' . $err . ').');
+            }
+
+            $origName = basename((string)($fileBag['name'][$i] ?? 'attachment'));
+            $tmpPath  = (string)($fileBag['tmp_name'][$i] ?? '');
+            $size     = (int)($fileBag['size'][$i] ?? 0);
+            $ext      = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
+
+            if (!in_array($ext, self::ALLOWED_ATTACHMENT_EXTS, true)) {
+                throw new RuntimeException("Unsupported attachment file type (.{$ext}) for {$origName}.");
+            }
+            if ($size > self::MAX_ATTACHMENT_BYTES) {
+                throw new RuntimeException("Attachment {$origName} exceeds the 10 MB per-file limit.");
+            }
+            if ($tmpPath !== '' && is_uploaded_file($tmpPath)) {
+                $attachments[] = [
+                    'tmp_name' => $tmpPath,
+                    'name'     => $origName,
+                ];
+            }
+        }
+
+        return $attachments;
+    }
+
+    /**
+     * Send a Work Order email to the vendor with CC/BCC, optional A4 PDF, and additional attachments.
      *
      * @param array<string, mixed> $wo
+     * @param array<string, mixed>|null $extraFilesBag
      */
     public static function sendWorkOrderEmail(
         PDO $pdo,
@@ -486,8 +479,9 @@ final class WorkOrderService
         string $bccRaw,
         string $subject,
         string $bodyText,
-        bool $attachPdf
-    ): void {
+        bool $attachPdf,
+        ?array $extraFilesBag = null
+    ): int {
         $toList  = self::parseEmailList($toRaw);
         $ccList  = self::parseEmailList($ccRaw);
         $bccList = self::parseEmailList($bccRaw);
@@ -495,6 +489,8 @@ final class WorkOrderService
         if (empty($toList)) {
             throw new RuntimeException('Please provide at least one valid recipient ("To") email address.');
         }
+
+        $extraAttachments = self::parseUploadedAttachments($extraFilesBag);
 
         $host     = trim((string)setting('smtp_host', ''));
         $port     = (int)setting('smtp_port', '587');
@@ -521,7 +517,7 @@ final class WorkOrderService
         $mail->Username = $user;
         $mail->Password = $pass;
         $mail->Port     = $port;
-        $mail->Timeout  = 20;
+        $mail->Timeout  = 25;
 
         if ($enc === 'ssl' || $port === 465) {
             $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
@@ -554,10 +550,17 @@ final class WorkOrderService
             $mail->addBCC($addr);
         }
 
+        $attachedCount = 0;
         if ($attachPdf) {
             $pdfBytes = self::buildPdfBinary($wo, $companyName);
             $safeRef  = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string)$wo['wo_number']) ?: 'Work_Order';
             $mail->addStringAttachment($pdfBytes, $safeRef . '.pdf', PHPMailer::ENCODING_BASE64, 'application/pdf');
+            $attachedCount++;
+        }
+
+        foreach ($extraAttachments as $extra) {
+            $mail->addAttachment($extra['tmp_name'], $extra['name']);
+            $attachedCount++;
         }
 
         $mail->isHTML(false);
@@ -566,7 +569,6 @@ final class WorkOrderService
 
         $mail->send();
 
-        self::ensureTables($pdo);
         $summaryTo = implode(', ', $toList);
         if (!empty($ccList)) {
             $summaryTo .= ' (CC: ' . implode(', ', $ccList) . ')';
@@ -578,6 +580,8 @@ final class WorkOrderService
                 status = IF(status = 'draft', 'issued', status)
             WHERE id = ?
         ")->execute([substr($summaryTo, 0, 250), (int)$wo['id']]);
+
+        return $attachedCount;
     }
 
     /**
