@@ -126,7 +126,8 @@ final class CatalogProcurementModel
     }
 
     /**
-     * Fetch all vendors along with PO count, Work Order count, Repair Ticket count, and total spend.
+     * Fetch all vendors along with PO count, Work Order count, Repair Ticket count,
+     * cumulative PO spend, and unconverted active Work Order value.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -135,15 +136,16 @@ final class CatalogProcurementModel
         self::ensureVendorColumns($pdo);
         WorkOrderService::ensureTables($pdo);
 
-        return $pdo->query('
+        return $pdo->query("
             SELECT v.*,
                    (SELECT COUNT(*) FROM purchases WHERE vendor_id = v.id) AS po_count,
                    (SELECT COALESCE(SUM(total_amount), 0) FROM purchases WHERE vendor_id = v.id) AS po_spend,
                    (SELECT COUNT(*) FROM work_orders WHERE vendor_id = v.id) AS wo_count,
+                   (SELECT COALESCE(SUM(total_amount), 0) FROM work_orders WHERE vendor_id = v.id AND purchase_id IS NULL AND status != 'cancelled') AS open_wo_spend,
                    (SELECT COUNT(*) FROM maintenance_records WHERE vendor_id = v.id) AS repair_count
             FROM vendors v
             ORDER BY v.is_active DESC, v.name ASC
-        ')->fetchAll(PDO::FETCH_ASSOC);
+        ")->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**

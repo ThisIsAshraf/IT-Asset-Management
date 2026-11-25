@@ -5,17 +5,19 @@
 $vendors     = $vendors ?? [];
 $activityMap = $activityMap ?? [];
 
-$totalVendors  = count($vendors);
-$activeVendors = 0;
-$totalOrders   = 0;
-$totalSpend    = 0.0;
+$totalVendors   = count($vendors);
+$activeVendors  = 0;
+$totalOrders    = 0;
+$totalPoSpend   = 0.0;
+$totalOpenWos   = 0.0;
 
 foreach ($vendors as $v) {
     if ((int)($v['is_active'] ?? 1) === 1) {
         $activeVendors++;
     }
-    $totalOrders += (int)($v['po_count'] ?? 0) + (int)($v['wo_count'] ?? 0);
-    $totalSpend  += (float)($v['po_spend'] ?? 0);
+    $totalOrders  += (int)($v['po_count'] ?? 0) + (int)($v['wo_count'] ?? 0);
+    $totalPoSpend += (float)($v['po_spend'] ?? 0);
+    $totalOpenWos += (float)($v['open_wo_spend'] ?? 0);
 }
 $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
 ?>
@@ -26,15 +28,7 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
         <div class="card shadow-sm h-100 border-start border-4 border-dark">
             <div class="card-body py-2.5 px-3">
                 <div class="text-secondary small fw-medium">Total Registered Vendors</div>
-                <div class="fs-4 fw-bold text-dark"><?= number_format($totalVendors) ?></div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-md-3">
-        <div class="card shadow-sm h-100 border-start border-4 border-success">
-            <div class="card-body py-2.5 px-3">
-                <div class="text-secondary small fw-medium">Active Suppliers</div>
-                <div class="fs-4 fw-bold text-success"><?= number_format($activeVendors) ?></div>
+                <div class="fs-4 fw-bold text-dark"><?= number_format($totalVendors) ?> <span class="fs-6 fw-normal text-success">(<?= $activeVendors ?> active)</span></div>
             </div>
         </div>
     </div>
@@ -47,10 +41,18 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
         </div>
     </div>
     <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100 border-start border-4 border-warning">
+            <div class="card-body py-2.5 px-3">
+                <div class="text-secondary small fw-medium">Open Work Orders (Pending PO)</div>
+                <div class="fs-4 fw-bold text-warning-emphasis"><?= e($baseCurr) ?> <?= number_format($totalOpenWos, 0) ?></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
         <div class="card shadow-sm h-100 border-start border-4 border-info">
             <div class="card-body py-2.5 px-3">
                 <div class="text-secondary small fw-medium">Cumulative PO Spend</div>
-                <div class="fs-4 fw-bold text-info-emphasis"><?= e($baseCurr) ?> <?= number_format($totalSpend, 0) ?></div>
+                <div class="fs-4 fw-bold text-info-emphasis"><?= e($baseCurr) ?> <?= number_format($totalPoSpend, 0) ?></div>
             </div>
         </div>
     </div>
@@ -195,14 +197,15 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                         <?php endif; ?>
                         <?php foreach ($vendors as $v): ?>
                             <?php
-                            $vid      = (int)$v['id'];
-                            $isAct    = (int)($v['is_active'] ?? 1);
-                            $vType    = (string)($v['vendor_type'] ?? 'both');
-                            $woCnt    = (int)($v['wo_count'] ?? 0);
-                            $poCnt    = (int)($v['po_count'] ?? 0);
-                            $repCnt   = (int)($v['repair_count'] ?? 0);
-                            $spend    = (float)($v['po_spend'] ?? 0);
-                            $vSearch  = strtolower(trim(
+                            $vid       = (int)$v['id'];
+                            $isAct     = (int)($v['is_active'] ?? 1);
+                            $vType     = (string)($v['vendor_type'] ?? 'both');
+                            $woCnt     = (int)($v['wo_count'] ?? 0);
+                            $poCnt     = (int)($v['po_count'] ?? 0);
+                            $repCnt    = (int)($v['repair_count'] ?? 0);
+                            $poSpend   = (float)($v['po_spend'] ?? 0);
+                            $openWoVal = (float)($v['open_wo_spend'] ?? 0);
+                            $vSearch   = strtolower(trim(
                                 ($v['name'] ?? '') . ' ' .
                                     ($v['contact_name'] ?? '') . ' ' .
                                     ($v['email'] ?? '') . ' ' .
@@ -263,9 +266,14 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                                         <span class="badge bg-light text-dark border"><?= $poCnt ?> POs</span>
                                         <span class="badge bg-light text-dark border"><?= $repCnt ?> Tickets</span>
                                     </div>
-                                    <?php if ($spend > 0): ?>
+                                    <?php if ($poSpend > 0): ?>
                                         <div class="small fw-semibold font-monospace text-dark">
-                                            <?= e($baseCurr) ?> <?= number_format($spend, 0) ?>
+                                            PO: <?= e($baseCurr) ?> <?= number_format($poSpend, 0) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if ($openWoVal > 0): ?>
+                                        <div class="small fw-semibold font-monospace text-primary">
+                                            Open WO: <?= e($baseCurr) ?> <?= number_format($openWoVal, 0) ?>
                                         </div>
                                     <?php endif; ?>
                                 </td>
