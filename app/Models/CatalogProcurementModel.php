@@ -6,7 +6,6 @@ namespace App\Models;
 
 use App\Services\DepreciationService;
 use App\Services\UploadService;
-use App\Services\WorkOrderService;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -134,8 +133,6 @@ final class CatalogProcurementModel
     public static function getAllVendors(PDO $pdo): array
     {
         self::ensureVendorColumns($pdo);
-        WorkOrderService::ensureTables($pdo);
-
         return $pdo->query("
             SELECT v.*,
                    (SELECT COUNT(*) FROM purchases WHERE vendor_id = v.id) AS po_count,
@@ -156,7 +153,6 @@ final class CatalogProcurementModel
      */
     public static function getVendorActivityMap(PDO $pdo): array
     {
-        WorkOrderService::ensureTables($pdo);
         $map = [];
 
         $wos = $pdo->query('
@@ -303,9 +299,6 @@ final class CatalogProcurementModel
         if ($sourceVendorId <= 0 || $targetVendorId <= 0 || $sourceVendorId === $targetVendorId) {
             throw new RuntimeException('Please select two distinct vendors to merge.');
         }
-
-        WorkOrderService::ensureTables($pdo);
-
         $pdo->beginTransaction();
         try {
             $pdo->prepare('UPDATE purchases SET vendor_id = ? WHERE vendor_id = ?')->execute([$targetVendorId, $sourceVendorId]);
@@ -326,8 +319,6 @@ final class CatalogProcurementModel
      */
     public static function deleteVendor(PDO $pdo, int $id): void
     {
-        WorkOrderService::ensureTables($pdo);
-
         $poCnt  = (int)$pdo->query("SELECT COUNT(*) FROM purchases WHERE vendor_id = {$id}")->fetchColumn();
         $woCnt  = (int)$pdo->query("SELECT COUNT(*) FROM work_orders WHERE vendor_id = {$id}")->fetchColumn();
         $repCnt = (int)$pdo->query("SELECT COUNT(*) FROM maintenance_records WHERE vendor_id = {$id}")->fetchColumn();
