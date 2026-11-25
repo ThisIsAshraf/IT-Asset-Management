@@ -120,7 +120,7 @@ final class WorkOrderService
     }
 
     /**
-     * Render compact, single-page A4 Dompdf-compatible HTML for Work Order PDF download/attachment.
+     * Render A4 Dompdf-compatible HTML matching the browser Print View layout and proportions.
      *
      * @param array<string, mixed> $wo
      */
@@ -131,7 +131,7 @@ final class WorkOrderService
         $currency = strtoupper(trim((string)($wo['currency'] ?? 'BDT'))) ?: 'BDT';
 
         $showLogo   = (string)setting('wo_show_logo', '1') === '1';
-        $logoHeight = max(24, min(110, (int)setting('wo_logo_height', '54')));
+        $logoHeight = max(24, min(140, (int)setting('wo_logo_height', '68')));
         $logoAlign  = (string)setting('wo_logo_align', 'center');
         $accentCol  = trim((string)setting('wo_accent_color', '#111827')) ?: '#111827';
         $thBg       = trim((string)setting('wo_table_header_bg', '#ffffff')) ?: '#ffffff';
@@ -175,14 +175,14 @@ final class WorkOrderService
             <style>
                 @page {
                     size: A4 portrait;
-                    margin: 10mm 14mm;
+                    margin: 14mm 16mm;
                 }
 
                 body {
                     font-family: DejaVu Sans, Helvetica, Arial, sans-serif;
                     color: #0f172a;
-                    font-size: 9pt;
-                    line-height: 1.32;
+                    font-size: 10.5pt;
+                    line-height: 1.42;
                     margin: 0;
                     padding: 0;
                 }
@@ -190,7 +190,7 @@ final class WorkOrderService
                 .meta-table {
                     width: 100%;
                     border-collapse: collapse;
-                    margin-bottom: 10px;
+                    margin-bottom: 16px;
                 }
 
                 .meta-table td {
@@ -202,39 +202,40 @@ final class WorkOrderService
                 .wo-table {
                     width: 100%;
                     border-collapse: collapse;
-                    margin: 8px 0 8px 0;
+                    margin: 14px 0 12px 0;
                 }
 
                 .wo-table th,
                 .wo-table td {
                     border: 1px solid #334155;
-                    padding: 4px 7px;
+                    padding: 7px 10px;
                     vertical-align: middle;
-                    font-size: 8.8pt;
+                    font-size: 10.5pt;
                 }
 
                 .wo-table th {
                     background-color: <?= e($thBg) ?>;
                     font-weight: bold;
                     text-align: center;
+                    color: #0f172a;
                 }
 
                 .terms-list {
-                    padding-left: 16px;
-                    margin-top: 4px;
-                    margin-bottom: 10px;
-                    font-size: 8.6pt;
-                    line-height: 1.3;
+                    padding-left: 20px;
+                    margin-top: 6px;
+                    margin-bottom: 18px;
+                    font-size: 10.5pt;
+                    line-height: 1.42;
                 }
 
                 .terms-list li {
-                    margin-bottom: 2px;
+                    margin-bottom: 3px;
                 }
 
                 .sig-block {
-                    margin-top: 10px;
-                    font-size: 8.8pt;
-                    line-height: 1.3;
+                    margin-top: 22px;
+                    font-size: 10.5pt;
+                    line-height: 1.42;
                     page-break-inside: avoid;
                 }
             </style>
@@ -242,14 +243,14 @@ final class WorkOrderService
 
         <body>
             <?php if ($logoDataUri !== ''): ?>
-                <div style="text-align: <?= e($logoAlign) ?>; margin-bottom: 8px;">
+                <div style="text-align: <?= e($logoAlign) ?>; margin-bottom: 14px;">
                     <img src="<?= $logoDataUri ?>" alt="<?= e($companyName) ?>" style="height: <?= $logoHeight ?>px;">
                 </div>
             <?php endif; ?>
 
             <table class="meta-table">
                 <tr>
-                    <td style="width: 56%; padding-right: 10px;">
+                    <td style="width: 56%; padding-right: 12px;">
                         <div style="font-weight: bold;">To:</div>
                         <?php if (!empty($wo['recipient_name'])): ?>
                             <div style="font-weight: bold;"><?= e($wo['recipient_name']) ?></div>
@@ -263,10 +264,10 @@ final class WorkOrderService
                         <?php endif; ?>
                     </td>
                     <td style="width: 44%; text-align: right;">
-                        <div style="margin-bottom: 2px;"><strong>Work Order No:</strong> <?= e($wo['wo_number']) ?></div>
-                        <div style="margin-bottom: 2px;"><strong>Date:</strong> <?= e($formattedDate) ?></div>
+                        <div style="margin-bottom: 4px;"><strong>Work Order No:</strong> <?= e($wo['wo_number']) ?></div>
+                        <div style="margin-bottom: 4px;"><strong>Date:</strong> <?= e($formattedDate) ?></div>
                         <?php if (!empty($wo['reference_proposal'])): ?>
-                            <div style="margin-bottom: 2px;"><strong>Reference Proposal:</strong> <?= e($wo['reference_proposal']) ?></div>
+                            <div style="margin-bottom: 4px;"><strong>Reference Proposal:</strong> <?= e($wo['reference_proposal']) ?></div>
                         <?php endif; ?>
                         <?php if (!empty($wo['proposal_date'])): ?>
                             <div><strong>Proposal Date:</strong> <?= e($wo['proposal_date']) ?></div>
@@ -275,27 +276,27 @@ final class WorkOrderService
                 </tr>
             </table>
 
-            <div style="font-weight: bold; color: <?= e($accentCol) ?>; margin-bottom: 6px; font-size: 9.5pt;">
+            <div style="font-weight: bold; color: <?= e($accentCol) ?>; margin-bottom: 10px; font-size: 10.5pt;">
                 Subject: <?= e($wo['subject']) ?>
             </div>
 
             <?php if (!empty($wo['salutation'])): ?>
-                <div style="margin-bottom: 5px;"><?= e($wo['salutation']) ?></div>
+                <div style="margin-bottom: 8px;"><?= e($wo['salutation']) ?></div>
             <?php endif; ?>
 
             <?php if (!empty($wo['intro_text'])): ?>
-                <p style="margin: 0 0 7px 0;"><?= nl2br(e($wo['intro_text'])) ?></p>
+                <p style="margin: 0 0 10px 0; text-align: justify;"><?= nl2br(e($wo['intro_text'])) ?></p>
             <?php endif; ?>
 
             <?php if (!empty($wo['secondary_note'])): ?>
-                <p style="margin: 0 0 7px 0;"><?= nl2br(e($wo['secondary_note'])) ?></p>
+                <p style="margin: 0 0 10px 0; text-align: justify;"><?= nl2br(e($wo['secondary_note'])) ?></p>
             <?php endif; ?>
 
             <table class="wo-table">
                 <thead>
                     <tr>
-                        <th style="width: 7%;">S/N</th>
-                        <th style="width: <?= $isPriced ? '47%' : '73%' ?>;"><?= e($wo['item_col_label'] ?: 'Descriptions Of Items') ?></th>
+                        <th style="width: 8%;">S/N</th>
+                        <th style="width: <?= $isPriced ? '46%' : '72%' ?>;"><?= e($wo['item_col_label'] ?: 'Descriptions Of Items') ?></th>
                         <th style="width: <?= $isPriced ? '14%' : '20%' ?>;">Quantity</th>
                         <?php if ($isPriced): ?>
                             <th style="width: 15%;">Unit Price</th>
@@ -312,12 +313,12 @@ final class WorkOrderService
                         <tr>
                             <td style="text-align: center;"><?= $idx + 1 ?></td>
                             <td style="text-align: <?= $isPriced ? 'center' : 'left' ?>;"><?= nl2br(e($it['description'])) ?></td>
-                            <td style="text-align: center;"><?= e($qStr . ' ' . ($it['unit_label'] ?? 'Unit')) ?></td>
+                            <td style="text-align: center; white-space: nowrap;"><?= e($qStr . ' ' . ($it['unit_label'] ?? 'Unit')) ?></td>
                             <?php if ($isPriced): ?>
-                                <td style="text-align: center;">
+                                <td style="text-align: center; white-space: nowrap;">
                                     <?= $it['unit_price'] !== null ? e((string)(int)round((float)$it['unit_price']) == (float)$it['unit_price'] ? (string)(int)round((float)$it['unit_price']) : number_format((float)$it['unit_price'], 2)) : '—' ?>
                                 </td>
-                                <td style="text-align: right;">
+                                <td style="text-align: right; white-space: nowrap;">
                                     <?= $it['line_total'] !== null ? e(self::formatMoney((float)$it['line_total'], $currency)) : '—' ?>
                                 </td>
                             <?php endif; ?>
@@ -328,20 +329,20 @@ final class WorkOrderService
                     <tfoot>
                         <tr>
                             <td colspan="4" style="text-align: right; font-weight: bold;">Total Amount <?= e($currency) ?>:</td>
-                            <td style="text-align: right; font-weight: bold;"><?= e(self::formatMoney((float)$wo['total_amount'], $currency)) ?></td>
+                            <td style="text-align: right; font-weight: bold; white-space: nowrap;"><?= e(self::formatMoney((float)$wo['total_amount'], $currency)) ?></td>
                         </tr>
                     </tfoot>
                 <?php endif; ?>
             </table>
 
             <?php if ($isPriced && !empty($wo['amount_in_words'])): ?>
-                <div style="font-weight: bold; font-style: italic; margin: 6px 0 8px 0;">
+                <div style="font-weight: bold; font-style: italic; margin: 10px 0 14px 0;">
                     In Words: <?= e($wo['amount_in_words']) ?>
                 </div>
             <?php endif; ?>
 
             <?php if (!empty($termsLines)): ?>
-                <div style="font-weight: bold; text-decoration: underline; margin-top: 6px;">Terms &amp; Conditions:</div>
+                <div style="font-weight: bold; text-decoration: underline; margin-top: 10px;">Terms &amp; Conditions:</div>
                 <ol class="terms-list">
                     <?php foreach ($termsLines as $line): ?>
                         <?php
@@ -360,7 +361,7 @@ final class WorkOrderService
             <?php endif; ?>
 
             <div class="sig-block">
-                <div style="margin-bottom: 8px;">Sincerely</div>
+                <div style="margin-bottom: 14px;">Sincerely</div>
                 <?php if (!empty($wo['signatory_name'])): ?><div><?= e($wo['signatory_name']) ?></div><?php endif; ?>
                 <?php if (!empty($wo['signatory_title'])): ?><div><?= e($wo['signatory_title']) ?></div><?php endif; ?>
                 <?php if (!empty($wo['signatory_phone'])): ?><div><?= e($wo['signatory_phone']) ?></div><?php endif; ?>
@@ -368,7 +369,7 @@ final class WorkOrderService
             </div>
 
             <?php if ($footerNote !== ''): ?>
-                <div style="border-top: 1px solid #cbd5e1; margin-top: 10px; padding-top: 4px; text-align: center; font-size: 8pt; color: #475569;">
+                <div style="border-top: 1px solid #cbd5e1; margin-top: 24px; padding-top: 8px; text-align: center; font-size: 9pt; color: #475569;">
                     <?= e($footerNote) ?>
                 </div>
             <?php endif; ?>
