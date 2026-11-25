@@ -102,6 +102,19 @@ $defaultMailBody = $defaultGreeting . "\n\n"
             margin: 14px 0 12px 0;
         }
 
+        .wo-table thead {
+            display: table-header-group;
+        }
+
+        .wo-table tfoot {
+            display: table-row-group;
+        }
+
+        .wo-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+
         .wo-table th,
         .wo-table td {
             border: 1px solid #334155;
@@ -118,6 +131,12 @@ $defaultMailBody = $defaultGreeting . "\n\n"
             print-color-adjust: exact;
         }
 
+        .terms-heading {
+            margin-top: 10px;
+            page-break-after: avoid;
+            break-after: avoid;
+        }
+
         .terms-list {
             padding-left: 20px;
             margin-top: 6px;
@@ -126,6 +145,14 @@ $defaultMailBody = $defaultGreeting . "\n\n"
 
         .terms-list li {
             margin-bottom: 3px;
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+
+        .sig-block {
+            margin-top: 22px;
+            page-break-inside: avoid;
+            break-inside: avoid;
         }
 
         @media print {
@@ -301,14 +328,14 @@ $defaultMailBody = $defaultGreeting . "\n\n"
 
         <!-- Amount In Words (Priced Mode Only) -->
         <?php if ($isPriced && !empty($wo['amount_in_words'])): ?>
-            <div class="fw-bold fst-italic" style="margin: 10px 0 14px 0;">
+            <div class="fw-bold fst-italic" style="margin: 10px 0 14px 0; page-break-inside: avoid; break-inside: avoid;">
                 In Words: <?= e($wo['amount_in_words']) ?>
             </div>
         <?php endif; ?>
 
         <!-- Terms & Conditions -->
         <?php if (!empty($termsLines)): ?>
-            <div class="fw-bold text-decoration-underline" style="margin-top: 10px;">Terms &amp; Conditions:</div>
+            <div class="fw-bold text-decoration-underline terms-heading">Terms &amp; Conditions:</div>
             <ol class="terms-list">
                 <?php foreach ($termsLines as $line): ?>
                     <?php
@@ -327,7 +354,7 @@ $defaultMailBody = $defaultGreeting . "\n\n"
         <?php endif; ?>
 
         <!-- Authorized Signatory Footer -->
-        <div style="margin-top: 22px;">
+        <div class="sig-block">
             <div style="margin-bottom: 14px;">Sincerely</div>
             <?php if (!empty($wo['signatory_name'])): ?>
                 <div><?= e($wo['signatory_name']) ?></div>
@@ -344,7 +371,7 @@ $defaultMailBody = $defaultGreeting . "\n\n"
         </div>
 
         <?php if ($footerNote !== ''): ?>
-            <div class="border-top mt-4 pt-2 text-center small text-secondary">
+            <div class="border-top mt-4 pt-2 text-center small text-secondary" style="page-break-inside: avoid; break-inside: avoid;">
                 <?= e($footerNote) ?>
             </div>
         <?php endif; ?>

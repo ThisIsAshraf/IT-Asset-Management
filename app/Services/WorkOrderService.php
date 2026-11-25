@@ -120,7 +120,7 @@ final class WorkOrderService
     }
 
     /**
-     * Render A4 Dompdf-compatible HTML matching the browser Print View layout and proportions.
+     * Render A4 Dompdf-compatible HTML matching the browser Print View layout and multi-page flow.
      *
      * @param array<string, mixed> $wo
      */
@@ -205,6 +205,19 @@ final class WorkOrderService
                     margin: 14px 0 12px 0;
                 }
 
+                .wo-table thead {
+                    display: table-header-group;
+                }
+
+                .wo-table tfoot {
+                    display: table-row-group;
+                }
+
+                .wo-table tr {
+                    page-break-inside: avoid;
+                    break-inside: avoid;
+                }
+
                 .wo-table th,
                 .wo-table td {
                     border: 1px solid #334155;
@@ -220,6 +233,14 @@ final class WorkOrderService
                     color: #0f172a;
                 }
 
+                .terms-heading {
+                    font-weight: bold;
+                    text-decoration: underline;
+                    margin-top: 10px;
+                    page-break-after: avoid;
+                    break-after: avoid;
+                }
+
                 .terms-list {
                     padding-left: 20px;
                     margin-top: 6px;
@@ -230,6 +251,8 @@ final class WorkOrderService
 
                 .terms-list li {
                     margin-bottom: 3px;
+                    page-break-inside: avoid;
+                    break-inside: avoid;
                 }
 
                 .sig-block {
@@ -237,6 +260,7 @@ final class WorkOrderService
                     font-size: 10.5pt;
                     line-height: 1.42;
                     page-break-inside: avoid;
+                    break-inside: avoid;
                 }
             </style>
         </head>
@@ -336,13 +360,13 @@ final class WorkOrderService
             </table>
 
             <?php if ($isPriced && !empty($wo['amount_in_words'])): ?>
-                <div style="font-weight: bold; font-style: italic; margin: 10px 0 14px 0;">
+                <div style="font-weight: bold; font-style: italic; margin: 10px 0 14px 0; page-break-inside: avoid; break-inside: avoid;">
                     In Words: <?= e($wo['amount_in_words']) ?>
                 </div>
             <?php endif; ?>
 
             <?php if (!empty($termsLines)): ?>
-                <div style="font-weight: bold; text-decoration: underline; margin-top: 10px;">Terms &amp; Conditions:</div>
+                <div class="terms-heading">Terms &amp; Conditions:</div>
                 <ol class="terms-list">
                     <?php foreach ($termsLines as $line): ?>
                         <?php
@@ -369,7 +393,7 @@ final class WorkOrderService
             </div>
 
             <?php if ($footerNote !== ''): ?>
-                <div style="border-top: 1px solid #cbd5e1; margin-top: 24px; padding-top: 8px; text-align: center; font-size: 9pt; color: #475569;">
+                <div style="border-top: 1px solid #cbd5e1; margin-top: 24px; padding-top: 8px; text-align: center; font-size: 9pt; color: #475569; page-break-inside: avoid; break-inside: avoid;">
                     <?= e($footerNote) ?>
                 </div>
             <?php endif; ?>
