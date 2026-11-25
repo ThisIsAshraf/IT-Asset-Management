@@ -11,7 +11,7 @@ echo "=======================================================\n";
 echo "NSG IT Assets: Clearing Database (Except Users & Roles)\n";
 echo "=======================================================\n";
 
-// 'users', 'roles', and 'system_settings' are intentionally preserved
+// 'users', 'roles', 'system_settings', and 'schema_migrations' are intentionally preserved
 $tablesToClear = [
     'audit_logs',
     'allocation_forms',
@@ -27,6 +27,8 @@ $tablesToClear = [
     'asset_assignments',
     'asset_counters',
     'assets',
+    'work_order_items',
+    'work_orders',
     'purchases',
     'vendors',
     'employees',
