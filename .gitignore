@@ -10,4 +10,6 @@ folder_tree.txt
 generate_tree.php
 commandRunSofar.txt
 test_email.php
-/storage/backups.vscode/
+/storage/backups/*
+!/storage/backups/.gitkeep
+.vscode/
