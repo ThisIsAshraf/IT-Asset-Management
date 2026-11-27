@@ -20,7 +20,10 @@ final class AssetModel
     {
         $s = $pdo->prepare('
             SELECT a.*, c.code AS category_code, b.name AS branch, b.code AS branch_code, c.name AS category,
-                   e.name AS employee, e.id AS employee_id, p.po_number, p.purchase_date, v.name AS vendor_name
+                   e.name AS employee, e.id AS employee_id, p.po_number, p.purchase_date, v.name AS vendor_name,
+                   pat.id AS po_attachment_id, pat.original_name AS po_attachment_name,
+                   pat.mime_type AS po_attachment_mime, pat.file_size AS po_attachment_size,
+                   pat.created_at AS po_attachment_created_at
             FROM assets a
             JOIN branches b ON b.id = a.branch_id
             JOIN asset_categories c ON c.id = a.category_id
@@ -28,6 +31,11 @@ final class AssetModel
             LEFT JOIN employees e ON e.id = aa.employee_id
             LEFT JOIN purchases p ON p.id = a.purchase_id
             LEFT JOIN vendors v ON v.id = p.vendor_id
+            LEFT JOIN attachments pat ON pat.id = (
+                SELECT id FROM attachments
+                WHERE entity_type = \'purchase\' AND entity_id = p.id
+                ORDER BY id DESC LIMIT 1
+            )
             WHERE a.id = ?
         ');
         $s->execute([$id]);
@@ -94,6 +102,14 @@ final class AssetModel
 
         $branches  = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
         $employees = $pdo->query('SELECT id, name, employee_code FROM employees WHERE status = "active" ORDER BY name')->fetchAll();
+        $purchases = $pdo->query('
+            SELECT p.id, p.po_number, p.purchase_date, v.name AS vendor_name,
+                   (SELECT COUNT(*) FROM attachments pat WHERE pat.entity_type = "purchase" AND pat.entity_id = p.id) AS has_invoice
+            FROM purchases p
+            LEFT JOIN vendors v ON v.id = p.vendor_id
+            ORDER BY p.purchase_date DESC, p.id DESC
+            LIMIT 100
+        ')->fetchAll();
 
         return [
             'a'              => $a,
@@ -106,6 +122,7 @@ final class AssetModel
             'transfers'      => $transfers,
             'branches'       => $branches,
             'employees'      => $employees,
+            'purchases'      => $purchases,
             'assetAuditLogs' => $assetAuditLogs,
         ];
     }

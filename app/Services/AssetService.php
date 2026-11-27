@@ -171,7 +171,7 @@ final class AssetService
     }
 
     /**
-     * Update an existing asset's editable fields (including Previous Asset Tag & custom lifespan).
+     * Update an existing asset's editable fields (including Previous Asset Tag, Linked PO & custom lifespan).
      */
     public static function update(int $id, array $d, int $userId): void
     {
@@ -182,6 +182,7 @@ final class AssetService
         $prevTag      = trim((string)($d['previous_asset_tag'] ?? ''));
         $branchId     = (int)($d['branch_id'] ?? 0);
         $categoryId   = (int)($d['category_id'] ?? 0);
+        $purchaseId   = (isset($d['purchase_id']) && (int)$d['purchase_id'] > 0) ? (int)$d['purchase_id'] : null;
         $manufacturer = trim((string)($d['manufacturer'] ?? ''));
         $model        = trim((string)($d['model'] ?? ''));
         $serialNumber = trim((string)($d['serial_number'] ?? ''));
@@ -214,6 +215,7 @@ final class AssetService
                 name = ?,
                 branch_id = ?,
                 category_id = ?,
+                purchase_id = ?,
                 manufacturer = ?,
                 model = ?,
                 serial_number = ?,
@@ -231,6 +233,7 @@ final class AssetService
             $name,
             $branchId,
             $categoryId,
+            $purchaseId,
             $manufacturer !== '' ? $manufacturer : null,
             $model !== '' ? $model : null,
             $serialNumber !== '' ? $serialNumber : null,
@@ -245,6 +248,7 @@ final class AssetService
         audit('update', 'asset', $id, [
             'name'               => $name,
             'previous_asset_tag' => $prevTag !== '' ? $prevTag : null,
+            'purchase_id'        => $purchaseId,
             'manufacturer'       => $manufacturer,
             'model'              => $model,
             'serial_number'      => $serialNumber,

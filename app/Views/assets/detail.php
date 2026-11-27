@@ -10,6 +10,7 @@
  * @var array $transfers
  * @var array $branches
  * @var array $employees
+ * @var array $purchases
  * @var array $assetAuditLogs
  */
 $currStatus = strtolower(trim((string)($a['status'] ?? 'available')));
@@ -111,11 +112,18 @@ $stages = [
             </div>
             <div class="col-6 col-md-4">
                 <div class="text-secondary small">Procurement / PO</div>
-                <div class="text-break">
+                <div class="text-break d-flex flex-wrap align-items-center gap-1">
                     <?php if (!empty($a['po_number'])): ?>
-                        <span class="font-monospace fw-semibold"><?= e($a['po_number']) ?></span> (<?= e($a['vendor_name'] ?? 'Vendor') ?>)
+                        <span class="font-monospace fw-semibold"><?= e($a['po_number']) ?></span>
+                        <span class="text-secondary small">(<?= e($a['vendor_name'] ?? 'Vendor') ?>)</span>
+                        <?php if (!empty($a['po_attachment_id'])): ?>
+                            <a href="<?= url('attachment', ['id' => $a['po_attachment_id']]) ?>" target="_blank" class="badge text-bg-primary text-decoration-none ms-1">
+                                <i class="bi bi-file-earmark-text me-1"></i>Invoice
+                            </a>
+                        <?php endif; ?>
                     <?php else: ?>
                         <span class="text-secondary">Direct Purchase</span>
+                        <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none" data-bs-toggle="modal" data-bs-target="#editAssetModal">Link PO</button>
                     <?php endif; ?>
                 </div>
             </div>
@@ -568,15 +576,45 @@ $stages = [
     </div>
     <div class="col-12 col-lg-8">
         <div class="card shadow-sm">
+            <?php
+            $hasPoInvoice = !empty($a['po_attachment_id']);
+            $totalFilesCount = count($attachments) + ($hasPoInvoice ? 1 : 0);
+            ?>
             <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span>Uploaded Files &amp; Photos</span>
-                <span class="badge bg-secondary"><?= count($attachments) ?> Files</span>
+                <span class="badge bg-secondary"><?= $totalFilesCount ?> Files</span>
             </div>
             <div class="card-body">
-                <?php if (empty($attachments)): ?>
+                <?php if ($totalFilesCount === 0): ?>
                     <div class="text-center text-secondary py-4">No attachments uploaded yet for this asset.</div>
                 <?php else: ?>
                     <div class="row g-3">
+                        <?php if ($hasPoInvoice): ?>
+                            <div class="col-12 col-sm-6 col-xl-4">
+                                <div class="card h-100 border-primary-subtle bg-primary-subtle bg-opacity-10">
+                                    <?php if (str_starts_with((string)($a['po_attachment_mime'] ?? ''), 'image/')): ?>
+                                        <a href="<?= url('attachment', ['id' => $a['po_attachment_id']]) ?>" target="_blank">
+                                            <img src="<?= url('attachment', ['id' => $a['po_attachment_id']]) ?>" class="card-img-top" style="height: 140px; object-fit: cover;" alt="<?= e($a['po_attachment_name'] ?? 'PO Invoice') ?>">
+                                        </a>
+                                    <?php else: ?>
+                                        <div class="d-flex align-items-center justify-content-center bg-light text-primary" style="height: 140px;">
+                                            <span class="fs-1 font-monospace">PDF</span>
+                                        </div>
+                                    <?php endif; ?>
+                                    <div class="card-body p-2 d-flex flex-column justify-content-between">
+                                        <div>
+                                            <span class="badge text-bg-primary mb-1">Linked PO Invoice (<?= e($a['po_number'] ?? 'PO') ?>)</span>
+                                            <div class="small fw-bold text-truncate" title="<?= e($a['po_attachment_name'] ?? 'PO Invoice') ?>"><?= e($a['po_attachment_name'] ?? 'PO Invoice') ?></div>
+                                            <div class="text-secondary" style="font-size: 0.75rem;"><?= round(((int)($a['po_attachment_size'] ?? 0)) / 1024, 1) ?> KB · <?= e($a['vendor_name'] ?? 'Procurement') ?></div>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
+                                            <a href="<?= url('attachment', ['id' => $a['po_attachment_id']]) ?>" target="_blank" class="btn btn-sm btn-primary">View Invoice</a>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editAssetModal">Change PO</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        <?php endif; ?>
                         <?php foreach ($attachments as $att): ?>
                             <div class="col-12 col-sm-6 col-xl-4">
                                 <div class="card h-100 border">
@@ -633,9 +671,20 @@ $currencyRates = \App\Controllers\SettingsController::getCurrencyRates();
                     <input type="hidden" name="asset_id" value="<?= (int)$a['id'] ?>">
 
                     <div class="row g-3 mb-3">
-                        <div class="col-12">
+                        <div class="col-12 col-md-6">
                             <label class="form-label fw-semibold">Previous / Legacy Asset Tag <span class="text-secondary fw-normal small">(Optional)</span></label>
                             <input class="form-control font-monospace" name="previous_asset_tag" value="<?= e($a['previous_asset_tag'] ?? '') ?>" placeholder="e.g. OLD-IT-0421">
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold">Linked Purchase Order / Invoice <span class="text-secondary fw-normal small">(Optional)</span></label>
+                            <select class="form-select" name="purchase_id">
+                                <option value="">Direct Purchase / None</option>
+                                <?php foreach (($purchases ?? []) as $po): ?>
+                                    <option value="<?= (int)$po['id'] ?>" <?= (int)($a['purchase_id'] ?? 0) === (int)$po['id'] ? 'selected' : '' ?>>
+                                        <?= e($po['po_number']) ?> — <?= e($po['vendor_name'] ?? 'Vendor') ?> (<?= e($po['purchase_date']) ?>)<?= !empty($po['has_invoice']) ? ' [Invoice Attached]' : '' ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
                     </div>
 
