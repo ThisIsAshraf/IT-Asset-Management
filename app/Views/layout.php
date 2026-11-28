@@ -275,6 +275,9 @@
                     <a href="<?= url('purchases') ?>" class="menu-item <?= $activePage === 'purchases' ? 'active' : '' ?>">
                         <i class="bi bi-cart3"></i> Procurement &amp; POs
                     </a>
+                    <a href="<?= url('requisitions-expenses') ?>" class="menu-item <?= $activePage === 'requisitions-expenses' ? 'active' : '' ?>">
+                        <i class="bi bi-receipt-cutoff"></i> Requisitions &amp; Expenses
+                    </a>
                     <a href="<?= url('warranties') ?>" class="menu-item <?= $activePage === 'warranties' ? 'active' : '' ?>">
                         <i class="bi bi-shield-check"></i> Warranties
                     </a>

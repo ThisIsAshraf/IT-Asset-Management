@@ -1,0 +1,818 @@
+<?php
+
+/** @var string $activeTab */
+/** @var array<int, array<string, mixed>> $requisitions */
+/** @var array<int, array<string, mixed>> $expenses */
+/** @var array<int, array<string, mixed>> $employees */
+/** @var array<int, array<string, mixed>> $departments */
+/** @var array<int, array<string, mixed>> $vendors */
+/** @var array<int, array<string, mixed>> $purchaseOrders */
+/** @var array<int, array<string, mixed>> $workOrders */
+/** @var array{name: string, manager: string, department: string} $defaultProfile */
+/** @var float $defaultRate */
+/** @var string $nextReqNumber */
+/** @var string $nextExpNumber */
+/** @var array<string, mixed>|null $editingReq */
+/** @var array<string, mixed>|null $editingExp */
+
+$reqItems = !empty($editingReq['items']) ? $editingReq['items'] : [
+    ['description' => '', 'vendor_name' => '', 'quantity' => '1', 'unit_price' => '', 'currency' => 'BDT'],
+];
+$expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
+    ['expense_date' => date('Y-m-d'), 'description' => '', 'category' => 'Transportation', 'quantity' => '1', 'unit_price' => '', 'currency' => 'BDT'],
+];
+?>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <ul class="nav nav-pills bg-white p-1.5 rounded-3 border shadow-2xs gap-1">
+        <li class="nav-item">
+            <a class="nav-link fw-semibold <?= $activeTab === 'requisitions' ? 'active' : 'text-dark' ?>"
+                href="<?= e(url('requisitions-expenses', ['tab' => 'requisitions'])) ?>">
+                <i class="bi bi-file-earmark-spreadsheet me-1"></i> Requisition Forms (Accounts PO Approval)
+                <span class="badge <?= $activeTab === 'requisitions' ? 'bg-white text-primary' : 'bg-secondary' ?> ms-1"><?= count($requisitions) ?></span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link fw-semibold <?= $activeTab === 'expenses' ? 'active' : 'text-dark' ?>"
+                href="<?= e(url('requisitions-expenses', ['tab' => 'expenses'])) ?>">
+                <i class="bi bi-receipt me-1"></i> Expense Reimbursements (Food / Transport / Supplies)
+                <span class="badge <?= $activeTab === 'expenses' ? 'bg-white text-primary' : 'bg-secondary' ?> ms-1"><?= count($expenses) ?></span>
+            </a>
+        </li>
+    </ul>
+</div>
+
+<?php if ($activeTab === 'requisitions'): ?>
+    <!-- =================================================================== -->
+    <!-- TAB 1: REQUISITION FORM - BD OFFICE                                 -->
+    <!-- =================================================================== -->
+    <div class="card shadow-sm mb-4 border-danger-subtle">
+        <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-danger">
+                    <i class="bi bi-file-earmark-text me-1"></i>
+                    <?= $editingReq ? 'Edit Requisition Form: ' . e($editingReq['req_number']) : 'New Requisition Form — BD Office (For Accounts)' ?>
+                </h6>
+                <small class="text-secondary">Import line items directly from an approved PO or Work Order, or add custom items with live BDT ↔ USD conversion.</small>
+            </div>
+            <?php if ($editingReq): ?>
+                <a href="<?= e(url('requisitions-expenses', ['tab' => 'requisitions'])) ?>" class="btn btn-sm btn-outline-secondary">Cancel Edit</a>
+            <?php endif; ?>
+        </div>
+
+        <form method="post" action="<?= url('requisition-save') ?>" enctype="multipart/form-data">
+            <?= csrf_field() ?>
+            <input type="hidden" name="id" value="<?= (int)($editingReq['id'] ?? 0) ?>">
+
+            <div class="card-body">
+                <!-- 1-Click Import From PO or Work Order -->
+                <div class="p-3 rounded-3 bg-light border mb-4">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-12 col-md-5">
+                            <label class="form-label fw-bold small mb-1"><i class="bi bi-magic text-primary me-1"></i>Auto-Fill From Existing Purchase Order</label>
+                            <div class="input-group input-group-sm">
+                                <select class="form-select" id="importPoSelect">
+                                    <option value="">-- Select Purchase Order (PO) --</option>
+                                    <?php foreach ($purchaseOrders as $po): ?>
+                                        <option value="<?= (int)$po['id'] ?>">
+                                            <?= e($po['po_number']) ?> — <?= e($po['vendor_name'] ?? 'Vendor') ?> (<?= e($po['purchase_date']) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <button type="button" class="btn btn-primary" onclick="importIntoRequisition('po', 'importPoSelect')">Load PO</button>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-5">
+                            <label class="form-label fw-bold small mb-1"><i class="bi bi-file-earmark-richtext text-primary me-1"></i>Or Auto-Fill From Vendor Work Order</label>
+                            <div class="input-group input-group-sm">
+                                <select class="form-select" id="importWoSelect">
+                                    <option value="">-- Select Work Order (WO) --</option>
+                                    <?php foreach ($workOrders as $wo): ?>
+                                        <option value="<?= (int)$wo['id'] ?>">
+                                            <?= e($wo['wo_number']) ?> — <?= e($wo['vendor_company']) ?> (<?= e($wo['wo_date']) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <button type="button" class="btn btn-outline-primary bg-white" onclick="importIntoRequisition('wo', 'importWoSelect')">Load WO</button>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-2">
+                            <label class="form-label fw-semibold small mb-1">Requisition #</label>
+                            <input class="form-control form-control-sm font-monospace fw-bold" name="req_number"
+                                value="<?= e($editingReq['req_number'] ?? $nextReqNumber) ?>" required>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Requestor & Period Details -->
+                <div class="row g-3 mb-4 pb-3 border-bottom">
+                    <div class="col-12 col-md-3">
+                        <label class="form-label fw-semibold small">Requestor Name *</label>
+                        <input class="form-control form-control-sm" name="requestor_name" id="reqRequestorInp" list="empNameList"
+                            value="<?= e($editingReq['requestor_name'] ?? $defaultProfile['name']) ?>"
+                            oninput="autoFillEmployeeMeta(this.value, 'reqManagerInp', 'reqDeptInp')" required>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label fw-semibold small">Manager Name</label>
+                        <input class="form-control form-control-sm" name="manager_name" id="reqManagerInp"
+                            value="<?= e($editingReq['manager_name'] ?? $defaultProfile['manager']) ?>">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label fw-semibold small">Department</label>
+                        <input class="form-control form-control-sm" name="department_name" id="reqDeptInp" list="deptNameList"
+                            value="<?= e($editingReq['department_name'] ?? $defaultProfile['department']) ?>">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label fw-semibold small">Conversion Rate (BDT to USD) *</label>
+                        <input type="number" step="0.01" min="1" class="form-control form-control-sm font-monospace fw-bold"
+                            name="conversion_rate" id="reqRateInp"
+                            value="<?= e((string)($editingReq['conversion_rate'] ?? $defaultRate)) ?>"
+                            oninput="recalcReqTable()" required>
+                    </div>
+
+                    <div class="col-12 col-md-6">
+                        <label class="form-label fw-semibold small">Business Purpose</label>
+                        <input class="form-control form-control-sm" name="business_purpose" id="reqPurposeInp"
+                            value="<?= e($editingReq['business_purpose'] ?? '') ?>" placeholder="e.g. IT Hardware & Office Equipment Procurement">
+                    </div>
+                    <div class="col-4 col-md-2">
+                        <label class="form-label fw-semibold small">Period From</label>
+                        <input type="date" class="form-control form-control-sm" name="period_from" id="reqPeriodFrom"
+                            value="<?= e($editingReq['period_from'] ?? date('Y-m-01')) ?>">
+                    </div>
+                    <div class="col-4 col-md-2">
+                        <label class="form-label fw-semibold small">Period To</label>
+                        <input type="date" class="form-control form-control-sm" name="period_to" id="reqPeriodTo"
+                            value="<?= e($editingReq['period_to'] ?? date('Y-m-d')) ?>">
+                    </div>
+                    <div class="col-4 col-md-2">
+                        <label class="form-label fw-semibold small">Date Submitted *</label>
+                        <input type="date" class="form-control form-control-sm" name="submitted_date"
+                            value="<?= e($editingReq['submitted_date'] ?? date('Y-m-d')) ?>" required>
+                    </div>
+                </div>
+
+                <!-- Requisition Items Table -->
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-bold small text-uppercase text-secondary">Requisition Items</span>
+                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addReqRow()">
+                        <i class="bi bi-plus-circle me-1"></i> Add Item Row
+                    </button>
+                </div>
+
+                <div class="table-responsive mb-3">
+                    <table class="table table-bordered table-sm align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="text-center" style="width: 44px;">No.</th>
+                                <th>Description *</th>
+                                <th style="width: 200px;">Vendor</th>
+                                <th style="width: 85px;">Qty</th>
+                                <th style="width: 120px;">Price / Qty</th>
+                                <th style="width: 85px;">Curr</th>
+                                <th style="width: 120px;" class="text-end">Total (BDT)</th>
+                                <th style="width: 110px;" class="text-end">Total (USD)</th>
+                                <th style="width: 42px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="reqItemsBody">
+                            <?php foreach ($reqItems as $idx => $it): ?>
+                                <tr class="req-row">
+                                    <td class="text-center fw-bold req-sn"><?= $idx + 1 ?></td>
+                                    <td><input class="form-control form-control-sm" name="item_description[]" value="<?= e($it['description'] ?? '') ?>" placeholder="Item description..." required></td>
+                                    <td><input class="form-control form-control-sm req-vendor" name="item_vendor[]" list="vendorNameList" value="<?= e($it['vendor_name'] ?? '') ?>" placeholder="Vendor name"></td>
+                                    <td><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end req-qty" name="item_quantity[]" value="<?= e((string)($it['quantity'] ?? '1')) ?>" oninput="recalcReqTable()"></td>
+                                    <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end req-price" name="item_price[]" value="<?= e((string)($it['unit_price'] ?? '')) ?>" placeholder="0.00" oninput="recalcReqTable()"></td>
+                                    <td>
+                                        <select class="form-select form-select-sm req-curr" name="item_currency[]" onchange="recalcReqTable()">
+                                            <option value="BDT" <?= ($it['currency'] ?? 'BDT') === 'BDT' ? 'selected' : '' ?>>BDT</option>
+                                            <option value="USD" <?= ($it['currency'] ?? '') === 'USD' ? 'selected' : '' ?>>USD</option>
+                                        </select>
+                                    </td>
+                                    <td class="text-end font-monospace small fw-semibold req-bdt-cell">0.00</td>
+                                    <td class="text-end font-monospace small fw-semibold req-usd-cell">0.00</td>
+                                    <td class="text-center">
+                                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeDynamicRow(this, '.req-row', '.req-sn', recalcReqTable)">
+                                            <i class="bi bi-x"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Summary By Vendor + Totals & Cash Advance + Attachments -->
+                <div class="row g-3 align-items-start">
+                    <div class="col-12 col-md-4">
+                        <div class="border rounded p-2.5 bg-light small">
+                            <div class="fw-bold mb-1.5">TOTAL BY VENDOR (USD)</div>
+                            <div id="reqVendorSummaryBox" class="space-y-1 text-secondary">Add items to see vendor breakdown.</div>
+                        </div>
+                        <div class="mt-2">
+                            <label class="form-label fw-semibold small mb-1">Attach Invoices / Estimates (PDF, JPG, PNG)</label>
+                            <input type="file" class="form-control form-control-sm" name="receipt_files[]" multiple accept=".pdf,.jpg,.jpeg,.png,.webp">
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <label class="form-label fw-semibold small">Status</label>
+                        <select class="form-select form-select-sm" name="status">
+                            <?php foreach (['submitted', 'draft', 'approved', 'paid', 'rejected'] as $st): ?>
+                                <option value="<?= $st ?>" <?= ($editingReq['status'] ?? 'submitted') === $st ? 'selected' : '' ?>><?= ucfirst($st) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <table class="table table-sm table-bordered mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>TOTALS</th>
+                                    <th class="text-end">BDT</th>
+                                    <th class="text-end">USD</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td class="fw-semibold">Subtotal</td>
+                                    <td class="text-end font-monospace fw-bold" id="reqSubBdt">0.00</td>
+                                    <td class="text-end font-monospace fw-bold" id="reqSubUsd">0.00</td>
+                                </tr>
+                                <tr>
+                                    <td>Less: Cash Advance (BDT)</td>
+                                    <td>
+                                        <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end font-monospace"
+                                            name="cash_advance_bdt" id="reqAdvBdt"
+                                            value="<?= e((string)($editingReq['cash_advance_bdt'] ?? '0')) ?>" oninput="recalcReqTable()">
+                                    </td>
+                                    <td class="text-end font-monospace text-secondary" id="reqAdvUsd">0.00</td>
+                                </tr>
+                                <tr class="table-danger fw-bold">
+                                    <td>TOTAL AMOUNT</td>
+                                    <td class="text-end font-monospace" id="reqNetBdt">0.00</td>
+                                    <td class="text-end font-monospace" id="reqNetUsd">0.00</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card-footer bg-white py-3 d-flex justify-content-end gap-2">
+                <button type="submit" class="btn btn-sm btn-outline-primary fw-semibold px-3">
+                    <i class="bi bi-save me-1"></i> Save Requisition
+                </button>
+                <button type="submit" name="save_and_print" value="1" class="btn btn-sm btn-danger fw-semibold px-3">
+                    <i class="bi bi-printer-fill me-1"></i> Save &amp; Open A4 Requisition Form
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Saved Requisitions Directory -->
+    <div class="card shadow-sm">
+        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+            <span>Submitted Requisition Forms — BD Office</span>
+            <span class="badge bg-secondary"><?= count($requisitions) ?> Records</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Requisition #</th>
+                        <th>Submitted</th>
+                        <th>Requestor &amp; Dept</th>
+                        <th>Business Purpose</th>
+                        <th class="text-end">Total (BDT)</th>
+                        <th class="text-end">Total (USD)</th>
+                        <th>Status</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($requisitions)): ?>
+                        <tr>
+                            <td colspan="8" class="text-center text-secondary py-4">No requisition forms created yet.</td>
+                        </tr>
+                    <?php endif; ?>
+                    <?php foreach ($requisitions as $r): ?>
+                        <tr>
+                            <td class="font-monospace fw-bold">
+                                <a href="<?= e(url('requisition-print', ['id' => $r['id']])) ?>" target="_blank" class="text-decoration-none"><?= e($r['req_number']) ?></a>
+                                <div class="small text-secondary fw-normal"><?= (int)$r['item_count'] ?> items · <?= (int)$r['file_count'] ?> files</div>
+                            </td>
+                            <td class="text-nowrap small"><?= e($r['submitted_date']) ?></td>
+                            <td>
+                                <div class="fw-semibold"><?= e($r['requestor_name']) ?></div>
+                                <div class="small text-secondary"><?= e($r['department_name'] ?? '—') ?></div>
+                            </td>
+                            <td class="small"><?= e($r['business_purpose'] ?? '—') ?></td>
+                            <td class="text-end font-monospace fw-bold">৳ <?= number_format((float)$r['total_bdt'], 2) ?></td>
+                            <td class="text-end font-monospace fw-bold text-primary">$ <?= number_format((float)$r['total_usd'], 2) ?></td>
+                            <td><span class="badge text-bg-light border text-capitalize"><?= e($r['status']) ?></span></td>
+                            <td class="text-end text-nowrap">
+                                <div class="btn-group btn-group-sm">
+                                    <a href="<?= e(url('requisition-print', ['id' => $r['id']])) ?>" target="_blank" class="btn btn-outline-dark" title="Print A4"><i class="bi bi-printer"></i></a>
+                                    <a href="<?= e(url('requisition-pdf', ['id' => $r['id']])) ?>" class="btn btn-outline-secondary" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+                                    <a href="<?= e(url('requisitions-expenses', ['tab' => 'requisitions', 'edit_req' => $r['id']])) ?>" class="btn btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
+                                    <form method="post" action="<?= url('requisition-delete') ?>" class="d-inline" onsubmit="return confirm('Delete <?= e($r['req_number']) ?>?');">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+                                        <button type="submit" class="btn btn-outline-danger"><i class="bi bi-trash"></i></button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+<?php else: ?>
+    <!-- =================================================================== -->
+    <!-- TAB 2: EXPENSE REIMBURSEMENT FORM                                   -->
+    <!-- =================================================================== -->
+    <div class="card shadow-sm mb-4 border-danger-subtle">
+        <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-danger">
+                    <i class="bi bi-receipt-cutoff me-1"></i>
+                    <?= $editingExp ? 'Edit Expense Claim: ' . e($editingExp['claim_number']) : 'New Expense Reimbursement Form (Food / Transportation / Supplies)' ?>
+                </h6>
+                <small class="text-secondary">Log daily conveyance, food, and office/tech supply expenses with automatic category breakdown and receipt uploads.</small>
+            </div>
+            <?php if ($editingExp): ?>
+                <a href="<?= e(url('requisitions-expenses', ['tab' => 'expenses'])) ?>" class="btn btn-sm btn-outline-secondary">Cancel Edit</a>
+            <?php endif; ?>
+        </div>
+
+        <form method="post" action="<?= url('expense-save') ?>" enctype="multipart/form-data">
+            <?= csrf_field() ?>
+            <input type="hidden" name="id" value="<?= (int)($editingExp['id'] ?? 0) ?>">
+
+            <div class="card-body">
+                <div class="row g-3 mb-4 pb-3 border-bottom">
+                    <div class="col-12 col-md-3">
+                        <label class="form-label fw-semibold small">Employee Name *</label>
+                        <input class="form-control form-control-sm" name="employee_name" id="expEmpInp" list="empNameList"
+                            value="<?= e($editingExp['employee_name'] ?? $defaultProfile['name']) ?>"
+                            oninput="autoFillEmployeeMeta(this.value, 'expManagerInp', 'expDeptInp')" required>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label fw-semibold small">Manager Name</label>
+                        <input class="form-control form-control-sm" name="manager_name" id="expManagerInp"
+                            value="<?= e($editingExp['manager_name'] ?? $defaultProfile['manager']) ?>">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label fw-semibold small">Department</label>
+                        <input class="form-control form-control-sm" name="department_name" id="expDeptInp" list="deptNameList"
+                            value="<?= e($editingExp['department_name'] ?? $defaultProfile['department']) ?>">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="form-label fw-semibold small">Conversion Rate (BDT to USD) *</label>
+                        <input type="number" step="0.01" min="1" class="form-control form-control-sm font-monospace fw-bold"
+                            name="conversion_rate" id="expRateInp"
+                            value="<?= e((string)($editingExp['conversion_rate'] ?? $defaultRate)) ?>"
+                            oninput="recalcExpTable()" required>
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <label class="form-label fw-semibold small">Business Purpose</label>
+                        <input class="form-control form-control-sm" name="business_purpose"
+                            value="<?= e($editingExp['business_purpose'] ?? '') ?>" placeholder="e.g. Vendor visit transportation & working lunch">
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label fw-semibold small">Claim #</label>
+                        <input class="form-control form-control-sm font-monospace fw-bold" name="claim_number"
+                            value="<?= e($editingExp['claim_number'] ?? $nextExpNumber) ?>" required>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label fw-semibold small">Period From</label>
+                        <input type="date" class="form-control form-control-sm" name="period_from"
+                            value="<?= e($editingExp['period_from'] ?? date('Y-m-01')) ?>">
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label fw-semibold small">Period To</label>
+                        <input type="date" class="form-control form-control-sm" name="period_to"
+                            value="<?= e($editingExp['period_to'] ?? date('Y-m-d')) ?>">
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label fw-semibold small">Date Submitted *</label>
+                        <input type="date" class="form-control form-control-sm" name="submitted_date"
+                            value="<?= e($editingExp['submitted_date'] ?? date('Y-m-d')) ?>" required>
+                    </div>
+                </div>
+
+                <!-- Itemized Expenses Table -->
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-bold small text-uppercase text-secondary">Itemized Expenses</span>
+                    <button type="button" class="btn btn-sm btn-outline-primary" onclick="addExpRow()">
+                        <i class="bi bi-plus-circle me-1"></i> Add Expense Line
+                    </button>
+                </div>
+
+                <div class="table-responsive mb-3">
+                    <table class="table table-bordered table-sm align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="width: 130px;">Date *</th>
+                                <th>Description *</th>
+                                <th style="width: 165px;">Category</th>
+                                <th style="width: 80px;">Qty</th>
+                                <th style="width: 115px;">Price / Qty</th>
+                                <th style="width: 80px;">Curr</th>
+                                <th style="width: 115px;" class="text-end">Total (BDT)</th>
+                                <th style="width: 105px;" class="text-end">Total (USD)</th>
+                                <th style="width: 40px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="expItemsBody">
+                            <?php foreach ($expItems as $it): ?>
+                                <tr class="exp-row">
+                                    <td><input type="date" class="form-control form-control-sm" name="item_date[]" value="<?= e($it['expense_date'] ?? date('Y-m-d')) ?>" required></td>
+                                    <td><input class="form-control form-control-sm" name="item_description[]" value="<?= e($it['description'] ?? '') ?>" placeholder="e.g. Uber to vendor / Lunch..." required></td>
+                                    <td>
+                                        <select class="form-select form-select-sm exp-cat" name="item_category[]" onchange="recalcExpTable()">
+                                            <?php foreach (\App\Services\RequisitionExpenseService::EXPENSE_CATEGORIES as $catName): ?>
+                                                <option value="<?= e($catName) ?>" <?= ($it['category'] ?? 'Transportation') === $catName ? 'selected' : '' ?>><?= e($catName) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </td>
+                                    <td><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end exp-qty" name="item_quantity[]" value="<?= e((string)($it['quantity'] ?? '1')) ?>" oninput="recalcExpTable()"></td>
+                                    <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end exp-price" name="item_price[]" value="<?= e((string)($it['unit_price'] ?? '')) ?>" placeholder="0.00" oninput="recalcExpTable()"></td>
+                                    <td>
+                                        <select class="form-select form-select-sm exp-curr" name="item_currency[]" onchange="recalcExpTable()">
+                                            <option value="BDT" <?= ($it['currency'] ?? 'BDT') === 'BDT' ? 'selected' : '' ?>>BDT</option>
+                                            <option value="USD" <?= ($it['currency'] ?? '') === 'USD' ? 'selected' : '' ?>>USD</option>
+                                        </select>
+                                    </td>
+                                    <td class="text-end font-monospace small fw-semibold exp-bdt-cell">0.00</td>
+                                    <td class="text-end font-monospace small fw-semibold exp-usd-cell">0.00</td>
+                                    <td class="text-center">
+                                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeDynamicRow(this, '.exp-row', null, recalcExpTable)">
+                                            <i class="bi bi-x"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Summary By Category + Totals Due + Receipts -->
+                <div class="row g-3 align-items-start">
+                    <div class="col-12 col-md-4">
+                        <div class="border rounded p-2.5 bg-light small">
+                            <div class="fw-bold mb-1.5">SUMMARY BY CATEGORY (USD)</div>
+                            <div id="expCatSummaryBox" class="space-y-1"></div>
+                        </div>
+                        <div class="mt-2">
+                            <label class="form-label fw-semibold small mb-1">Attach Receipts (Photos / PDFs)</label>
+                            <input type="file" class="form-control form-control-sm" name="receipt_files[]" multiple accept=".pdf,.jpg,.jpeg,.png,.webp">
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <label class="form-label fw-semibold small">Claim Status</label>
+                        <select class="form-select form-select-sm" name="status">
+                            <?php foreach (['submitted', 'draft', 'approved', 'reimbursed', 'rejected'] as $st): ?>
+                                <option value="<?= $st ?>" <?= ($editingExp['status'] ?? 'submitted') === $st ? 'selected' : '' ?>><?= ucfirst($st) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+
+                    <div class="col-12 col-md-4">
+                        <table class="table table-sm table-bordered mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>TOTALS</th>
+                                    <th class="text-end">BDT</th>
+                                    <th class="text-end">USD</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td class="fw-semibold">Subtotal</td>
+                                    <td class="text-end font-monospace fw-bold" id="expSubBdt">0.00</td>
+                                    <td class="text-end font-monospace fw-bold" id="expSubUsd">0.00</td>
+                                </tr>
+                                <tr>
+                                    <td>Less: Cash Advance (BDT)</td>
+                                    <td>
+                                        <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end font-monospace"
+                                            name="cash_advance_bdt" id="expAdvBdt"
+                                            value="<?= e((string)($editingExp['cash_advance_bdt'] ?? '0')) ?>" oninput="recalcExpTable()">
+                                    </td>
+                                    <td class="text-end font-monospace text-secondary" id="expAdvUsd">0.00</td>
+                                </tr>
+                                <tr class="table-danger fw-bold">
+                                    <td>TOTAL DUE</td>
+                                    <td class="text-end font-monospace" id="expNetBdt">0.00</td>
+                                    <td class="text-end font-monospace" id="expNetUsd">0.00</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card-footer bg-white py-3 d-flex justify-content-end gap-2">
+                <button type="submit" class="btn btn-sm btn-outline-primary fw-semibold px-3">
+                    <i class="bi bi-save me-1"></i> Save Expense Claim
+                </button>
+                <button type="submit" name="save_and_print" value="1" class="btn btn-sm btn-danger fw-semibold px-3">
+                    <i class="bi bi-printer-fill me-1"></i> Save &amp; Open A4 Reimbursement Form
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Saved Expense Claims Directory -->
+    <div class="card shadow-sm">
+        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+            <span>Submitted Expense Reimbursement Claims</span>
+            <span class="badge bg-secondary"><?= count($expenses) ?> Records</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Claim #</th>
+                        <th>Submitted</th>
+                        <th>Employee &amp; Dept</th>
+                        <th>Business Purpose</th>
+                        <th class="text-end">Total Due (BDT)</th>
+                        <th class="text-end">Total Due (USD)</th>
+                        <th>Status</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($expenses)): ?>
+                        <tr>
+                            <td colspan="8" class="text-center text-secondary py-4">No expense reimbursement claims submitted yet.</td>
+                        </tr>
+                    <?php endif; ?>
+                    <?php foreach ($expenses as $c): ?>
+                        <tr>
+                            <td class="font-monospace fw-bold">
+                                <a href="<?= e(url('expense-print', ['id' => $c['id']])) ?>" target="_blank" class="text-decoration-none"><?= e($c['claim_number']) ?></a>
+                                <div class="small text-secondary fw-normal"><?= (int)$c['item_count'] ?> items · <?= (int)$c['file_count'] ?> receipts</div>
+                            </td>
+                            <td class="text-nowrap small"><?= e($c['submitted_date']) ?></td>
+                            <td>
+                                <div class="fw-semibold"><?= e($c['employee_name']) ?></div>
+                                <div class="small text-secondary"><?= e($c['department_name'] ?? '—') ?></div>
+                            </td>
+                            <td class="small"><?= e($c['business_purpose'] ?? '—') ?></td>
+                            <td class="text-end font-monospace fw-bold">৳ <?= number_format((float)$c['total_due_bdt'], 2) ?></td>
+                            <td class="text-end font-monospace fw-bold text-primary">$ <?= number_format((float)$c['total_due_usd'], 2) ?></td>
+                            <td><span class="badge text-bg-light border text-capitalize"><?= e($c['status']) ?></span></td>
+                            <td class="text-end text-nowrap">
+                                <div class="btn-group btn-group-sm">
+                                    <a href="<?= e(url('expense-print', ['id' => $c['id']])) ?>" target="_blank" class="btn btn-outline-dark" title="Print A4"><i class="bi bi-printer"></i></a>
+                                    <a href="<?= e(url('expense-pdf', ['id' => $c['id']])) ?>" class="btn btn-outline-secondary" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+                                    <a href="<?= e(url('requisitions-expenses', ['tab' => 'expenses', 'edit_exp' => $c['id']])) ?>" class="btn btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
+                                    <form method="post" action="<?= url('expense-delete') ?>" class="d-inline" onsubmit="return confirm('Delete <?= e($c['claim_number']) ?>?');">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="id" value="<?= (int)$c['id'] ?>">
+                                        <button type="submit" class="btn btn-outline-danger"><i class="bi bi-trash"></i></button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+<?php endif; ?>
+
+<datalist id="empNameList">
+    <?php foreach ($employees as $emp): ?>
+        <option value="<?= e($emp['name']) ?>"><?= e($emp['employee_code']) ?> — <?= e($emp['department_name'] ?? '') ?></option>
+    <?php endforeach; ?>
+</datalist>
+<datalist id="deptNameList">
+    <?php foreach ($departments as $d): ?>
+        <option value="<?= e($d['name']) ?>">
+        <?php endforeach; ?>
+</datalist>
+<datalist id="vendorNameList">
+    <?php foreach ($vendors as $v): ?>
+        <option value="<?= e($v['name']) ?>">
+        <?php endforeach; ?>
+</datalist>
+
+<script>
+    const employeeDirectory = <?= json_encode($employees, JSON_UNESCAPED_UNICODE) ?>;
+    const expenseCategories = <?= json_encode(\App\Services\RequisitionExpenseService::EXPENSE_CATEGORIES) ?>;
+
+    function autoFillEmployeeMeta(nameVal, managerInputId, deptInputId) {
+        const clean = (nameVal || '').trim().toLowerCase();
+        const match = employeeDirectory.find(e => (e.name || '').trim().toLowerCase() === clean);
+        if (!match) return;
+        const mInp = document.getElementById(managerInputId);
+        const dInp = document.getElementById(deptInputId);
+        if (mInp && match.manager_name) mInp.value = match.manager_name;
+        if (dInp && match.department_name) dInp.value = match.department_name;
+    }
+
+    function importIntoRequisition(type, selectId) {
+        const sel = document.getElementById(selectId);
+        const id = sel ? sel.value : '';
+        if (!id) return;
+
+        fetch('<?= url('requisition-import-source') ?>&type=' + encodeURIComponent(type) + '&id=' + encodeURIComponent(id))
+            .then(r => r.json())
+            .then(res => {
+                if (!res.ok || !res.data) {
+                    alert(res.error || 'Could not load items.');
+                    return;
+                }
+                const d = res.data;
+                if (d.purpose) document.getElementById('reqPurposeInp').value = d.purpose;
+                if (d.period_date) {
+                    document.getElementById('reqPeriodFrom').value = d.period_date;
+                    document.getElementById('reqPeriodTo').value = d.period_date;
+                }
+                const tbody = document.getElementById('reqItemsBody');
+                tbody.innerHTML = '';
+                (d.items || []).forEach(it => addReqRow(it));
+                recalcReqTable();
+            })
+            .catch(() => alert('Failed to import items from selected record.'));
+    }
+
+    function addReqRow(prefill = {}) {
+        const tbody = document.getElementById('reqItemsBody');
+        if (!tbody) return;
+        const tr = document.createElement('tr');
+        tr.className = 'req-row';
+        const curr = (prefill.currency || 'BDT').toUpperCase();
+        tr.innerHTML = `
+            <td class="text-center fw-bold req-sn">1</td>
+            <td><input class="form-control form-control-sm" name="item_description[]" value="${escapeHtml(prefill.description || '')}" placeholder="Item description..." required></td>
+            <td><input class="form-control form-control-sm req-vendor" name="item_vendor[]" list="vendorNameList" value="${escapeHtml(prefill.vendor_name || '')}" placeholder="Vendor name"></td>
+            <td><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end req-qty" name="item_quantity[]" value="${prefill.quantity || 1}" oninput="recalcReqTable()"></td>
+            <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end req-price" name="item_price[]" value="${prefill.unit_price || ''}" placeholder="0.00" oninput="recalcReqTable()"></td>
+            <td>
+                <select class="form-select form-select-sm req-curr" name="item_currency[]" onchange="recalcReqTable()">
+                    <option value="BDT" ${curr === 'BDT' ? 'selected' : ''}>BDT</option>
+                    <option value="USD" ${curr === 'USD' ? 'selected' : ''}>USD</option>
+                </select>
+            </td>
+            <td class="text-end font-monospace small fw-semibold req-bdt-cell">0.00</td>
+            <td class="text-end font-monospace small fw-semibold req-usd-cell">0.00</td>
+            <td class="text-center">
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeDynamicRow(this, '.req-row', '.req-sn', recalcReqTable)">
+                    <i class="bi bi-x"></i>
+                </button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+        renumberTable('.req-row', '.req-sn');
+        recalcReqTable();
+    }
+
+    function addExpRow() {
+        const tbody = document.getElementById('expItemsBody');
+        if (!tbody) return;
+        const today = new Date().toISOString().slice(0, 10);
+        const opts = expenseCategories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        const tr = document.createElement('tr');
+        tr.className = 'exp-row';
+        tr.innerHTML = `
+            <td><input type="date" class="form-control form-control-sm" name="item_date[]" value="${today}" required></td>
+            <td><input class="form-control form-control-sm" name="item_description[]" placeholder="e.g. Uber to vendor / Lunch..." required></td>
+            <td><select class="form-select form-select-sm exp-cat" name="item_category[]" onchange="recalcExpTable()">${opts}</select></td>
+            <td><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end exp-qty" name="item_quantity[]" value="1" oninput="recalcExpTable()"></td>
+            <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end exp-price" name="item_price[]" placeholder="0.00" oninput="recalcExpTable()"></td>
+            <td>
+                <select class="form-select form-select-sm exp-curr" name="item_currency[]" onchange="recalcExpTable()">
+                    <option value="BDT" selected>BDT</option>
+                    <option value="USD">USD</option>
+                </select>
+            </td>
+            <td class="text-end font-monospace small fw-semibold exp-bdt-cell">0.00</td>
+            <td class="text-end font-monospace small fw-semibold exp-usd-cell">0.00</td>
+            <td class="text-center">
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeDynamicRow(this, '.exp-row', null, recalcExpTable)">
+                    <i class="bi bi-x"></i>
+                </button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    }
+
+    function removeDynamicRow(btn, rowSelector, snSelector, recalcFn) {
+        if (document.querySelectorAll(rowSelector).length <= 1) return;
+        btn.closest('tr').remove();
+        if (snSelector) renumberTable(rowSelector, snSelector);
+        if (recalcFn) recalcFn();
+    }
+
+    function renumberTable(rowSelector, snSelector) {
+        document.querySelectorAll(rowSelector).forEach((r, i) => {
+            const sn = r.querySelector(snSelector);
+            if (sn) sn.textContent = String(i + 1);
+        });
+    }
+
+    function recalcReqTable() {
+        const rate = Math.max(0.01, parseFloat(document.getElementById('reqRateInp')?.value || '122.90') || 122.90);
+        let subBdt = 0,
+            subUsd = 0;
+        const vendorMap = {};
+
+        document.querySelectorAll('.req-row').forEach(row => {
+            const qty = parseFloat(row.querySelector('.req-qty')?.value || '0') || 0;
+            const price = parseFloat(row.querySelector('.req-price')?.value || '0') || 0;
+            const curr = row.querySelector('.req-curr')?.value || 'BDT';
+            const vendor = (row.querySelector('.req-vendor')?.value || '').trim() || 'Other / No Vendor';
+            const raw = qty * price;
+            const bdt = curr === 'USD' ? raw * rate : raw;
+            const usd = curr === 'USD' ? raw : raw / rate;
+
+            subBdt += bdt;
+            subUsd += usd;
+            vendorMap[vendor] = (vendorMap[vendor] || 0) + usd;
+
+            row.querySelector('.req-bdt-cell').textContent = bdt.toFixed(2);
+            row.querySelector('.req-usd-cell').textContent = usd.toFixed(2);
+        });
+
+        const advBdt = parseFloat(document.getElementById('reqAdvBdt')?.value || '0') || 0;
+        const advUsd = advBdt / rate;
+        document.getElementById('reqSubBdt').textContent = subBdt.toFixed(2);
+        document.getElementById('reqSubUsd').textContent = subUsd.toFixed(2);
+        document.getElementById('reqAdvUsd').textContent = advUsd.toFixed(2);
+        document.getElementById('reqNetBdt').textContent = (subBdt - advBdt).toFixed(2);
+        document.getElementById('reqNetUsd').textContent = (subUsd - advUsd).toFixed(2);
+
+        const box = document.getElementById('reqVendorSummaryBox');
+        if (box) {
+            const entries = Object.entries(vendorMap);
+            box.innerHTML = entries.length ?
+                entries.map(([v, u]) => `<div class="d-flex justify-content-between"><span>${escapeHtml(v)}</span><strong class="font-monospace">$ ${u.toFixed(2)}</strong></div>`).join('') :
+                'Add items to see vendor breakdown.';
+        }
+    }
+
+    function recalcExpTable() {
+        const rate = Math.max(0.01, parseFloat(document.getElementById('expRateInp')?.value || '122.90') || 122.90);
+        let subBdt = 0,
+            subUsd = 0;
+        const catMap = {};
+        expenseCategories.forEach(c => (catMap[c] = 0));
+
+        document.querySelectorAll('.exp-row').forEach(row => {
+            const qty = parseFloat(row.querySelector('.exp-qty')?.value || '0') || 0;
+            const price = parseFloat(row.querySelector('.exp-price')?.value || '0') || 0;
+            const curr = row.querySelector('.exp-curr')?.value || 'BDT';
+            const cat = row.querySelector('.exp-cat')?.value || 'Transportation';
+            const raw = qty * price;
+            const bdt = curr === 'USD' ? raw * rate : raw;
+            const usd = curr === 'USD' ? raw : raw / rate;
+
+            subBdt += bdt;
+            subUsd += usd;
+            catMap[cat] = (catMap[cat] || 0) + usd;
+
+            row.querySelector('.exp-bdt-cell').textContent = bdt.toFixed(2);
+            row.querySelector('.exp-usd-cell').textContent = usd.toFixed(2);
+        });
+
+        const advBdt = parseFloat(document.getElementById('expAdvBdt')?.value || '0') || 0;
+        const advUsd = advBdt / rate;
+        document.getElementById('expSubBdt').textContent = subBdt.toFixed(2);
+        document.getElementById('expSubUsd').textContent = subUsd.toFixed(2);
+        document.getElementById('expAdvUsd').textContent = advUsd.toFixed(2);
+        document.getElementById('expNetBdt').textContent = (subBdt - advBdt).toFixed(2);
+        document.getElementById('expNetUsd').textContent = (subUsd - advUsd).toFixed(2);
+
+        const box = document.getElementById('expCatSummaryBox');
+        if (box) {
+            box.innerHTML = Object.entries(catMap)
+                .map(([c, u]) => `<div class="d-flex justify-content-between"><span>${escapeHtml(c)}</span><strong class="font-monospace">$ ${u.toFixed(2)}</strong></div>`)
+                .join('');
+        }
+    }
+
+    function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, m => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;'
+        } [m]));
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        if (document.getElementById('reqItemsBody')) recalcReqTable();
+        if (document.getElementById('expItemsBody')) recalcExpTable();
+    });
+</script>

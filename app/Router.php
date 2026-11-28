@@ -22,6 +22,7 @@ use App\Controllers\WorkOrderController;
 use App\Services\Exports;
 use App\Services\ImportService;
 use App\Services\UploadService;
+use App\Controllers\RequisitionExpenseController;
 
 final class Router
 {
@@ -98,6 +99,12 @@ final class Router
         'settings-backup-download' => [SettingsController::class, 'downloadBackup'],
         'allocation-forms'         => [AllocationController::class, 'index'],
         'allocation-pdf'           => [AllocationController::class, 'downloadPdf'],
+        'requisitions-expenses'    => [RequisitionExpenseController::class, 'index'],
+        'requisition-print'        => [RequisitionExpenseController::class, 'printRequisition'],
+        'requisition-pdf'          => [RequisitionExpenseController::class, 'downloadRequisitionPdf'],
+        'expense-print'            => [RequisitionExpenseController::class, 'printExpense'],
+        'expense-pdf'              => [RequisitionExpenseController::class, 'downloadExpensePdf'],
+        'requisition-import-source' => [RequisitionExpenseController::class, 'apiImportSource'],
     ];
 
     /**
@@ -185,6 +192,10 @@ final class Router
         'settings-api-update'    => [SettingsController::class, 'updateApiKey'],
         'settings-api-delete'    => [SettingsController::class, 'deleteApiKey'],
         'audit-logs-clear'       => [DashboardReportController::class, 'clearAuditLogs'],
+        'requisition-save'         => [RequisitionExpenseController::class, 'saveRequisition'],
+        'requisition-delete'       => [RequisitionExpenseController::class, 'deleteRequisition'],
+        'expense-save'             => [RequisitionExpenseController::class, 'saveExpense'],
+        'expense-delete'           => [RequisitionExpenseController::class, 'deleteExpense'],
     ];
 
     public static function dispatch(): void
