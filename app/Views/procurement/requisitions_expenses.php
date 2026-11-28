@@ -126,7 +126,7 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
             <div>
                 <h6 class="mb-0 fw-bold text-danger">
                     <i class="bi bi-file-earmark-text me-1"></i>
-                    <?= $editingReq ? 'Edit Requisition Form: ' . e($editingReq['req_number']) : 'New Requisition Form (For Accounts Deptarment)' ?>
+                    <?= $editingReq ? 'Edit Requisition Form: ' . e($editingReq['req_number']) : 'New Requisition Form (For Accounts Department)' ?>
                 </h6>
                 <small class="text-secondary">Search and tick one or multiple Vendor Work Orders / POs to combine items across vendors. Currency converts automatically to <strong><?= e($reqTargetCurr) ?></strong> per branch.</small>
             </div>
