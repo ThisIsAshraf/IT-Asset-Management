@@ -12,8 +12,8 @@ use Throwable;
  *
  * Manages global system configuration, white-label branding, organization ID prefix,
  * selectable base currency & dynamic exchange rates, Requisition/Expense reporting currency,
- * Allocation Form styling/templates, Offboarding Clearance Certificate, Gate Pass & Vendor Work Order
- * customization, and outgoing SMTP mail dispatch.
+ * Allocation Form styling/templates, Offboarding Clearance Certificate, Gate Pass, Vendor Work Order,
+ * Requisition & Expense Claim template styling, and outgoing SMTP mail dispatch.
  */
 final class SettingsController extends BaseController
 {
@@ -39,9 +39,6 @@ final class SettingsController extends BaseController
         'backup'    => ['label' => 'Backup & Recovery',      'icon' => 'bi-database-down'],
     ];
 
-    /**
-     * Resolve global organization prefix for Asset Tags & Employee IDs (e.g., "NSG").
-     */
     public static function getIdPrefix(): string
     {
         $raw   = function_exists('setting') ? (string)setting('org_id_prefix', 'NSG') : 'NSG';
@@ -55,10 +52,6 @@ final class SettingsController extends BaseController
         return $base !== '' ? $base : 'USD';
     }
 
-    /**
-     * Resolve the target HQ reporting currency for Requisitions & Expense Claims.
-     * Falls back to System Base Currency when set to "Follow Base Currency".
-     */
     public static function getRequisitionReportingCurrency(): string
     {
         $override = strtoupper(trim((string)setting('req_reporting_currency', '')));
@@ -178,6 +171,17 @@ final class SettingsController extends BaseController
             'wo_preset_service_intro'     => \App\Services\WorkOrderService::DEFAULT_INTRO_SERVICE,
             'wo_preset_service_terms'     => \App\Services\WorkOrderService::DEFAULT_TERMS_SERVICE,
             'wo_footer_note'              => '',
+            'req_exp_show_logo'           => '1',
+            'req_exp_logo_height'         => '54',
+            'req_exp_accent_color'        => '#8b0000',
+            'req_exp_section_bg'          => '#e5e7eb',
+            'req_exp_total_bg'            => '#f9e6e6',
+            'req_exp_req_title'           => 'REQUISITION FORM',
+            'req_exp_exp_title'           => 'EXPENSE REIMBURSEMENT FORM',
+            'req_exp_sig1_label'          => 'Requestor / Employee Signature & Date',
+            'req_exp_sig2_label'          => 'Manager Approval & Date',
+            'req_exp_sig3_label'          => 'Accounts Verification & Date',
+            'req_exp_footer_note'         => 'Receipts & quotes required for all requisitions and expense claims',
             'app_timezone'                => 'Asia/Dhaka',
             'app_date_format'             => 'Y-m-d',
             'app_time_format'             => 'h:i:s A',
@@ -238,7 +242,6 @@ final class SettingsController extends BaseController
             $apiKeys   = \App\Api\ApiKeyService::listKeys($pdo);
             $apiLogs   = \App\Api\ApiKeyService::recentLogs($pdo, 40);
         } catch (Throwable) {
-            // Migration 2026_11_19_000006 not applied yet
         }
 
         self::view('settings/index', [
@@ -519,6 +522,32 @@ final class SettingsController extends BaseController
             }
         }
 
+        // Section 4F: Requisition & Expense Reimbursement Forms Styling
+        if ($section === 'req_exp' || $section === 'all') {
+            $stmt->execute(['req_exp_show_logo', !empty($_POST['req_exp_show_logo']) ? '1' : '0']);
+            $reLogoH = max(24, min(120, (int)($_POST['req_exp_logo_height'] ?? 54)));
+            $stmt->execute(['req_exp_logo_height', (string)$reLogoH]);
+
+            $reKeys = [
+                'req_exp_accent_color',
+                'req_exp_section_bg',
+                'req_exp_total_bg',
+                'req_exp_req_title',
+                'req_exp_exp_title',
+                'req_exp_sig1_label',
+                'req_exp_sig2_label',
+                'req_exp_sig3_label',
+                'req_exp_footer_note',
+            ];
+            foreach ($reKeys as $k) {
+                $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
+            }
+            if ($section === 'req_exp') {
+                $tab = 'templates';
+                flash('success', 'Requisition & Expense Reimbursement A4 form styling saved.');
+            }
+        }
+
         // Section 4B: Label & Sticker Style Defaults
         if ($section === 'labels' || $section === 'all') {
             $allowedStyles = ['classic', 'hybrid', 'square_qr', 'industrial', 'minimal_logo', 'double_border'];
@@ -631,7 +660,7 @@ final class SettingsController extends BaseController
         }
 
         $redirectParams = ['tab' => $tab];
-        if ($tab === 'templates' && in_array($section, ['reports_pdf', 'allocation', 'clearance', 'gatepass', 'workorder'], true)) {
+        if ($tab === 'templates' && in_array($section, ['reports_pdf', 'allocation', 'clearance', 'gatepass', 'workorder', 'req_exp'], true)) {
             $redirectParams['form'] = $section;
         }
         redirect(url('settings', $redirectParams));

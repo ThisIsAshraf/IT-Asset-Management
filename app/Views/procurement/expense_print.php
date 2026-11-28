@@ -3,7 +3,18 @@
 /** @var array<string, mixed> $claim */
 /** @var bool $isPdfMode */
 $isPdfMode    = $isPdfMode ?? false;
-$logoDataUri  = \App\Services\RequisitionExpenseService::getLogoDataUri();
+$showLogo     = (string)setting('req_exp_show_logo', '1') === '1';
+$logoHeight   = max(24, min(120, (int)setting('req_exp_logo_height', '54')));
+$accentColor  = (string)setting('req_exp_accent_color', '#8b0000') ?: '#8b0000';
+$sectionBg    = (string)setting('req_exp_section_bg', '#e5e7eb') ?: '#e5e7eb';
+$totalBg      = (string)setting('req_exp_total_bg', '#f9e6e6') ?: '#f9e6e6';
+$titlePrefix  = trim((string)setting('req_exp_exp_title', 'EXPENSE REIMBURSEMENT FORM')) ?: 'EXPENSE REIMBURSEMENT FORM';
+$sig1Label    = trim((string)setting('req_exp_sig1_label', 'Requestor / Employee Signature & Date')) ?: 'Requestor / Employee Signature & Date';
+$sig2Label    = trim((string)setting('req_exp_sig2_label', 'Manager Approval & Date')) ?: 'Manager Approval & Date';
+$sig3Label    = trim((string)setting('req_exp_sig3_label', 'Accounts Verification & Date')) ?: 'Accounts Verification & Date';
+$footerPolicy = trim((string)setting('req_exp_footer_note', 'Receipts & quotes required for all requisitions and expense claims'));
+
+$logoDataUri  = $showLogo ? \App\Services\RequisitionExpenseService::getLogoDataUri() : '';
 $companyName  = (string)setting('app_name', 'Noor Staffing Group');
 $branchLabel  = !empty($claim['branch_code']) ? (strtoupper((string)$claim['branch_code']) . ' OFFICE') : 'GLOBAL OFFICE';
 $localCurr    = strtoupper(trim((string)($claim['local_currency'] ?? ($claim['branch_currency'] ?? 'BDT')))) ?: 'BDT';
@@ -18,7 +29,7 @@ $savedFiles   = $claim['attachments'] ?? [];
 
 <head>
     <meta charset="utf-8">
-    <title><?= e($claim['claim_number']) ?> — Expense Reimbursement Form</title>
+    <title><?= e($claim['claim_number']) ?> — <?= e($titlePrefix) ?></title>
     <style>
         @page {
             size: A4 portrait;
@@ -58,18 +69,18 @@ $savedFiles   = $claim['attachments'] ?? [];
             border-radius: 4px;
             text-decoration: none;
             cursor: pointer;
-            border: 1px solid #8b0000;
+            border: 1px solid <?= e($accentColor) ?>;
             display: inline-block;
         }
 
         .btn-primary {
-            background: #8b0000;
+            background: <?= e($accentColor) ?>;
             color: #fff;
         }
 
         .btn-outline {
             background: #fff;
-            color: #8b0000;
+            color: <?= e($accentColor) ?>;
         }
 
         .btn-email {
@@ -105,13 +116,13 @@ $savedFiles   = $claim['attachments'] ?? [];
         .top-header {
             width: 100%;
             border-collapse: collapse;
-            border-bottom: 3px solid #8b0000;
+            border-bottom: 3px solid <?= e($accentColor) ?>;
             padding-bottom: 8px;
             margin-bottom: 8px;
         }
 
         .form-title {
-            color: #8b0000;
+            color: <?= e($accentColor) ?>;
             font-size: 15pt;
             font-weight: 800;
             text-align: right;
@@ -126,8 +137,8 @@ $savedFiles   = $claim['attachments'] ?? [];
         }
 
         .sec-bar {
-            background: #e5e7eb;
-            border-left: 4px solid #8b0000;
+            background: <?= e($sectionBg) ?>;
+            border-left: 4px solid <?= e($accentColor) ?>;
             font-weight: 800;
             font-size: 8.5pt;
             padding: 4px 8px;
@@ -167,7 +178,7 @@ $savedFiles   = $claim['attachments'] ?? [];
         }
 
         .items-tbl th {
-            background: #e5e7eb;
+            background: <?= e($sectionBg) ?>;
             border-top: 1px solid #9ca3af;
             border-bottom: 1.5px solid #4b5563;
             padding: 5px 5px;
@@ -204,7 +215,7 @@ $savedFiles   = $claim['attachments'] ?? [];
 
         .cat-tbl th,
         .totals-tbl th {
-            background: #e5e7eb;
+            background: <?= e($sectionBg) ?>;
             padding: 4px 6px;
             font-size: 8pt;
             text-align: left;
@@ -219,10 +230,10 @@ $savedFiles   = $claim['attachments'] ?? [];
         }
 
         .grand-box td {
-            background: #f9e6e6;
-            border-top: 2px solid #8b0000;
-            border-bottom: 2px solid #8b0000;
-            color: #8b0000;
+            background: <?= e($totalBg) ?>;
+            border-top: 2px solid <?= e($accentColor) ?>;
+            border-bottom: 2px solid <?= e($accentColor) ?>;
+            color: <?= e($accentColor) ?>;
             font-weight: 800;
             font-size: 9pt;
             padding: 6px;
@@ -253,7 +264,7 @@ $savedFiles   = $claim['attachments'] ?? [];
             text-align: center;
             font-size: 7.5pt;
             color: #4b5563;
-            border-bottom: 4px solid #8b0000;
+            border-bottom: 4px solid <?= e($accentColor) ?>;
             padding-bottom: 6px;
         }
 
@@ -283,7 +294,7 @@ $savedFiles   = $claim['attachments'] ?? [];
         }
 
         .modal-hd {
-            background: #8b0000;
+            background: <?= e($accentColor) ?>;
             color: #fff;
             padding: 10px 16px;
             font-weight: 700;
@@ -353,14 +364,14 @@ $savedFiles   = $claim['attachments'] ?? [];
         <table class="top-header">
             <tr>
                 <td style="width: 35%; vertical-align: middle;">
-                    <?php if ($logoDataUri !== ''): ?>
-                        <img src="<?= $logoDataUri ?>" alt="Logo" style="max-height: 54px;">
-                    <?php else: ?>
-                        <div style="background:#8b0000; color:#fff; padding:8px 14px; display:inline-block; font-weight:800; border-radius:4px;"><?= e(strtoupper($companyName)) ?></div>
+                    <?php if ($showLogo && $logoDataUri !== ''): ?>
+                        <img src="<?= $logoDataUri ?>" alt="Logo" style="max-height: <?= $logoHeight ?>px;">
+                    <?php elseif ($showLogo): ?>
+                        <div style="background:<?= e($accentColor) ?>; color:#fff; padding:8px 14px; display:inline-block; font-weight:800; border-radius:4px;"><?= e(strtoupper($companyName)) ?></div>
                     <?php endif; ?>
                 </td>
                 <td style="width: 65%; vertical-align: middle;">
-                    <div class="form-title">EXPENSE REIMBURSEMENT FORM - <?= e($branchLabel) ?></div>
+                    <div class="form-title"><?= e($titlePrefix) ?> - <?= e($branchLabel) ?></div>
                     <div class="form-sub">Ref: <?= e($claim['claim_number']) ?> &middot; Please attach all receipts to this form</div>
                 </td>
             </tr>
@@ -495,19 +506,22 @@ $savedFiles   = $claim['attachments'] ?? [];
         <table class="sig-tbl">
             <tr>
                 <td>
-                    <div class="sig-line">Employee Signature &amp; Date</div>
+                    <div class="sig-line"><?= e($sig1Label) ?></div>
                 </td>
                 <td>
-                    <div class="sig-line">Manager Approval &amp; Date</div>
+                    <div class="sig-line"><?= e($sig2Label) ?></div>
                 </td>
                 <td>
-                    <div class="sig-line">Accounts Verification &amp; Date</div>
+                    <div class="sig-line"><?= e($sig3Label) ?></div>
                 </td>
             </tr>
         </table>
 
         <div class="doc-footer">
-            <em><?= e($companyName) ?> <?= e(ucwords(strtolower($branchLabel))) ?> &nbsp;|&nbsp; Receipts required for all expenses</em>
+            <?php if ($footerPolicy !== ''): ?>
+                <em><?= e($companyName) ?> <?= e(ucwords(strtolower($branchLabel))) ?> &nbsp;|&nbsp; <?= e($footerPolicy) ?></em><br>
+            <?php endif; ?>
+            <strong><?= e(ucwords(strtolower($titlePrefix))) ?> | <?= e($companyName) ?> <?= e(ucwords(strtolower($branchLabel))) ?></strong>
         </div>
     </div>
 

@@ -49,9 +49,14 @@ final class MaintenanceController extends BaseController
     {
         self::requireAuth();
 
-        MaintenanceModel::createTicket(self::db(), $_POST, self::userId());
+        try {
+            $ticketId = MaintenanceModel::createTicket(self::db(), $_POST, self::userId());
+            audit('create_maintenance', 'maintenance', $ticketId, ['asset_id' => (int)($_POST['asset_id'] ?? 0)]);
+            flash('success', "Maintenance ticket #{$ticketId} created and asset moved to maintenance.");
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to create maintenance ticket: ' . $e->getMessage());
+        }
 
-        flash('success', 'Maintenance record created.');
         redirect(url('maintenance'));
     }
 
@@ -65,7 +70,8 @@ final class MaintenanceController extends BaseController
         $ticketId = (int)($_POST['ticket_id'] ?? 0);
         $status   = (string)($_POST['status'] ?? 'in_progress');
         $vendorId = (int)($_POST['vendor_id'] ?? 0) ?: null;
-        $cost     = is_numeric($_POST['cost'] ?? null) ? (float)$_POST['cost'] : null;
+        $cost     = is_numeric($_POST['cost'] ?? null) && $_POST['cost'] !== '' ? (float)$_POST['cost'] : null;
+        $currency = strtoupper(trim((string)($_POST['currency'] ?? SettingsController::getBaseCurrency())));
         $notes    = trim((string)($_POST['notes'] ?? ''));
 
         if ($ticketId <= 0) {
@@ -75,10 +81,10 @@ final class MaintenanceController extends BaseController
         }
 
         try {
-            MaintenanceModel::updateTicket(self::db(), $ticketId, $status, $vendorId, $cost, $notes);
+            MaintenanceModel::updateTicket(self::db(), $ticketId, $status, $vendorId, $cost, $currency, $notes);
 
-            audit('update_maintenance', 'maintenance', $ticketId, ['status' => $status, 'cost' => $cost]);
-            flash('success', 'Maintenance ticket updated.');
+            audit('update_maintenance', 'maintenance', $ticketId, ['status' => $status, 'cost' => $cost, 'currency' => $currency]);
+            flash('success', "Maintenance ticket #{$ticketId} updated.");
         } catch (Throwable $e) {
             flash('danger', 'Failed to update ticket: ' . $e->getMessage());
         }
@@ -120,7 +126,7 @@ final class MaintenanceController extends BaseController
             );
 
             audit('resolve_maintenance', 'maintenance', $ticketId, ['resolution' => $resolution, 'final_cost' => $finalCost]);
-            flash('success', 'Ticket closed. Asset returned to ' . ($resolution === 'irreparable' ? 'retired' : 'available') . ' pool.');
+            flash('success', 'Ticket closed. Asset status updated.');
         } catch (Throwable $e) {
             flash('danger', 'Failed to close ticket: ' . $e->getMessage());
         }

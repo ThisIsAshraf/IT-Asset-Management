@@ -36,7 +36,7 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 # 1. Update OS and enable EPEL + Remi repositories
 sudo dnf update -y
 sudo dnf install -y epel-release
-sudo dnf install -y [https://rpms.remirepo.net/enterprise/remi-release-9.rpm](https://rpms.remirepo.net/enterprise/remi-release-9.rpm)
+sudo dnf install -y https://rpms.remirepo.net/enterprise/remi-release-9.rpm
 sudo dnf module reset php -y
 sudo dnf module enable php:remi-8.2 -y
 
@@ -87,7 +87,7 @@ Install Composer on both RHEL-family and Ubuntu servers so PHP dependencies and 
 
 ```bash
 cd /tmp
-curl -sS [https://getcomposer.org/installer](https://getcomposer.org/installer) -o composer-setup.php
+curl -sS https://getcomposer.org/installer -o composer-setup.php
 sudo php composer-setup.php --install-dir=/usr/local/bin --filename=composer
 rm -f composer-setup.php
 

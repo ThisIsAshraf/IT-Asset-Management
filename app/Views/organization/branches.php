@@ -2,11 +2,17 @@
 
 /** @var array<int, array<string, mixed>> $branches */
 $branches   = $branches ?? [];
+$baseCurr   = \App\Controllers\SettingsController::getBaseCurrency();
 $currencies = array_keys(\App\Controllers\SettingsController::getCurrencyRates());
-foreach (['USD', 'BDT', 'PHP', 'INR', 'EUR', 'GBP'] as $std) {
-    if (!in_array($std, $currencies, true)) {
-        $currencies[] = $std;
+
+foreach ($branches as $br) {
+    $existingIso = strtoupper(trim((string)($br['currency_code'] ?? '')));
+    if ($existingIso !== '' && !in_array($existingIso, $currencies, true)) {
+        $currencies[] = $existingIso;
     }
+}
+if (empty($currencies)) {
+    $currencies = [$baseCurr];
 }
 ?>
 <div class="row g-4">
@@ -25,12 +31,14 @@ foreach (['USD', 'BDT', 'PHP', 'INR', 'EUR', 'GBP'] as $std) {
                             <label class="form-label">Local Currency</label>
                             <select class="form-select font-monospace" name="currency_code">
                                 <?php foreach ($currencies as $iso): ?>
-                                    <option value="<?= e($iso) ?>"><?= e($iso) ?></option>
+                                    <option value="<?= e($iso) ?>" <?= $iso === $baseCurr ? 'selected' : '' ?>><?= e($iso) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
                         <div class="col-12">
-                            <div class="form-text">Used for ID prefixes and automatic Requisition / Expense currency conversion.</div>
+                            <div class="form-text">
+                                Currencies are loaded dynamically from <a href="<?= e(url('settings', ['tab' => 'currency'])) ?>">Site Settings &rarr; Currency &amp; Rates</a>.
+                            </div>
                         </div>
                     </div>
                     <div class="mb-3">
@@ -76,7 +84,7 @@ foreach (['USD', 'BDT', 'PHP', 'INR', 'EUR', 'GBP'] as $std) {
                     </thead>
                     <tbody>
                         <?php foreach ($branches as $b): ?>
-                            <?php $bCurr = strtoupper((string)($b['currency_code'] ?? 'USD')) ?: 'USD'; ?>
+                            <?php $bCurr = strtoupper((string)($b['currency_code'] ?? $baseCurr)) ?: $baseCurr; ?>
                             <tr>
                                 <td><span class="badge text-bg-dark font-monospace"><?= e($b['code']) ?></span></td>
                                 <td class="fw-semibold"><?= e($b['name']) ?></td>
@@ -85,7 +93,7 @@ foreach (['USD', 'BDT', 'PHP', 'INR', 'EUR', 'GBP'] as $std) {
                                     <form method="post" action="<?= url('branch-currency') ?>" class="d-flex align-items-center gap-1">
                                         <?= csrf_field() ?>
                                         <input type="hidden" name="id" value="<?= (int)$b['id'] ?>">
-                                        <select name="currency_code" class="form-select form-select-sm font-monospace" style="width: 84px;" onchange="this.form.submit()">
+                                        <select name="currency_code" class="form-select form-select-sm font-monospace" style="width: 86px;" onchange="this.form.submit()">
                                             <?php foreach ($currencies as $iso): ?>
                                                 <option value="<?= e($iso) ?>" <?= $bCurr === $iso ? 'selected' : '' ?>><?= e($iso) ?></option>
                                             <?php endforeach; ?>
