@@ -297,7 +297,7 @@ final class OrganizationController extends BaseController
     }
 
     /**
-     * Create a new office / branch location (?page=branch-create).
+     * Create a new office / branch location with local currency (?page=branch-create).
      */
     public static function createBranch(): void
     {

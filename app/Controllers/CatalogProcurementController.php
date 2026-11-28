@@ -296,6 +296,7 @@ final class CatalogProcurementController extends BaseController
         fputcsv($out, [
             'Vendor ID',
             'Company Name',
+            'Branch',
             'Category',
             'Status',
             'Account Representative',
@@ -316,6 +317,7 @@ final class CatalogProcurementController extends BaseController
             fputcsv($out, [
                 $v['id'] ?? '',
                 $v['name'] ?? '',
+                $v['branch_code'] ?? 'GLOBAL',
                 ucfirst((string)($v['vendor_type'] ?? 'both')),
                 ((int)($v['is_active'] ?? 1)) === 1 ? 'Active' : 'Inactive',
                 $v['contact_name'] ?? '',
