@@ -58,6 +58,40 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
 $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EUR', 'BDT', 'PHP', 'INR'], array_keys($ratesPerTarget), array_values($branchCurrMap)));
 ?>
 
+<style>
+    .source-picker-list {
+        max-height: 158px;
+        overflow-y: auto;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+    }
+
+    .source-picker-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 10px;
+        border-bottom: 1px solid #f1f5f9;
+        cursor: pointer;
+        transition: background-color 0.12s ease;
+        margin: 0;
+    }
+
+    .source-picker-item:last-child {
+        border-bottom: none;
+    }
+
+    .source-picker-item:hover {
+        background-color: #f8fafc;
+    }
+
+    .source-picker-item.is-checked {
+        background-color: #eff6ff;
+    }
+</style>
+
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <ul class="nav nav-pills bg-white p-1.5 rounded-3 border shadow-2xs gap-1">
         <li class="nav-item">
@@ -94,7 +128,7 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
                     <i class="bi bi-file-earmark-text me-1"></i>
                     <?= $editingReq ? 'Edit Requisition Form: ' . e($editingReq['req_number']) : 'New Requisition Form (For Accounts Approval)' ?>
                 </h6>
-                <small class="text-secondary">Select one or multiple Vendor Work Orders / POs to combine items across vendors. Currency converts automatically to <strong><?= e($reqTargetCurr) ?></strong> per branch.</small>
+                <small class="text-secondary">Search and tick one or multiple Vendor Work Orders / POs to combine items across vendors. Currency converts automatically to <strong><?= e($reqTargetCurr) ?></strong> per branch.</small>
             </div>
             <?php if ($editingReq): ?>
                 <a href="<?= e(url('requisitions-expenses', ['tab' => 'requisitions'])) ?>" class="btn btn-sm btn-outline-secondary">Cancel Edit</a>
@@ -106,64 +140,142 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
             <input type="hidden" name="id" value="<?= (int)($editingReq['id'] ?? 0) ?>">
 
             <div class="card-body">
-                <!-- Multi-Select Import From Work Orders & Purchase Orders -->
+                <!-- Searchable Multi-Select Import From Work Orders & Purchase Orders -->
                 <div class="p-3 rounded-3 bg-light border mb-4">
                     <div class="row g-3 align-items-start">
+                        <!-- Work Orders Searchable Picker -->
                         <div class="col-12 col-lg-5">
-                            <label class="form-label fw-bold small mb-1">
-                                <i class="bi bi-file-earmark-richtext text-primary me-1"></i>Import From Vendor Work Orders (Multi-Select)
-                            </label>
-                            <select class="form-select form-select-sm" id="importWoMultiSelect" multiple size="3">
+                            <div class="d-flex justify-content-between align-items-center mb-1.5">
+                                <label class="form-label fw-bold small mb-0">
+                                    <i class="bi bi-file-earmark-richtext text-primary me-1"></i>Import From Vendor Work Orders
+                                </label>
+                                <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle" id="woSelectedBadge">0 selected</span>
+                            </div>
+
+                            <div class="input-group input-group-sm mb-1.5">
+                                <span class="input-group-text bg-white text-secondary"><i class="bi bi-search"></i></span>
+                                <input type="text" class="form-control" id="woPickerSearch"
+                                    placeholder="Search WO #, vendor, branch, or date..."
+                                    oninput="filterPickerList('woPickerSearch', 'woPickerList')">
+                                <button type="button" class="btn btn-outline-secondary bg-white" onclick="clearPickerSelection('woPickerList', 'woSelectedBadge')">Clear</button>
+                            </div>
+
+                            <div class="source-picker-list" id="woPickerList">
+                                <?php if (empty($workOrders)): ?>
+                                    <div class="p-3 text-center text-secondary small">No Work Orders available.</div>
+                                <?php endif; ?>
                                 <?php foreach ($workOrders as $wo): ?>
-                                    <option value="<?= (int)$wo['id'] ?>">
-                                        <?= e($wo['wo_number']) ?> — <?= e($wo['vendor_company']) ?> (<?= e($wo['wo_date']) ?>)
-                                    </option>
+                                    <?php
+                                    $woHay = strtolower(trim(($wo['wo_number'] ?? '') . ' ' . ($wo['vendor_company'] ?? '') . ' ' . ($wo['branch_code'] ?? 'global') . ' ' . ($wo['wo_date'] ?? '') . ' ' . ($wo['subject'] ?? '')));
+                                    $woAmtLabel = (($wo['wo_mode'] ?? 'priced') === 'unpriced')
+                                        ? 'Pending Quote'
+                                        : (($wo['currency'] ?? 'BDT') . ' ' . number_format((float)($wo['total_amount'] ?? 0), 0));
+                                    ?>
+                                    <label class="source-picker-item" data-search="<?= e($woHay) ?>">
+                                        <div class="d-flex align-items-center gap-2 min-w-0">
+                                            <input type="checkbox" class="form-check-input mt-0 flex-shrink-0" value="<?= (int)$wo['id'] ?>"
+                                                onchange="togglePickerRowHighlight(this, 'woPickerList', 'woSelectedBadge')">
+                                            <div class="min-w-0">
+                                                <div class="d-flex align-items-center gap-1 flex-wrap">
+                                                    <span class="font-monospace fw-bold text-primary small"><?= e($wo['wo_number']) ?></span>
+                                                    <span class="badge text-bg-dark font-monospace" style="font-size: 0.65rem;"><?= e($wo['branch_code'] ?: 'GLOBAL') ?></span>
+                                                    <span class="small fw-semibold text-dark text-truncate"><?= e($wo['vendor_company']) ?></span>
+                                                </div>
+                                                <div class="text-secondary text-truncate" style="font-size: 0.72rem;"><?= e($wo['subject']) ?></div>
+                                            </div>
+                                        </div>
+                                        <div class="text-end flex-shrink-0">
+                                            <div class="font-monospace fw-semibold" style="font-size: 0.74rem;"><?= e($woAmtLabel) ?></div>
+                                            <div class="text-secondary" style="font-size: 0.68rem;"><?= e($wo['wo_date']) ?></div>
+                                        </div>
+                                    </label>
                                 <?php endforeach; ?>
-                            </select>
+                            </div>
+
                             <div class="d-flex justify-content-between align-items-center mt-1.5">
-                                <span class="text-secondary" style="font-size: 0.72rem;">Hold <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> to pick multiple WOs</span>
+                                <span class="text-secondary" style="font-size: 0.72rem;">Tick one or more Work Orders</span>
                                 <div class="btn-group btn-group-sm">
-                                    <button type="button" class="btn btn-primary" onclick="importMultipleSources('wo', 'importWoMultiSelect', true)">Replace Items</button>
-                                    <button type="button" class="btn btn-outline-primary bg-white" onclick="importMultipleSources('wo', 'importWoMultiSelect', false)">+ Append Items</button>
+                                    <button type="button" class="btn btn-primary" onclick="importCheckedSources('wo', 'woPickerList', true)">Replace Items</button>
+                                    <button type="button" class="btn btn-outline-primary bg-white" onclick="importCheckedSources('wo', 'woPickerList', false)">+ Append Items</button>
                                 </div>
                             </div>
                         </div>
 
+                        <!-- Purchase Orders Searchable Picker -->
                         <div class="col-12 col-lg-5">
-                            <label class="form-label fw-bold small mb-1">
-                                <i class="bi bi-magic text-primary me-1"></i>Or Import From Purchase Orders (Multi-Select)
-                            </label>
-                            <select class="form-select form-select-sm" id="importPoMultiSelect" multiple size="3">
+                            <div class="d-flex justify-content-between align-items-center mb-1.5">
+                                <label class="form-label fw-bold small mb-0">
+                                    <i class="bi bi-cart-check text-primary me-1"></i>Or Import From Purchase Orders
+                                </label>
+                                <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle" id="poSelectedBadge">0 selected</span>
+                            </div>
+
+                            <div class="input-group input-group-sm mb-1.5">
+                                <span class="input-group-text bg-white text-secondary"><i class="bi bi-search"></i></span>
+                                <input type="text" class="form-control" id="poPickerSearch"
+                                    placeholder="Search PO #, vendor, branch, or date..."
+                                    oninput="filterPickerList('poPickerSearch', 'poPickerList')">
+                                <button type="button" class="btn btn-outline-secondary bg-white" onclick="clearPickerSelection('poPickerList', 'poSelectedBadge')">Clear</button>
+                            </div>
+
+                            <div class="source-picker-list" id="poPickerList">
+                                <?php if (empty($purchaseOrders)): ?>
+                                    <div class="p-3 text-center text-secondary small">No Purchase Orders available.</div>
+                                <?php endif; ?>
                                 <?php foreach ($purchaseOrders as $po): ?>
-                                    <option value="<?= (int)$po['id'] ?>">
-                                        <?= e($po['po_number']) ?> — <?= e($po['vendor_name'] ?? 'Vendor') ?> (<?= e($po['purchase_date']) ?>)
-                                    </option>
+                                    <?php
+                                    $poHay = strtolower(trim(($po['po_number'] ?? '') . ' ' . ($po['vendor_name'] ?? '') . ' ' . ($po['branch_code'] ?? 'global') . ' ' . ($po['purchase_date'] ?? '')));
+                                    $poAmtLabel = !empty($po['total_amount'])
+                                        ? (($po['currency'] ?? 'BDT') . ' ' . number_format((float)$po['total_amount'], 0))
+                                        : '—';
+                                    ?>
+                                    <label class="source-picker-item" data-search="<?= e($poHay) ?>">
+                                        <div class="d-flex align-items-center gap-2 min-w-0">
+                                            <input type="checkbox" class="form-check-input mt-0 flex-shrink-0" value="<?= (int)$po['id'] ?>"
+                                                onchange="togglePickerRowHighlight(this, 'poPickerList', 'poSelectedBadge')">
+                                            <div class="min-w-0">
+                                                <div class="d-flex align-items-center gap-1 flex-wrap">
+                                                    <span class="font-monospace fw-bold text-primary small"><?= e($po['po_number'] ?: ('PO-' . $po['id'])) ?></span>
+                                                    <span class="badge text-bg-dark font-monospace" style="font-size: 0.65rem;"><?= e($po['branch_code'] ?: 'GLOBAL') ?></span>
+                                                </div>
+                                                <div class="small fw-semibold text-dark text-truncate"><?= e($po['vendor_name'] ?? 'Direct / Unspecified') ?></div>
+                                            </div>
+                                        </div>
+                                        <div class="text-end flex-shrink-0">
+                                            <div class="font-monospace fw-semibold" style="font-size: 0.74rem;"><?= e($poAmtLabel) ?></div>
+                                            <div class="text-secondary" style="font-size: 0.68rem;"><?= e($po['purchase_date']) ?></div>
+                                        </div>
+                                    </label>
                                 <?php endforeach; ?>
-                            </select>
+                            </div>
+
                             <div class="d-flex justify-content-between align-items-center mt-1.5">
-                                <span class="text-secondary" style="font-size: 0.72rem;">Hold <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> to pick multiple POs</span>
+                                <span class="text-secondary" style="font-size: 0.72rem;">Tick one or more Purchase Orders</span>
                                 <div class="btn-group btn-group-sm">
-                                    <button type="button" class="btn btn-primary" onclick="importMultipleSources('po', 'importPoMultiSelect', true)">Replace Items</button>
-                                    <button type="button" class="btn btn-outline-primary bg-white" onclick="importMultipleSources('po', 'importPoMultiSelect', false)">+ Append Items</button>
+                                    <button type="button" class="btn btn-primary" onclick="importCheckedSources('po', 'poPickerList', true)">Replace Items</button>
+                                    <button type="button" class="btn btn-outline-primary bg-white" onclick="importCheckedSources('po', 'poPickerList', false)">+ Append Items</button>
                                 </div>
                             </div>
                         </div>
 
+                        <!-- Requisition # & Office / Branch -->
                         <div class="col-12 col-lg-2">
-                            <label class="form-label fw-semibold small mb-1">Requisition #</label>
-                            <input class="form-control form-control-sm font-monospace fw-bold mb-2" name="req_number"
-                                value="<?= e($editingReq['req_number'] ?? $nextReqNumber) ?>" required>
+                            <div class="bg-white border rounded p-2.5 h-100">
+                                <label class="form-label fw-semibold small mb-1">Requisition #</label>
+                                <input class="form-control form-control-sm font-monospace fw-bold mb-2.5" name="req_number"
+                                    value="<?= e($editingReq['req_number'] ?? $nextReqNumber) ?>" required>
 
-                            <label class="form-label fw-semibold small mb-1">Office / Branch *</label>
-                            <select class="form-select form-select-sm" name="branch_id" id="reqBranchSelect" onchange="onBranchChangeReq()">
-                                <option value="" data-curr="<?= e($reqTargetCurr) ?>">Global / HQ Office (<?= e($reqTargetCurr) ?>)</option>
-                                <?php foreach ($branches as $br): ?>
-                                    <?php $bIso = strtoupper(trim((string)($br['currency_code'] ?? $reqTargetCurr))) ?: $reqTargetCurr; ?>
-                                    <option value="<?= (int)$br['id'] ?>" data-curr="<?= e($bIso) ?>" <?= $reqBranchId === (int)$br['id'] ? 'selected' : '' ?>>
-                                        <?= e($br['code']) ?> — <?= e($br['name']) ?> (<?= e($bIso) ?>)
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
+                                <label class="form-label fw-semibold small mb-1">Office / Branch *</label>
+                                <select class="form-select form-select-sm" name="branch_id" id="reqBranchSelect" onchange="onBranchChangeReq()">
+                                    <option value="" data-curr="<?= e($reqTargetCurr) ?>">Global / HQ (<?= e($reqTargetCurr) ?>)</option>
+                                    <?php foreach ($branches as $br): ?>
+                                        <?php $bIso = strtoupper(trim((string)($br['currency_code'] ?? $reqTargetCurr))) ?: $reqTargetCurr; ?>
+                                        <option value="<?= (int)$br['id'] ?>" data-curr="<?= e($bIso) ?>" <?= $reqBranchId === (int)$br['id'] ? 'selected' : '' ?>>
+                                            <?= e($br['code']) ?> — <?= e($br['name']) ?> (<?= e($bIso) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -346,9 +458,20 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
 
     <!-- Saved Requisitions Directory -->
     <div class="card shadow-sm">
-        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-            <span>Submitted Requisition Forms</span>
-            <span class="badge bg-secondary"><?= count($requisitions) ?> Records</span>
+        <div class="card-header bg-white py-2.5 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <span class="fw-bold">Submitted Requisition Forms</span>
+                <span class="badge bg-secondary" id="reqDirBadge"><?= count($requisitions) ?> Records</span>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <input type="text" class="form-control form-control-sm" id="reqDirSearch" placeholder="Search REQ #, requestor, purpose..." oninput="reqDirPager.go(1)" style="width: 220px;">
+                <select class="form-select form-select-sm" id="reqDirPerPage" onchange="reqDirPager.go(1)" style="width: 110px;">
+                    <option value="10" selected>10 / page</option>
+                    <option value="25">25 / page</option>
+                    <option value="50">50 / page</option>
+                    <option value="all">Show All</option>
+                </select>
+            </div>
         </div>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
@@ -375,8 +498,9 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
                         <?php
                         $rCurr = strtoupper((string)($r['local_currency'] ?? ($r['branch_currency'] ?? $targetCurrency))) ?: $targetCurrency;
                         $rTgt  = strtoupper((string)($r['target_currency'] ?? 'USD')) ?: 'USD';
+                        $rHay  = strtolower(trim(($r['req_number'] ?? '') . ' ' . ($r['branch_code'] ?? '') . ' ' . ($r['requestor_name'] ?? '') . ' ' . ($r['department_name'] ?? '') . ' ' . ($r['business_purpose'] ?? '')));
                         ?>
-                        <tr>
+                        <tr class="req-dir-row" data-search="<?= e($rHay) ?>">
                             <td class="font-monospace fw-bold">
                                 <a href="<?= e(url('requisition-print', ['id' => $r['id']])) ?>" class="text-decoration-none"><?= e($r['req_number']) ?></a>
                                 <div class="small text-secondary fw-normal"><?= (int)$r['item_count'] ?> items · <?= (int)$r['file_count'] ?> files</div>
@@ -416,6 +540,7 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
                 </tbody>
             </table>
         </div>
+        <div class="card-footer bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2 small" id="reqDirFooter"></div>
     </div>
 
 <?php else: ?>
@@ -641,9 +766,20 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
 
     <!-- Saved Expense Claims Directory -->
     <div class="card shadow-sm">
-        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-            <span>Submitted Expense Reimbursement Claims</span>
-            <span class="badge bg-secondary"><?= count($expenses) ?> Records</span>
+        <div class="card-header bg-white py-2.5 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <span class="fw-bold">Submitted Expense Reimbursement Claims</span>
+                <span class="badge bg-secondary" id="expDirBadge"><?= count($expenses) ?> Records</span>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <input type="text" class="form-control form-control-sm" id="expDirSearch" placeholder="Search Claim #, employee, purpose..." oninput="expDirPager.go(1)" style="width: 220px;">
+                <select class="form-select form-select-sm" id="expDirPerPage" onchange="expDirPager.go(1)" style="width: 110px;">
+                    <option value="10" selected>10 / page</option>
+                    <option value="25">25 / page</option>
+                    <option value="50">50 / page</option>
+                    <option value="all">Show All</option>
+                </select>
+            </div>
         </div>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
@@ -670,8 +806,9 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
                         <?php
                         $cCurr = strtoupper((string)($c['local_currency'] ?? ($c['branch_currency'] ?? $targetCurrency))) ?: $targetCurrency;
                         $cTgt  = strtoupper((string)($c['target_currency'] ?? 'USD')) ?: 'USD';
+                        $cHay  = strtolower(trim(($c['claim_number'] ?? '') . ' ' . ($c['branch_code'] ?? '') . ' ' . ($c['employee_name'] ?? '') . ' ' . ($c['department_name'] ?? '') . ' ' . ($c['business_purpose'] ?? '')));
                         ?>
-                        <tr>
+                        <tr class="exp-dir-row" data-search="<?= e($cHay) ?>">
                             <td class="font-monospace fw-bold">
                                 <a href="<?= e(url('expense-print', ['id' => $c['id']])) ?>" class="text-decoration-none"><?= e($c['claim_number']) ?></a>
                                 <div class="small text-secondary fw-normal"><?= (int)$c['item_count'] ?> items · <?= (int)$c['file_count'] ?> receipts</div>
@@ -711,6 +848,7 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
                 </tbody>
             </table>
         </div>
+        <div class="card-footer bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2 small" id="expDirFooter"></div>
     </div>
 <?php endif; ?>
 
@@ -812,6 +950,103 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
     const expTargetCurrency = <?= json_encode($expTargetCurr) ?>;
     const ratesPerTargetMap = <?= json_encode($ratesPerTarget, JSON_UNESCAPED_UNICODE) ?>;
     const allCurrenciesList = <?= json_encode(array_values($allCurrencyCodes), JSON_UNESCAPED_UNICODE) ?>;
+
+    function filterPickerList(searchInputId, listId) {
+        const q = (document.getElementById(searchInputId)?.value || '').trim().toLowerCase();
+        const list = document.getElementById(listId);
+        if (!list) return;
+        list.querySelectorAll('.source-picker-item').forEach(item => {
+            const hay = item.dataset.search || '';
+            item.classList.toggle('d-none', q !== '' && !hay.includes(q));
+        });
+    }
+
+    function togglePickerRowHighlight(chk, listId, badgeId) {
+        const row = chk.closest('.source-picker-item');
+        if (row) row.classList.toggle('is-checked', chk.checked);
+        updatePickerBadge(listId, badgeId);
+    }
+
+    function updatePickerBadge(listId, badgeId) {
+        const list = document.getElementById(listId);
+        const badge = document.getElementById(badgeId);
+        if (!list || !badge) return;
+        const cnt = list.querySelectorAll('input[type="checkbox"]:checked').length;
+        badge.textContent = cnt + ' selected';
+    }
+
+    function clearPickerSelection(listId, badgeId) {
+        const list = document.getElementById(listId);
+        if (!list) return;
+        list.querySelectorAll('input[type="checkbox"]:checked').forEach(chk => {
+            chk.checked = false;
+            const row = chk.closest('.source-picker-item');
+            if (row) row.classList.remove('is-checked');
+        });
+        updatePickerBadge(listId, badgeId);
+    }
+
+    async function importCheckedSources(type, listId, replaceExisting) {
+        const list = document.getElementById(listId);
+        if (!list) return;
+        const selectedIds = Array.from(list.querySelectorAll('input[type="checkbox"]:checked')).map(c => c.value).filter(Boolean);
+        if (selectedIds.length === 0) {
+            alert('Please tick at least one ' + (type === 'wo' ? 'Work Order' : 'Purchase Order') + ' first.');
+            return;
+        }
+
+        try {
+            const responses = await Promise.all(
+                selectedIds.map(id =>
+                    fetch('<?= url('requisition-import-source') ?>&type=' + encodeURIComponent(type) + '&id=' + encodeURIComponent(id))
+                    .then(r => r.json())
+                )
+            );
+
+            const tbody = document.getElementById('reqItemsBody');
+            if (replaceExisting) {
+                tbody.innerHTML = '';
+            } else {
+                const rows = tbody.querySelectorAll('.req-row');
+                if (rows.length === 1) {
+                    const descVal = (rows[0].querySelector('input[name="item_description[]"]')?.value || '').trim();
+                    if (descVal === '') rows[0].remove();
+                }
+            }
+
+            const refCodes = [];
+            let earliestDate = '';
+            let latestDate = '';
+
+            responses.forEach(res => {
+                if (!res.ok || !res.data) return;
+                const d = res.data;
+                if (d.ref_code) refCodes.push(d.ref_code);
+                if (d.period_date) {
+                    if (!earliestDate || d.period_date < earliestDate) earliestDate = d.period_date;
+                    if (!latestDate || d.period_date > latestDate) latestDate = d.period_date;
+                }
+                (d.items || []).forEach(it => addReqRow(it));
+            });
+
+            const purposeInp = document.getElementById('reqPurposeInp');
+            if (purposeInp && refCodes.length > 0) {
+                const newRefs = 'Procurement per ' + refCodes.join(', ');
+                if (replaceExisting || !purposeInp.value.trim()) {
+                    purposeInp.value = newRefs;
+                } else {
+                    purposeInp.value = purposeInp.value.trim() + ' + ' + refCodes.join(', ');
+                }
+            }
+
+            if (earliestDate) document.getElementById('reqPeriodFrom').value = earliestDate;
+            if (latestDate) document.getElementById('reqPeriodTo').value = latestDate;
+
+            recalcReqTable();
+        } catch (e) {
+            alert('Failed to load selected records.');
+        }
+    }
 
     function openReqExpEmailModal(formType, id, refNum, personName, savedCount) {
         document.getElementById('reModalFormType').value = formType;
@@ -918,68 +1153,6 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
         });
 
         recalcExpTable();
-    }
-
-    async function importMultipleSources(type, selectId, replaceExisting) {
-        const sel = document.getElementById(selectId);
-        if (!sel) return;
-        const selectedIds = Array.from(sel.selectedOptions).map(o => o.value).filter(Boolean);
-        if (selectedIds.length === 0) {
-            alert('Select at least one ' + (type === 'wo' ? 'Work Order' : 'Purchase Order') + ' from the list first.');
-            return;
-        }
-
-        try {
-            const responses = await Promise.all(
-                selectedIds.map(id =>
-                    fetch('<?= url('requisition-import-source') ?>&type=' + encodeURIComponent(type) + '&id=' + encodeURIComponent(id))
-                    .then(r => r.json())
-                )
-            );
-
-            const tbody = document.getElementById('reqItemsBody');
-            if (replaceExisting) {
-                tbody.innerHTML = '';
-            } else {
-                const rows = tbody.querySelectorAll('.req-row');
-                if (rows.length === 1) {
-                    const descVal = (rows[0].querySelector('input[name="item_description[]"]')?.value || '').trim();
-                    if (descVal === '') rows[0].remove();
-                }
-            }
-
-            const refCodes = [];
-            let earliestDate = '';
-            let latestDate = '';
-
-            responses.forEach(res => {
-                if (!res.ok || !res.data) return;
-                const d = res.data;
-                if (d.ref_code) refCodes.push(d.ref_code);
-                if (d.period_date) {
-                    if (!earliestDate || d.period_date < earliestDate) earliestDate = d.period_date;
-                    if (!latestDate || d.period_date > latestDate) latestDate = d.period_date;
-                }
-                (d.items || []).forEach(it => addReqRow(it));
-            });
-
-            const purposeInp = document.getElementById('reqPurposeInp');
-            if (purposeInp && refCodes.length > 0) {
-                const newRefs = 'Procurement per ' + refCodes.join(', ');
-                if (replaceExisting || !purposeInp.value.trim()) {
-                    purposeInp.value = newRefs;
-                } else {
-                    purposeInp.value = purposeInp.value.trim() + ' + ' + refCodes.join(', ');
-                }
-            }
-
-            if (earliestDate) document.getElementById('reqPeriodFrom').value = earliestDate;
-            if (latestDate) document.getElementById('reqPeriodTo').value = latestDate;
-
-            recalcReqTable();
-        } catch (e) {
-            alert('Failed to load selected records.');
-        }
     }
 
     function addReqRow(prefill = {}) {
@@ -1177,6 +1350,62 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
         }
     }
 
+    function createTablePager(rowSelector, searchId, perPageId, badgeId, footerId, singularLabel) {
+        let currentPage = 1;
+
+        function go(page) {
+            const rows = Array.from(document.querySelectorAll(rowSelector));
+            const badge = document.getElementById(badgeId);
+            const footer = document.getElementById(footerId);
+            if (rows.length === 0) {
+                if (footer) footer.innerHTML = '';
+                return;
+            }
+
+            const q = (document.getElementById(searchId)?.value || '').trim().toLowerCase();
+            const perVal = document.getElementById(perPageId)?.value || '10';
+            const matched = rows.filter(r => q === '' || (r.dataset.search || '').includes(q));
+            const total = matched.length;
+            const perPage = perVal === 'all' ? Math.max(1, total) : Math.max(1, parseInt(perVal, 10) || 10);
+            const totalPages = Math.max(1, Math.ceil(total / perPage));
+            currentPage = Math.min(Math.max(1, page || 1), totalPages);
+
+            const startIdx = (currentPage - 1) * perPage;
+            const endIdx = perVal === 'all' ? total : Math.min(total, startIdx + perPage);
+
+            rows.forEach(r => r.classList.add('d-none'));
+            matched.slice(startIdx, endIdx).forEach(r => r.classList.remove('d-none'));
+
+            if (badge) badge.textContent = total + ' ' + singularLabel + (total === 1 ? '' : 's');
+
+            if (footer) {
+                if (total === 0) {
+                    footer.innerHTML = '<span class="text-secondary">No matching records found.</span>';
+                    return;
+                }
+                let btns = '';
+                if (perVal !== 'all' && totalPages > 1) {
+                    btns += `<div class="btn-group btn-group-sm">`;
+                    btns += `<button type="button" class="btn btn-outline-secondary" ${currentPage <= 1 ? 'disabled' : ''} onclick="this.blur(); window.__pagers['${footerId}'].go(${currentPage - 1})">&laquo; Prev</button>`;
+                    for (let p = 1; p <= totalPages; p++) {
+                        if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) {
+                            btns += `<button type="button" class="btn ${p === currentPage ? 'btn-primary' : 'btn-outline-secondary'}" onclick="this.blur(); window.__pagers['${footerId}'].go(${p})">${p}</button>`;
+                        } else if (Math.abs(p - currentPage) === 2) {
+                            btns += `<button type="button" class="btn btn-outline-secondary disabled">…</button>`;
+                        }
+                    }
+                    btns += `<button type="button" class="btn btn-outline-secondary" ${currentPage >= totalPages ? 'disabled' : ''} onclick="this.blur(); window.__pagers['${footerId}'].go(${currentPage + 1})">Next &raquo;</button>`;
+                    btns += `</div>`;
+                }
+                footer.innerHTML = `<span class="text-secondary">Showing <strong>${startIdx + 1}–${endIdx}</strong> of <strong>${total}</strong></span>${btns}`;
+            }
+        }
+
+        return {
+            go
+        };
+    }
+
     function escapeHtml(str) {
         return String(str).replace(/[&<>"']/g, m => ({
             '&': '&amp;',
@@ -1187,8 +1416,27 @@ $allCurrencyCodes = array_unique(array_merge([$targetCurrency, 'USD', 'GBP', 'EU
         } [m]));
     }
 
+    window.__pagers = window.__pagers || {};
+    let reqDirPager = {
+        go: () => {}
+    };
+    let expDirPager = {
+        go: () => {}
+    };
+
     document.addEventListener('DOMContentLoaded', () => {
         if (document.getElementById('reqItemsBody')) recalcReqTable();
         if (document.getElementById('expItemsBody')) recalcExpTable();
+
+        if (document.getElementById('reqDirFooter')) {
+            reqDirPager = createTablePager('.req-dir-row', 'reqDirSearch', 'reqDirPerPage', 'reqDirBadge', 'reqDirFooter', 'Record');
+            window.__pagers['reqDirFooter'] = reqDirPager;
+            reqDirPager.go(1);
+        }
+        if (document.getElementById('expDirFooter')) {
+            expDirPager = createTablePager('.exp-dir-row', 'expDirSearch', 'expDirPerPage', 'expDirBadge', 'expDirFooter', 'Record');
+            window.__pagers['expDirFooter'] = expDirPager;
+            expDirPager.go(1);
+        }
     });
 </script>

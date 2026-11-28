@@ -29,7 +29,7 @@ final class RequisitionExpenseModel
 
     /**
      * Gather all Requisitions, Expense Claims, Branches (with currencies), Employee/Manager lookups,
-     * Vendors, Purchase Orders, and Work Orders for multi-select import.
+     * Vendors, Purchase Orders, and Work Orders for searchable multi-select import.
      *
      * @return array<string, mixed>
      */
@@ -77,18 +77,20 @@ final class RequisitionExpenseModel
         $vendors     = $pdo->query('SELECT id, name, branch_id FROM vendors ORDER BY name ASC')->fetchAll(PDO::FETCH_ASSOC);
 
         $purchaseOrders = $pdo->query('
-            SELECT p.id, p.po_number, p.purchase_date, p.total_amount, p.currency, p.notes, v.name AS vendor_name
+            SELECT p.id, p.po_number, p.purchase_date, p.total_amount, p.currency, p.notes,
+                   v.name AS vendor_name, b.code AS branch_code
             FROM purchases p
             LEFT JOIN vendors v ON v.id = p.vendor_id
+            LEFT JOIN branches b ON b.id = p.branch_id
             ORDER BY p.purchase_date DESC, p.id DESC
-            LIMIT 80
         ')->fetchAll(PDO::FETCH_ASSOC);
 
         $workOrders = $pdo->query('
-            SELECT w.id, w.wo_number, w.wo_date, w.vendor_company, w.subject, w.total_amount, w.currency
+            SELECT w.id, w.wo_number, w.wo_date, w.vendor_company, w.subject, w.wo_mode, w.total_amount, w.currency,
+                   b.code AS branch_code
             FROM work_orders w
+            LEFT JOIN branches b ON b.id = w.branch_id
             ORDER BY w.wo_date DESC, w.id DESC
-            LIMIT 80
         ')->fetchAll(PDO::FETCH_ASSOC);
 
         $uStmt = $pdo->prepare('SELECT name, email FROM users WHERE id = ? LIMIT 1');

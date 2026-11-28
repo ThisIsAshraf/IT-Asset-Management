@@ -488,7 +488,16 @@ foreach ($workOrders as $w) {
     <div class="card-header bg-white py-2.5">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
             <span class="fw-bold">Issued Vendor Work Orders</span>
-            <span class="badge bg-secondary" id="woVisibleCountBadge"><?= $totalWos ?> Work Orders</span>
+            <div class="d-flex align-items-center gap-2">
+                <select class="form-select form-select-sm" id="woPerPageSelect" onchange="renderWorkOrderPage(1)" style="width: 110px;">
+                    <option value="10" selected>10 / page</option>
+                    <option value="25">25 / page</option>
+                    <option value="50">50 / page</option>
+                    <option value="100">100 / page</option>
+                    <option value="all">Show All</option>
+                </select>
+                <span class="badge bg-secondary" id="woVisibleCountBadge"><?= $totalWos ?> Work Orders</span>
+            </div>
         </div>
 
         <div class="row g-2 align-items-center">
@@ -497,11 +506,11 @@ foreach ($workOrders as $w) {
                     <span class="input-group-text bg-light text-secondary"><i class="bi bi-search"></i></span>
                     <input type="text" class="form-control" id="woTableSearchInput"
                         placeholder="Search WO #, vendor, contact, proposal #, or subject..."
-                        oninput="filterWorkOrderRows()">
+                        oninput="renderWorkOrderPage(1)">
                 </div>
             </div>
             <div class="col-4 col-md-3">
-                <select class="form-select form-select-sm" id="woBranchFilter" onchange="filterWorkOrderRows()">
+                <select class="form-select form-select-sm" id="woBranchFilter" onchange="renderWorkOrderPage(1)">
                     <option value="">All Offices / Branches</option>
                     <option value="0">Global / Unassigned</option>
                     <?php foreach ($branches as $br): ?>
@@ -510,14 +519,14 @@ foreach ($workOrders as $w) {
                 </select>
             </div>
             <div class="col-4 col-md-2">
-                <select class="form-select form-select-sm" id="woModeFilter" onchange="filterWorkOrderRows()">
+                <select class="form-select form-select-sm" id="woModeFilter" onchange="renderWorkOrderPage(1)">
                     <option value="">All Modes</option>
                     <option value="priced">Priced</option>
                     <option value="unpriced">Pending Quote</option>
                 </select>
             </div>
             <div class="col-4 col-md-3">
-                <select class="form-select form-select-sm" id="woStatusFilter" onchange="filterWorkOrderRows()">
+                <select class="form-select form-select-sm" id="woStatusFilter" onchange="renderWorkOrderPage(1)">
                     <option value="">All Statuses</option>
                     <option value="issued">Issued</option>
                     <option value="draft">Draft</option>
@@ -562,7 +571,8 @@ foreach ($workOrders as $w) {
                             ($w['vendor_company'] ?? '') . ' ' .
                             ($w['recipient_name'] ?? '') . ' ' .
                             ($w['reference_proposal'] ?? '') . ' ' .
-                            ($w['subject'] ?? '')
+                            ($w['subject'] ?? '') . ' ' .
+                            ($w['wo_date'] ?? '')
                     ));
                     ?>
                     <tr class="wo-directory-row"
@@ -686,6 +696,7 @@ foreach ($workOrders as $w) {
             </tbody>
         </table>
     </div>
+    <div class="card-footer bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2 small" id="woPaginationFooter"></div>
 </div>
 
 <!-- Modal: Send Work Order / Quote via Email with CC, BCC & Additional Attachments -->
@@ -774,6 +785,7 @@ foreach ($workOrders as $w) {
     const defaultSenderName = <?= json_encode($defaultSigName ?: setting('app_name', 'IT Procurement Desk'), JSON_UNESCAPED_UNICODE) ?>;
     const orgDisplayName = <?= json_encode(setting('app_name', 'Noor Staffing Group'), JSON_UNESCAPED_UNICODE) ?>;
     let wordsTimer = null;
+    let currentWoPage = 1;
 
     function toggleWoBuilder(show) {
         const card = document.getElementById('woComposerCard');
@@ -1028,31 +1040,70 @@ foreach ($workOrders as $w) {
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 
-    function filterWorkOrderRows() {
+    function renderWorkOrderPage(page) {
+        const rows = Array.from(document.querySelectorAll('.wo-directory-row'));
+        const footer = document.getElementById('woPaginationFooter');
+        const badge = document.getElementById('woVisibleCountBadge');
+        if (rows.length === 0) {
+            if (footer) footer.innerHTML = '';
+            return;
+        }
+
         const q = (document.getElementById('woTableSearchInput')?.value || '').trim().toLowerCase();
         const branch = (document.getElementById('woBranchFilter')?.value || '').trim();
         const mode = (document.getElementById('woModeFilter')?.value || '').trim().toLowerCase();
         const st = (document.getElementById('woStatusFilter')?.value || '').trim().toLowerCase();
+        const perVal = document.getElementById('woPerPageSelect')?.value || '10';
 
-        let shown = 0;
-        document.querySelectorAll('.wo-directory-row').forEach(row => {
+        const matched = rows.filter(row => {
             const hay = row.dataset.search || '';
             const rBr = row.dataset.branch || '';
             const rMode = row.dataset.mode || '';
             const rSt = row.dataset.status || '';
-            const ok = (q === '' || hay.includes(q)) &&
+            return (q === '' || hay.includes(q)) &&
                 (branch === '' || rBr === branch) &&
                 (mode === '' || rMode === mode) &&
                 (st === '' || rSt === st);
-            row.classList.toggle('d-none', !ok);
-            if (ok) shown++;
         });
 
-        const badge = document.getElementById('woVisibleCountBadge');
-        if (badge) badge.textContent = shown + ' Work Order' + (shown === 1 ? '' : 's');
+        const total = matched.length;
+        const perPage = perVal === 'all' ? Math.max(1, total) : Math.max(1, parseInt(perVal, 10) || 10);
+        const totalPages = Math.max(1, Math.ceil(total / perPage));
+        currentWoPage = Math.min(Math.max(1, page || 1), totalPages);
+
+        const startIdx = (currentWoPage - 1) * perPage;
+        const endIdx = perVal === 'all' ? total : Math.min(total, startIdx + perPage);
+
+        rows.forEach(r => r.classList.add('d-none'));
+        matched.slice(startIdx, endIdx).forEach(r => r.classList.remove('d-none'));
+
+        if (badge) badge.textContent = total + ' Work Order' + (total === 1 ? '' : 's');
+
+        if (footer) {
+            if (total === 0) {
+                footer.innerHTML = '<span class="text-secondary">No Work Orders match the selected filters.</span>';
+                return;
+            }
+            let btns = '';
+            if (perVal !== 'all' && totalPages > 1) {
+                btns += `<div class="btn-group btn-group-sm">`;
+                btns += `<button type="button" class="btn btn-outline-secondary" ${currentWoPage <= 1 ? 'disabled' : ''} onclick="renderWorkOrderPage(${currentWoPage - 1})">&laquo; Prev</button>`;
+                for (let p = 1; p <= totalPages; p++) {
+                    if (p === 1 || p === totalPages || Math.abs(p - currentWoPage) <= 1) {
+                        btns += `<button type="button" class="btn ${p === currentWoPage ? 'btn-primary' : 'btn-outline-secondary'}" onclick="renderWorkOrderPage(${p})">${p}</button>`;
+                    } else if (Math.abs(p - currentWoPage) === 2) {
+                        btns += `<button type="button" class="btn btn-outline-secondary disabled">…</button>`;
+                    }
+                }
+                btns += `<button type="button" class="btn btn-outline-secondary" ${currentWoPage >= totalPages ? 'disabled' : ''} onclick="renderWorkOrderPage(${currentWoPage + 1})">Next &raquo;</button>`;
+                btns += `</div>`;
+            }
+            footer.innerHTML = `<span class="text-secondary">Showing <strong>${startIdx + 1}–${endIdx}</strong> of <strong>${total}</strong> Work Orders</span>${btns}`;
+        }
     }
 
     document.addEventListener('DOMContentLoaded', () => {
         recalcWoTotals(<?= $formWords === '' ? 'true' : 'false' ?>);
+        renderWorkOrderPage(1);
     });
 </script>

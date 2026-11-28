@@ -86,20 +86,30 @@ if (!in_array($baseCurr, $currencies, true)) {
 
     <div class="col-lg-8">
         <div class="card shadow-sm">
-            <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="card-header bg-white py-2.5 d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex align-items-center gap-2">
                     <span class="fw-bold">Procurement History</span>
                     <span class="badge bg-secondary" id="poVisibleCountBadge"><?= count($purchases) ?> Records</span>
                 </div>
-                <div class="d-flex gap-2">
-                    <select class="form-select form-select-sm" id="poBranchFilter" onchange="filterPurchaseRows()" style="min-width: 170px;">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <select class="form-select form-select-sm" id="poBranchFilter" onchange="renderPurchasePage(1)" style="min-width: 155px;">
                         <option value="">All Offices / Branches</option>
                         <option value="0">Global / Unassigned</option>
                         <?php foreach ($branches as $br): ?>
                             <option value="<?= (int)$br['id'] ?>"><?= e($br['code']) ?> — <?= e($br['name']) ?></option>
                         <?php endforeach; ?>
                     </select>
-                    <input type="text" class="form-control form-control-sm" id="poSearchInput" placeholder="Search PO # or vendor..." oninput="filterPurchaseRows()" style="max-width: 200px;">
+                    <div class="input-group input-group-sm" style="width: 195px;">
+                        <span class="input-group-text bg-light text-secondary"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control" id="poSearchInput" placeholder="Search PO #, vendor..." oninput="renderPurchasePage(1)">
+                    </div>
+                    <select class="form-select form-select-sm" id="poPerPageSelect" onchange="renderPurchasePage(1)" style="width: 105px;">
+                        <option value="10" selected>10 / page</option>
+                        <option value="25">25 / page</option>
+                        <option value="50">50 / page</option>
+                        <option value="100">100 / page</option>
+                        <option value="all">Show All</option>
+                    </select>
                 </div>
             </div>
             <div class="table-responsive">
@@ -125,7 +135,7 @@ if (!in_array($baseCurr, $currencies, true)) {
                         <?php foreach ($purchases as $p): ?>
                             <?php
                             $pBranch = (int)($p['branch_id'] ?? 0);
-                            $pSearch = strtolower(trim(($p['po_number'] ?? '') . ' ' . ($p['vendor_name'] ?? '') . ' ' . ($p['branch_code'] ?? '')));
+                            $pSearch = strtolower(trim(($p['po_number'] ?? '') . ' ' . ($p['vendor_name'] ?? '') . ' ' . ($p['branch_code'] ?? '') . ' ' . ($p['purchase_date'] ?? '') . ' ' . ($p['notes'] ?? '')));
                             ?>
                             <tr class="po-history-row" data-branch="<?= $pBranch ?>" data-search="<?= e($pSearch) ?>">
                                 <td class="fw-bold font-monospace"><?= e($p['po_number'] ?? 'N/A') ?></td>
@@ -154,6 +164,7 @@ if (!in_array($baseCurr, $currencies, true)) {
                     </tbody>
                 </table>
             </div>
+            <div class="card-footer bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2 small" id="poPaginationFooter"></div>
         </div>
     </div>
 </div>
@@ -247,6 +258,8 @@ if (!in_array($baseCurr, $currencies, true)) {
 <?php endforeach; ?>
 
 <script>
+    let currentPoPage = 1;
+
     function syncPoBranchCurrency(sel, targetId) {
         const opt = sel.options[sel.selectedIndex];
         const curr = (opt && opt.dataset && opt.dataset.curr) ? opt.dataset.curr : '';
@@ -256,20 +269,60 @@ if (!in_array($baseCurr, $currencies, true)) {
         }
     }
 
-    function filterPurchaseRows() {
+    function renderPurchasePage(page) {
+        const rows = Array.from(document.querySelectorAll('.po-history-row'));
+        const footer = document.getElementById('poPaginationFooter');
+        const badge = document.getElementById('poVisibleCountBadge');
+        if (rows.length === 0) {
+            if (footer) footer.innerHTML = '';
+            return;
+        }
+
         const branch = (document.getElementById('poBranchFilter')?.value || '').trim();
         const q = (document.getElementById('poSearchInput')?.value || '').trim().toLowerCase();
-        let shown = 0;
+        const perVal = document.getElementById('poPerPageSelect')?.value || '10';
 
-        document.querySelectorAll('.po-history-row').forEach(row => {
+        const matched = rows.filter(row => {
             const rBr = row.dataset.branch || '';
             const hay = row.dataset.search || '';
-            const ok = (branch === '' || rBr === branch) && (q === '' || hay.includes(q));
-            row.classList.toggle('d-none', !ok);
-            if (ok) shown++;
+            return (branch === '' || rBr === branch) && (q === '' || hay.includes(q));
         });
 
-        const badge = document.getElementById('poVisibleCountBadge');
-        if (badge) badge.textContent = shown + ' Record' + (shown === 1 ? '' : 's');
+        const total = matched.length;
+        const perPage = perVal === 'all' ? Math.max(1, total) : Math.max(1, parseInt(perVal, 10) || 10);
+        const totalPages = Math.max(1, Math.ceil(total / perPage));
+        currentPoPage = Math.min(Math.max(1, page || 1), totalPages);
+
+        const startIdx = (currentPoPage - 1) * perPage;
+        const endIdx = perVal === 'all' ? total : Math.min(total, startIdx + perPage);
+
+        rows.forEach(r => r.classList.add('d-none'));
+        matched.slice(startIdx, endIdx).forEach(r => r.classList.remove('d-none'));
+
+        if (badge) badge.textContent = total + ' Record' + (total === 1 ? '' : 's');
+
+        if (footer) {
+            if (total === 0) {
+                footer.innerHTML = '<span class="text-secondary">No purchase orders match the selected filters.</span>';
+                return;
+            }
+            let btns = '';
+            if (perVal !== 'all' && totalPages > 1) {
+                btns += `<div class="btn-group btn-group-sm">`;
+                btns += `<button type="button" class="btn btn-outline-secondary" ${currentPoPage <= 1 ? 'disabled' : ''} onclick="renderPurchasePage(${currentPoPage - 1})">&laquo; Prev</button>`;
+                for (let p = 1; p <= totalPages; p++) {
+                    if (p === 1 || p === totalPages || Math.abs(p - currentPoPage) <= 1) {
+                        btns += `<button type="button" class="btn ${p === currentPoPage ? 'btn-primary' : 'btn-outline-secondary'}" onclick="renderPurchasePage(${p})">${p}</button>`;
+                    } else if (Math.abs(p - currentPoPage) === 2) {
+                        btns += `<button type="button" class="btn btn-outline-secondary disabled">…</button>`;
+                    }
+                }
+                btns += `<button type="button" class="btn btn-outline-secondary" ${currentPoPage >= totalPages ? 'disabled' : ''} onclick="renderPurchasePage(${currentPoPage + 1})">Next &raquo;</button>`;
+                btns += `</div>`;
+            }
+            footer.innerHTML = `<span class="text-secondary">Showing <strong>${startIdx + 1}–${endIdx}</strong> of <strong>${total}</strong> Purchase Orders</span>${btns}`;
+        }
     }
+
+    document.addEventListener('DOMContentLoaded', () => renderPurchasePage(1));
 </script>
