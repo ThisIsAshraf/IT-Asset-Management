@@ -20,20 +20,45 @@ final class RequisitionExpenseService
     ];
 
     /**
-     * Get live BDT-to-USD conversion rate from Settings (fallback 122.90).
+     * Resolve conversion rate from each configured currency to 1 USD
+     * based on the rates configured under Site Settings -> Currency & Rates.
+     *
+     * @return array<string, float> Map of ISO code => units per 1 USD (e.g. ['USD' => 1.0, 'BDT' => 122.90, 'PHP' => 58.20])
      */
-    public static function getDefaultBdtToUsdRate(): float
+    public static function getRatesPerUsd(): array
     {
         $base  = SettingsController::getBaseCurrency();
         $rates = SettingsController::getCurrencyRates();
 
-        if ($base === 'BDT' && !empty($rates['USD']) && (float)$rates['USD'] > 0) {
-            return round(1 / (float)$rates['USD'], 2);
+        $usdFactor = ($base === 'USD') ? 1.0 : (float)($rates['USD'] ?? 0.0);
+        $perUsd    = ['USD' => 1.0];
+
+        foreach ($rates as $iso => $val) {
+            $code = strtoupper(trim((string)$iso));
+            if ($code === 'USD' || (float)$val <= 0) {
+                continue;
+            }
+            if ($base === 'USD') {
+                $perUsd[$code] = round((float)$val, 4);
+            } elseif ($usdFactor > 0) {
+                $perUsd[$code] = round((float)$val / $usdFactor, 4);
+            }
         }
-        if ($base === 'USD' && !empty($rates['BDT']) && (float)$rates['BDT'] > 0) {
-            return round((float)$rates['BDT'], 2);
+
+        if ($base !== 'USD' && $usdFactor > 0) {
+            $perUsd[$base] = round(1 / $usdFactor, 4);
         }
-        return 122.90;
+
+        return $perUsd;
+    }
+
+    /**
+     * Get live BDT-to-USD conversion rate from Settings (fallback 122.90).
+     */
+    public static function getDefaultBdtToUsdRate(): float
+    {
+        $map = self::getRatesPerUsd();
+        return (float)($map['BDT'] ?? 122.90);
     }
 
     public static function nextRequisitionNumber(PDO $pdo, string $dateYmd): string
@@ -95,7 +120,7 @@ final class RequisitionExpenseService
     }
 
     /**
-     * Build binary A4 PDF for Requisition Form - BD Office.
+     * Build binary A4 PDF for Requisition Form.
      *
      * @param array<string, mixed> $req
      */

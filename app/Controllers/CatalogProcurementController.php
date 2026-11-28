@@ -163,6 +163,7 @@ final class CatalogProcurementController extends BaseController
         self::view('catalog/vendors', [
             'vendors'     => CatalogProcurementModel::getAllVendors($pdo),
             'activityMap' => CatalogProcurementModel::getVendorActivityMap($pdo),
+            'branches'    => $pdo->query('SELECT id, code, name, currency_code FROM branches WHERE is_active = 1 ORDER BY name ASC')->fetchAll(),
         ], 'Vendor Directory');
     }
 

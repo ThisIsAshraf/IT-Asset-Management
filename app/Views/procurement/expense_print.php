@@ -9,6 +9,8 @@ $branchLabel  = !empty($claim['branch_code']) ? (strtoupper((string)$claim['bran
 $items        = $claim['items'] ?? [];
 $catTotals    = $claim['category_totals'] ?? [];
 $minRows      = max(14, count($items));
+$localCurr  = strtoupper(trim((string)($req['local_currency'] ?? ($req['branch_currency'] ?? 'BDT')))) ?: 'BDT'; // use $claim in expense_print.php
+$isUsdOnly  = ($localCurr === 'USD');
 ?>
 <!doctype html>
 <html lang="en">

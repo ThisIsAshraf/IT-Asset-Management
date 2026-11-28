@@ -1,7 +1,13 @@
 <?php
 
 /** @var array<int, array<string, mixed>> $branches */
-$branches = $branches ?? [];
+$branches   = $branches ?? [];
+$currencies = array_keys(\App\Controllers\SettingsController::getCurrencyRates());
+foreach (['USD', 'BDT', 'PHP', 'INR', 'EUR', 'GBP'] as $std) {
+    if (!in_array($std, $currencies, true)) {
+        $currencies[] = $std;
+    }
+}
 ?>
 <div class="row g-4">
     <div class="col-12 col-lg-4">
@@ -10,10 +16,22 @@ $branches = $branches ?? [];
             <div class="card-body">
                 <form method="post" action="<?= url('branch-create') ?>">
                     <?= csrf_field() ?>
-                    <div class="mb-3">
-                        <label class="form-label">Branch Code (3-4 Letters)</label>
-                        <input class="form-control text-uppercase" name="code" placeholder="e.g. DHK, NYC, MNL" maxlength="8" required>
-                        <div class="form-text">Used for global Asset &amp; Employee ID prefixes (e.g., NSG-DHK-...).</div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-7">
+                            <label class="form-label">Branch Code (3-4 Letters)</label>
+                            <input class="form-control text-uppercase" name="code" placeholder="e.g. DHK, NYC, MNL" maxlength="8" required>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label">Local Currency</label>
+                            <select class="form-select font-monospace" name="currency_code">
+                                <?php foreach ($currencies as $iso): ?>
+                                    <option value="<?= e($iso) ?>"><?= e($iso) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-text">Used for ID prefixes and automatic Requisition / Expense currency conversion.</div>
+                        </div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Branch Name</label>
@@ -49,6 +67,7 @@ $branches = $branches ?? [];
                             <th>Code</th>
                             <th>Name</th>
                             <th>Location</th>
+                            <th>Local Currency</th>
                             <th>Assets</th>
                             <th>Staff</th>
                             <th>Status</th>
@@ -57,10 +76,22 @@ $branches = $branches ?? [];
                     </thead>
                     <tbody>
                         <?php foreach ($branches as $b): ?>
+                            <?php $bCurr = strtoupper((string)($b['currency_code'] ?? 'USD')) ?: 'USD'; ?>
                             <tr>
                                 <td><span class="badge text-bg-dark font-monospace"><?= e($b['code']) ?></span></td>
                                 <td class="fw-semibold"><?= e($b['name']) ?></td>
                                 <td><?= e($b['city']) ?>, <?= e($b['country']) ?></td>
+                                <td>
+                                    <form method="post" action="<?= url('branch-currency') ?>" class="d-flex align-items-center gap-1">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="id" value="<?= (int)$b['id'] ?>">
+                                        <select name="currency_code" class="form-select form-select-sm font-monospace" style="width: 84px;" onchange="this.form.submit()">
+                                            <?php foreach ($currencies as $iso): ?>
+                                                <option value="<?= e($iso) ?>" <?= $bCurr === $iso ? 'selected' : '' ?>><?= e($iso) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </form>
+                                </td>
                                 <td><span class="badge bg-light text-dark border"><?= $b['asset_count'] ?></span></td>
                                 <td><span class="badge bg-light text-dark border"><?= $b['employee_count'] ?></span></td>
                                 <td>

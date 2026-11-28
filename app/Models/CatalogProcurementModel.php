@@ -13,13 +13,16 @@ use Throwable;
 final class CatalogProcurementModel
 {
     /**
-     * Ensure extended supplier columns exist on `vendors` without breaking older schemas.
+     * Ensure extended supplier & branch columns exist on `vendors` without breaking older schemas.
      */
     public static function ensureVendorColumns(PDO $pdo): void
     {
         $cols = $pdo->query('SHOW COLUMNS FROM vendors')->fetchAll(PDO::FETCH_COLUMN);
+        if (!in_array('branch_id', $cols, true)) {
+            $pdo->exec('ALTER TABLE vendors ADD COLUMN branch_id BIGINT(20) UNSIGNED NULL AFTER name');
+        }
         if (!in_array('vendor_type', $cols, true)) {
-            $pdo->exec("ALTER TABLE vendors ADD COLUMN vendor_type ENUM('supplier','service','both') NOT NULL DEFAULT 'both' AFTER name");
+            $pdo->exec("ALTER TABLE vendors ADD COLUMN vendor_type ENUM('supplier','service','both') NOT NULL DEFAULT 'both' AFTER branch_id");
         }
         if (!in_array('payment_terms', $cols, true)) {
             $pdo->exec("ALTER TABLE vendors ADD COLUMN payment_terms VARCHAR(120) NULL AFTER address");
@@ -125,7 +128,7 @@ final class CatalogProcurementModel
     }
 
     /**
-     * Fetch all vendors along with PO count, Work Order count, Repair Ticket count,
+     * Fetch all vendors along with branch info, PO count, Work Order count, Repair Ticket count,
      * cumulative PO spend, and unconverted active Work Order value.
      *
      * @return array<int, array<string, mixed>>
@@ -134,20 +137,21 @@ final class CatalogProcurementModel
     {
         self::ensureVendorColumns($pdo);
         return $pdo->query("
-            SELECT v.*,
+            SELECT v.*, b.code AS branch_code, b.name AS branch_name,
                    (SELECT COUNT(*) FROM purchases WHERE vendor_id = v.id) AS po_count,
                    (SELECT COALESCE(SUM(total_amount), 0) FROM purchases WHERE vendor_id = v.id) AS po_spend,
                    (SELECT COUNT(*) FROM work_orders WHERE vendor_id = v.id) AS wo_count,
                    (SELECT COALESCE(SUM(total_amount), 0) FROM work_orders WHERE vendor_id = v.id AND purchase_id IS NULL AND status != 'cancelled') AS open_wo_spend,
                    (SELECT COUNT(*) FROM maintenance_records WHERE vendor_id = v.id) AS repair_count
             FROM vendors v
+            LEFT JOIN branches b ON b.id = v.branch_id
             ORDER BY v.is_active DESC, v.name ASC
         ")->fetchAll(PDO::FETCH_ASSOC);
     }
 
     /**
      * Fetch recent Work Orders, Purchase Orders, and Maintenance tickets grouped by vendor ID
-     * for the Vendor 360° Activity modal.
+     * for the Vendor 360 Activity modal.
      *
      * @return array<int, array{work_orders: array<int, array<string, mixed>>, purchases: array<int, array<string, mixed>>, repairs: array<int, array<string, mixed>>}>
      */
@@ -209,6 +213,7 @@ final class CatalogProcurementModel
         self::ensureVendorColumns($pdo);
 
         $name         = trim((string)($input['name'] ?? ''));
+        $branchId     = (int)($input['branch_id'] ?? 0) ?: null;
         $vendorType   = in_array($input['vendor_type'] ?? 'both', ['supplier', 'service', 'both'], true)
             ? (string)$input['vendor_type']
             : 'both';
@@ -222,11 +227,12 @@ final class CatalogProcurementModel
         $notes        = trim((string)($input['notes'] ?? ''));
 
         $stmt = $pdo->prepare('
-            INSERT INTO vendors(name, vendor_type, contact_name, email, phone, address, payment_terms, tax_id, website, notes, is_active, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())
+            INSERT INTO vendors(name, branch_id, vendor_type, contact_name, email, phone, address, payment_terms, tax_id, website, notes, is_active, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())
         ');
         $stmt->execute([
             $name,
+            $branchId,
             $vendorType,
             $contact !== '' ? $contact : null,
             $email !== '' ? $email : null,
@@ -249,6 +255,7 @@ final class CatalogProcurementModel
         self::ensureVendorColumns($pdo);
 
         $name         = trim((string)($input['name'] ?? ''));
+        $branchId     = (int)($input['branch_id'] ?? 0) ?: null;
         $vendorType   = in_array($input['vendor_type'] ?? 'both', ['supplier', 'service', 'both'], true)
             ? (string)$input['vendor_type']
             : 'both';
@@ -264,12 +271,13 @@ final class CatalogProcurementModel
 
         $stmt = $pdo->prepare('
             UPDATE vendors
-            SET name = ?, vendor_type = ?, contact_name = ?, email = ?, phone = ?,
+            SET name = ?, branch_id = ?, vendor_type = ?, contact_name = ?, email = ?, phone = ?,
                 address = ?, payment_terms = ?, tax_id = ?, website = ?, notes = ?, is_active = ?
             WHERE id = ?
         ');
         $stmt->execute([
             $name,
+            $branchId,
             $vendorType,
             $contact !== '' ? $contact : null,
             $email !== '' ? $email : null,
@@ -331,17 +339,19 @@ final class CatalogProcurementModel
     }
 
     /**
-     * @return array{purchases: array<int, array<string, mixed>>, vendors: array<int, array<string, mixed>>}
+     * @return array{purchases: array<int, array<string, mixed>>, vendors: array<int, array<string, mixed>>, branches: array<int, array<string, mixed>>}
      */
     public static function getPurchasesAndVendors(PDO $pdo): array
     {
-        $vendors   = $pdo->query('SELECT id, name FROM vendors ORDER BY name ASC')->fetchAll();
+        $branches  = $pdo->query('SELECT id, code, name, currency_code FROM branches WHERE is_active = 1 ORDER BY name ASC')->fetchAll();
+        $vendors   = $pdo->query('SELECT id, name, branch_id FROM vendors ORDER BY name ASC')->fetchAll();
         $purchases = $pdo->query('
-            SELECT p.*, v.name AS vendor_name, u.name AS user_name,
+            SELECT p.*, v.name AS vendor_name, b.code AS branch_code, b.name AS branch_name, u.name AS user_name,
                    (SELECT COUNT(*) FROM assets WHERE purchase_id = p.id) AS asset_count,
                    (SELECT id FROM attachments WHERE entity_type="purchase" AND entity_id=p.id ORDER BY id DESC LIMIT 1) AS invoice_att_id
             FROM purchases p
             LEFT JOIN vendors v ON v.id = p.vendor_id
+            LEFT JOIN branches b ON b.id = p.branch_id
             LEFT JOIN users u ON u.id = p.created_by
             ORDER BY p.purchase_date DESC, p.id DESC
         ')->fetchAll();
@@ -349,6 +359,7 @@ final class CatalogProcurementModel
         return [
             'purchases' => $purchases,
             'vendors'   => $vendors,
+            'branches'  => $branches,
         ];
     }
 
@@ -360,6 +371,7 @@ final class CatalogProcurementModel
     {
         $defaultCurr  = \function_exists('base_currency') ? \base_currency() : 'BDT';
         $poNumber     = trim((string)($input['po_number'] ?? ''));
+        $branchId     = (int)($input['branch_id'] ?? 0) ?: null;
         $vendorId     = (int)($input['vendor_id'] ?? 0) ?: null;
         $purchaseDate = !empty($input['purchase_date']) ? (string)$input['purchase_date'] : date('Y-m-d');
         $totalAmount  = is_numeric($input['total_amount'] ?? null) ? (float)$input['total_amount'] : null;
@@ -367,11 +379,12 @@ final class CatalogProcurementModel
         $notes        = trim((string)($input['notes'] ?? ''));
 
         $stmt = $pdo->prepare('
-            INSERT INTO purchases(po_number, vendor_id, purchase_date, total_amount, currency, notes, created_by, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+            INSERT INTO purchases(po_number, branch_id, vendor_id, purchase_date, total_amount, currency, notes, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
         ');
         $stmt->execute([
             $poNumber !== '' ? $poNumber : null,
+            $branchId,
             $vendorId,
             $purchaseDate,
             $totalAmount,
@@ -398,6 +411,7 @@ final class CatalogProcurementModel
     {
         $defaultCurr  = \function_exists('base_currency') ? \base_currency() : 'BDT';
         $poNumber     = trim((string)($input['po_number'] ?? ''));
+        $branchId     = (int)($input['branch_id'] ?? 0) ?: null;
         $vendorId     = (int)($input['vendor_id'] ?? 0) ?: null;
         $purchaseDate = !empty($input['purchase_date']) ? (string)$input['purchase_date'] : date('Y-m-d');
         $totalAmount  = is_numeric($input['total_amount'] ?? null) ? (float)$input['total_amount'] : null;
@@ -406,11 +420,12 @@ final class CatalogProcurementModel
 
         $stmt = $pdo->prepare('
             UPDATE purchases
-            SET po_number = ?, vendor_id = ?, purchase_date = ?, total_amount = ?, currency = ?, notes = ?
+            SET po_number = ?, branch_id = ?, vendor_id = ?, purchase_date = ?, total_amount = ?, currency = ?, notes = ?
             WHERE id = ?
         ');
         $stmt->execute([
             $poNumber !== '' ? $poNumber : null,
+            $branchId,
             $vendorId,
             $purchaseDate,
             $totalAmount,

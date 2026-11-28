@@ -369,14 +369,21 @@ final class OrganizationModel
         $stmt->execute([$status, $id]);
     }
 
-    public static function createBranch(PDO $pdo, string $code, string $name, string $country, string $city, string $address): int
+    public static function createBranch(PDO $pdo, string $code, string $name, string $country, string $city, string $address, string $currencyCode = 'USD'): int
     {
+        $curr = strtoupper(trim($currencyCode)) ?: 'USD';
         $stmt = $pdo->prepare('
-            INSERT INTO branches(code, name, country, city, address, is_active)
-            VALUES (?, ?, ?, ?, ?, 1)
+            INSERT INTO branches(code, name, country, city, currency_code, address, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, 1)
         ');
-        $stmt->execute([$code, $name, $country, $city, $address !== '' ? $address : null]);
+        $stmt->execute([$code, $name, $country, $city, $curr, $address !== '' ? $address : null]);
         return (int)$pdo->lastInsertId();
+    }
+
+    public static function updateBranchCurrency(PDO $pdo, int $id, string $currencyCode): void
+    {
+        $curr = strtoupper(trim($currencyCode)) ?: 'USD';
+        $pdo->prepare('UPDATE branches SET currency_code = ? WHERE id = ?')->execute([$curr, $id]);
     }
 
     public static function toggleBranch(PDO $pdo, int $id): void

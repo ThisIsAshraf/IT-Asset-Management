@@ -12,7 +12,7 @@ use Throwable;
 final class WorkOrderModel
 {
     /**
-     * Fetch all Work Orders with item counts and linked PO numbers, plus active vendors.
+     * Fetch all Work Orders with item counts, branch info, and linked PO numbers, plus active vendors & branches.
      *
      * @return array<string, mixed>
      */
@@ -20,14 +20,19 @@ final class WorkOrderModel
     {
         $workOrders = $pdo->query('
             SELECT w.*, u.name AS creator_name, p.po_number AS linked_po_number,
+                   b.code AS branch_code, b.name AS branch_name,
                    (SELECT COUNT(*) FROM work_order_items i WHERE i.work_order_id = w.id) AS item_count
             FROM work_orders w
             LEFT JOIN users u ON u.id = w.created_by
             LEFT JOIN purchases p ON p.id = w.purchase_id
+            LEFT JOIN branches b ON b.id = w.branch_id
             ORDER BY w.wo_date DESC, w.id DESC
         ')->fetchAll(PDO::FETCH_ASSOC);
 
-        $vendors = $pdo->query('SELECT id, name, contact_name, email, phone, address FROM vendors ORDER BY name ASC')
+        $vendors = $pdo->query('SELECT id, name, branch_id, contact_name, email, phone, address FROM vendors ORDER BY name ASC')
+            ->fetchAll(PDO::FETCH_ASSOC);
+
+        $branches = $pdo->query('SELECT id, code, name, currency_code FROM branches WHERE is_active = 1 ORDER BY name ASC')
             ->fetchAll(PDO::FETCH_ASSOC);
 
         $editing = null;
@@ -47,6 +52,7 @@ final class WorkOrderModel
         return [
             'workOrders'   => $workOrders,
             'vendors'      => $vendors,
+            'branches'     => $branches,
             'editing'      => $editing,
             'nextWoNumber' => WorkOrderService::nextWorkOrderNumber($pdo, date('Y-m-d')),
             'presets'      => WorkOrderService::getPresets(),
@@ -54,17 +60,19 @@ final class WorkOrderModel
     }
 
     /**
-     * Fetch a single Work Order along with its ordered line items.
+     * Fetch a single Work Order along with its branch info and ordered line items.
      *
      * @return array<string, mixed>|null
      */
     public static function findWithItems(PDO $pdo, int $id): ?array
     {
         $stmt = $pdo->prepare('
-            SELECT w.*, u.name AS creator_name, p.po_number AS linked_po_number
+            SELECT w.*, u.name AS creator_name, p.po_number AS linked_po_number,
+                   b.code AS branch_code, b.name AS branch_name
             FROM work_orders w
             LEFT JOIN users u ON u.id = w.created_by
             LEFT JOIN purchases p ON p.id = w.purchase_id
+            LEFT JOIN branches b ON b.id = w.branch_id
             WHERE w.id = ?
             LIMIT 1
         ');
@@ -89,15 +97,16 @@ final class WorkOrderModel
      */
     public static function saveWorkOrder(PDO $pdo, array $post, int $userId): int
     {
-        $id            = (int)($post['id'] ?? 0);
-        $woDate        = trim((string)($post['wo_date'] ?? date('Y-m-d'))) ?: date('Y-m-d');
-        $woNumber      = trim((string)($post['wo_number'] ?? ''));
+        $id       = (int)($post['id'] ?? 0);
+        $branchId = (int)($post['branch_id'] ?? 0) ?: null;
+        $woDate   = trim((string)($post['wo_date'] ?? date('Y-m-d'))) ?: date('Y-m-d');
+        $woNumber = trim((string)($post['wo_number'] ?? ''));
         if ($woNumber === '') {
             $woNumber = WorkOrderService::nextWorkOrderNumber($pdo, $woDate);
         }
 
-        $woMode        = ($post['wo_mode'] ?? 'priced') === 'unpriced' ? 'unpriced' : 'priced';
-        $status        = in_array($post['status'] ?? 'issued', ['draft', 'issued', 'delivered', 'completed', 'cancelled'], true)
+        $woMode = ($post['wo_mode'] ?? 'priced') === 'unpriced' ? 'unpriced' : 'priced';
+        $status = in_array($post['status'] ?? 'issued', ['draft', 'issued', 'delivered', 'completed', 'cancelled'], true)
             ? (string)$post['status']
             : 'issued';
 
@@ -172,11 +181,12 @@ final class WorkOrderModel
         try {
             if ($vendorId === null && !empty($post['save_new_vendor'])) {
                 $vIns = $pdo->prepare('
-                    INSERT INTO vendors(name, contact_name, email, phone, address, created_at)
-                    VALUES (?, ?, ?, ?, ?, NOW())
+                    INSERT INTO vendors(name, branch_id, contact_name, email, phone, address, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, NOW())
                 ');
                 $vIns->execute([
                     $vendorCompany,
+                    $branchId,
                     $recipientName !== '' ? $recipientName : null,
                     $vendorEmail !== '' ? $vendorEmail : null,
                     $vendorPhone !== '' ? $vendorPhone : null,
@@ -188,7 +198,7 @@ final class WorkOrderModel
             if ($id > 0) {
                 $upd = $pdo->prepare('
                     UPDATE work_orders SET
-                        wo_number = ?, wo_date = ?, wo_mode = ?, status = ?,
+                        wo_number = ?, branch_id = ?, wo_date = ?, wo_mode = ?, status = ?,
                         vendor_id = ?, recipient_name = ?, recipient_title = ?,
                         vendor_company = ?, vendor_address = ?, vendor_email = ?, vendor_phone = ?,
                         reference_proposal = ?, proposal_date = ?, subject = ?, salutation = ?,
@@ -199,6 +209,7 @@ final class WorkOrderModel
                 ');
                 $upd->execute([
                     $woNumber,
+                    $branchId,
                     $woDate,
                     $woMode,
                     $status,
@@ -232,7 +243,7 @@ final class WorkOrderModel
             } else {
                 $ins = $pdo->prepare('
                     INSERT INTO work_orders (
-                        wo_number, wo_date, wo_mode, status,
+                        wo_number, branch_id, wo_date, wo_mode, status,
                         vendor_id, recipient_name, recipient_title,
                         vendor_company, vendor_address, vendor_email, vendor_phone,
                         reference_proposal, proposal_date, subject, salutation,
@@ -240,10 +251,11 @@ final class WorkOrderModel
                         currency, total_amount, amount_in_words, terms_text,
                         signatory_name, signatory_title, signatory_phone, signatory_email,
                         created_by, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                 ');
                 $ins->execute([
                     $woNumber,
+                    $branchId,
                     $woDate,
                     $woMode,
                     $status,
@@ -313,7 +325,8 @@ final class WorkOrderModel
     }
 
     /**
-     * Convert a Work Order into a formal Purchase Order record in `purchases` and link it.
+     * Convert a Work Order into a formal Purchase Order record in `purchases` and link it,
+     * preserving the Work Order's branch_id.
      */
     public static function convertToPurchaseOrder(PDO $pdo, int $woId, int $userId): int
     {
@@ -334,11 +347,12 @@ final class WorkOrderModel
             $notes = "Generated from Work Order {$wo['wo_number']} ({$wo['subject']})\n" . implode("\n", $summaryLines);
 
             $poStmt = $pdo->prepare('
-                INSERT INTO purchases(po_number, vendor_id, purchase_date, total_amount, currency, notes, created_by, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+                INSERT INTO purchases(po_number, branch_id, vendor_id, purchase_date, total_amount, currency, notes, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
             ');
             $poStmt->execute([
                 $wo['wo_number'],
+                !empty($wo['branch_id']) ? (int)$wo['branch_id'] : null,
                 $wo['vendor_id'] ?: null,
                 $wo['wo_date'],
                 (float)$wo['total_amount'] > 0 ? (float)$wo['total_amount'] : null,

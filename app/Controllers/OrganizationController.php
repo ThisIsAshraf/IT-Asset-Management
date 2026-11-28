@@ -303,11 +303,12 @@ final class OrganizationController extends BaseController
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $code    = strtoupper(trim((string)($_POST['code'] ?? '')));
-        $name    = trim((string)($_POST['name'] ?? ''));
-        $country = trim((string)($_POST['country'] ?? ''));
-        $city    = trim((string)($_POST['city'] ?? ''));
-        $address = trim((string)($_POST['address'] ?? ''));
+        $code         = strtoupper(trim((string)($_POST['code'] ?? '')));
+        $name         = trim((string)($_POST['name'] ?? ''));
+        $country      = trim((string)($_POST['country'] ?? ''));
+        $city         = trim((string)($_POST['city'] ?? ''));
+        $currencyCode = strtoupper(trim((string)($_POST['currency_code'] ?? 'USD'))) ?: 'USD';
+        $address      = trim((string)($_POST['address'] ?? ''));
 
         if ($code === '' || $name === '' || $country === '' || $city === '') {
             flash('danger', 'Branch code, name, country, and city are required.');
@@ -316,11 +317,30 @@ final class OrganizationController extends BaseController
         }
 
         try {
-            $id = OrganizationModel::createBranch(self::db(), $code, $name, $country, $city, $address);
-            audit('create', 'branch', $id, ['code' => $code, 'name' => $name]);
-            flash('success', "Branch [{$code}] created successfully.");
+            $id = OrganizationModel::createBranch(self::db(), $code, $name, $country, $city, $address, $currencyCode);
+            audit('create', 'branch', $id, ['code' => $code, 'name' => $name, 'currency' => $currencyCode]);
+            flash('success', "Branch [{$code}] created with local currency [{$currencyCode}].");
         } catch (Throwable $e) {
             flash('danger', 'Failed to create branch: ' . $e->getMessage());
+        }
+
+        redirect(url('branches'));
+    }
+
+    /**
+     * Update a branch's assigned local currency (?page=branch-currency).
+     */
+    public static function updateBranchCurrency(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $id           = (int)($_POST['id'] ?? 0);
+        $currencyCode = strtoupper(trim((string)($_POST['currency_code'] ?? 'USD'))) ?: 'USD';
+
+        if ($id > 0) {
+            OrganizationModel::updateBranchCurrency(self::db(), $id, $currencyCode);
+            audit('update_branch_currency', 'branch', $id, ['currency' => $currencyCode]);
+            flash('success', "Branch currency updated to [{$currencyCode}].");
         }
 
         redirect(url('branches'));
