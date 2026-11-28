@@ -9,12 +9,12 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 - **Application Root:** `/var/www/nsg_asset`
 - **Public Web Document Root:** `/var/www/nsg_asset/public`
 - **Application Architecture (`App\` PSR-4 mapped to `app/`):**
-  - `app/Controllers/` — Thin HTTP request controllers, input validation & RBAC guards (`AssetController`, `AssignmentController`, `AllocationController`, `AssetOperationController`, `CatalogProcurementController`, `DashboardReportController`, `InventoryAuditController`, `MaintenanceController`, `OrganizationController`, `SettingsController`, `AuthController`, `ImportController`, `LabelController`, `ScannerApiController`, `BaseController`)
-  - `app/Models/` — Dedicated SQL data-access & transactional repository layer (`AssetModel`, `AssignmentModel`, `AllocationModel`, `AssetOperationModel`, `CatalogProcurementModel`, `DashboardReportModel`, `InventoryAuditModel`, `MaintenanceModel`, `OrganizationModel`)
-  - `app/Services/` — Domain business logic, PDF/Excel generation, SMTP, OAuth & storage (`AssetService`, `AllocationFormService`, `BackupService`, `BarcodeService`, `DepreciationService`, `Exports`, `ImportService`, `NotificationService`, `OAuthService`, `UploadService`)
-  - `app/Views/` — Decoupled PHP presentation templates organized 1-to-1 by domain (`allocations/`, `assets/`, `assignments/`, `auth/`, `catalog/`, `dashboard/`, `import/`, `inventory/`, `labels/`, `maintenance/`, `operations/`, `organization/`, `scanner/`, `settings/`, plus `layout.php`)
+  - `app/Controllers/` — Thin HTTP request controllers, input validation & RBAC guards (`AssetController`, `AssignmentController`, `AllocationController`, `AssetOperationController`, `CatalogProcurementController`, `DashboardReportController`, `InventoryAuditController`, `MaintenanceController`, `OrganizationController`, `RequisitionExpenseController`, `SettingsController`, `WorkOrderController`, `AuthController`, `ImportController`, `LabelController`, `ScannerApiController`, `BaseController`)
+  - `app/Models/` — Dedicated SQL data-access & transactional repository layer (`AssetModel`, `AssignmentModel`, `AllocationModel`, `AssetOperationModel`, `CatalogProcurementModel`, `DashboardReportModel`, `InventoryAuditModel`, `MaintenanceModel`, `OrganizationModel`, `RequisitionExpenseModel`, `WorkOrderModel`)
+  - `app/Services/` — Domain business logic, PDF/Excel generation, SMTP, OAuth & storage (`AssetService`, `AllocationFormService`, `BackupService`, `BarcodeService`, `DepreciationService`, `Exports`, `ImportService`, `NotificationService`, `OAuthService`, `RequisitionExpenseService`, `UploadService`, `WorkOrderService`)
+  - `app/Views/` — Decoupled PHP presentation templates organized 1-to-1 by domain (`allocations/`, `assets/`, `assignments/`, `auth/`, `catalog/`, `dashboard/`, `import/`, `inventory/`, `labels/`, `maintenance/`, `operations/`, `organization/`, `procurement/`, `scanner/`, `settings/`, plus `layout.php`)
   - `app/` Core Infrastructure — `Router.php` (declarative GET/POST route tables), `Database.php`, `Auth.php`, `bootstrap.php`, `helpers.php`
-  - `database/migrations/` — Versioned SQL schema migrations (`2026_01_01_000001` through `2026_11_17_000005`) tracked via `scripts/migrate.php`
+  - `database/migrations/` — Versioned SQL schema migrations (`2026_01_01_000001` through `2026_11_28_000011`) tracked via `scripts/migrate.php`
   - `scripts/` — CLI operational utilities (`migrate.php`, `smoke_test.php`, `send_digest.php`, `backup.php`, `seed_demo_data.php`, `clear_db_except_users.php`, `create_admin.php`, `create_settings_table.php`)
 - **Web Server:** Nginx + PHP-FPM (or PHP built-in CLI server for quick staging tests)
 - **PHP Runtime:** PHP 8.2 or 8.3 (`>=8.1` required by `composer.json`)
@@ -22,9 +22,9 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 - **Composer Dependencies (`composer.json`):**
   - `vlucas/phpdotenv` (`^5.6`) — `.env` configuration loader
   - `endroid/qr-code` (`^5.0`) — Barcode & QR code asset label rendering
-  - `dompdf/dompdf` (`^3.0`) — PDF reports, directory exports & IT Equipment Allocation Forms
+  - `dompdf/dompdf` (`^3.0`) — PDF reports, directory exports, Work Orders, Requisitions, Expense Claims & Allocation Forms
   - `phpoffice/phpspreadsheet` (`^5.11`) — Bulk Excel (`.xlsx`/`.xls`) & CSV ingestion
-  - `phpmailer/phpmailer` (`^7.2`) — Outgoing SMTP alerts & allocation e-signature dispatch
+  - `phpmailer/phpmailer` (`^7.2`) — Outgoing SMTP alerts, Work Orders, Requisitions/Expenses & allocation e-signature dispatch
 
 ---
 
@@ -36,7 +36,7 @@ This guide covers complete production deployment instructions for **AlmaLinux 9 
 # 1. Update OS and enable EPEL + Remi repositories
 sudo dnf update -y
 sudo dnf install -y epel-release
-sudo dnf install -y https://rpms.remirepo.net/enterprise/remi-release-9.rpm
+sudo dnf install -y [https://rpms.remirepo.net/enterprise/remi-release-9.rpm](https://rpms.remirepo.net/enterprise/remi-release-9.rpm)
 sudo dnf module reset php -y
 sudo dnf module enable php:remi-8.2 -y
 
@@ -87,7 +87,7 @@ Install Composer on both RHEL-family and Ubuntu servers so PHP dependencies and 
 
 ```bash
 cd /tmp
-curl -sS https://getcomposer.org/installer -o composer-setup.php
+curl -sS [https://getcomposer.org/installer](https://getcomposer.org/installer) -o composer-setup.php
 sudo php composer-setup.php --install-dir=/usr/local/bin --filename=composer
 rm -f composer-setup.php
 
@@ -128,7 +128,8 @@ SQL
 #### Option A: Clone from Git Repository
 
 ```bash
-sudo git clone https://github.com/ThisIsAshraf/IT-Asset-Management.git /var/www/nsg_asset
+sudo git clone [https://github.com/ThisIsAshraf/IT-Asset-Management.git](https://github.com/ThisIsAshraf/IT-Asset-Management.git) /var/www/nsg_asset
+sudo git config --global --add safe.directory /var/www/nsg_asset
 cd /var/www/nsg_asset
 ```
 
@@ -226,11 +227,11 @@ Now that `.env` and `vendor/` are configured, import the base schema and apply a
 # 1. Import initial baseline schema (fresh installs only)
 mysql -u nsg_asset_user -p nsg_asset_management < /var/www/nsg_asset/database/schema.sql
 
-# 2. Apply any incremental database migrations (safe & idempotent on existing databases)
+# 2. Apply all incremental database migrations (safe & idempotent on existing databases)
 cd /var/www/nsg_asset
 php scripts/migrate.php
 
-# 3. Verify migration status (should show all 5 migrations applied)
+# 3. Verify migration status (should show all 11 migrations applied)
 php scripts/migrate.php --status
 ```
 
@@ -295,7 +296,7 @@ sudo chmod -R 775 /var/www/nsg_asset/public/uploads /var/www/nsg_asset/storage
 
 ### 7.1 Production Mode (Clean `php.d` Override + PHP-FPM Service)
 
-In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead of manually editing lines inside the 1,900-line `php.ini` file, back up `php.ini` and drop a dedicated `.ini` override file so each directive is cleanly parsed on its own line:
+In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead of manually editing lines inside the 1,900-line `php.ini` file, back up `php.ini` and drop a dedicated `.ini` override file so each directive is cleanly parsed on its own line (with `64M` / `70M` upload limits so full `.tar.gz` disaster-recovery backups containing media uploads can be restored cleanly via **Site Settings → Backup & Recovery**):
 
 #### Option A: AlmaLinux 9 / Rocky Linux 9 / RHEL 9
 
@@ -313,10 +314,10 @@ In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead 
    ```bash
    sudo tee /etc/php.d/99-nsg-asset.ini > /dev/null <<'EOF'
    upload_tmp_dir = /var/lib/php/tmp_uploads
-   upload_max_filesize = 20M
-   post_max_size = 25M
+   upload_max_filesize = 64M
+   post_max_size = 70M
    memory_limit = 256M
-   max_execution_time = 60
+   max_execution_time = 120
    date.timezone = Asia/Dhaka
    EOF
 
@@ -343,10 +344,10 @@ In production, PHP runs as the managed **PHP-FPM daemon** behind Nginx. Instead 
    sudo cp /etc/php/8.2/fpm/php.ini /etc/php/8.2/fpm/php.ini.bak
 
    sudo tee /etc/php/8.2/fpm/conf.d/99-nsg-asset.ini > /dev/null <<'EOF'
-   upload_max_filesize = 20M
-   post_max_size = 25M
+   upload_max_filesize = 64M
+   post_max_size = 70M
    memory_limit = 256M
-   max_execution_time = 60
+   max_execution_time = 120
    date.timezone = Asia/Dhaka
    EOF
 
@@ -379,7 +380,7 @@ Open `http://<SERVER_IP>:8000/` in your browser, then stop the test server with 
 
 ---
 
-## 8. HTTPS & Live Camera Scanner Configuration (Universal IP or Domain)
+## 8. HTTPS, Live Camera Scanner & OAuth SSO Configuration
 
 ### Why HTTPS is Required for the Live Camera Scanner
 
@@ -407,9 +408,9 @@ sudo chmod 600 /etc/nginx/ssl/nsg_asset.key
 
 > _(Optional Alternative for Single-PC Browser Testing over HTTP)_: In Chrome/Edge, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<YOUR_SERVER_IP>`, set to **Enabled**, and relaunch. Hardware USB/Bluetooth barcode wedge scanners work over plain `http://` immediately via the **Manual Tag / Serial Lookup** box.
 
-### Option B: Public Domain SSL Certificate via Let's Encrypt (Certbot)
+### Option B: Public Domain SSL Certificate via Let's Encrypt (Certbot — Required for Google & Microsoft SSO)
 
-If your server has a public DNS domain name (e.g., `assets.yourdomain.com`), use Certbot after configuring Nginx in Section 9:
+If your server has a public DNS domain name (e.g., `assets.yourdomain.com`), use Certbot after configuring Nginx in Section 9. _(Note: Google Cloud Console and Microsoft Entra ID reject private LAN IPs and self-signed certificates for OAuth callback URIs—use Option B whenever enabling Google or Microsoft SSO under `/?page=settings&tab=sso`.)_
 
 ```bash
 # AlmaLinux 9 / Rocky Linux 9 / RHEL 9
@@ -453,7 +454,7 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_ciphers HIGH:!aNULL:!MD5;
 
-    client_max_body_size 25M;
+    client_max_body_size 70M;
 
     # Security Headers
     add_header X-Frame-Options "SAMEORIGIN" always;
@@ -477,7 +478,7 @@ server {
         # On Ubuntu 22.04 / 24.04, comment out the line above and uncomment below:
         # fastcgi_pass unix:/run/php/php8.2-fpm.sock;
 
-        fastcgi_read_timeout 60s;
+        fastcgi_read_timeout 120s;
     }
 
     # Deny direct web access to hidden files, .env, vendor, and storage
@@ -535,24 +536,25 @@ php scripts/smoke_test.php
 
 ### 10.2 Post-Deployment Checklist
 
-1. Log in at `https://<YOUR_SERVER_IP_OR_DOMAIN>/` and **immediately change the default Super Admin password** under **Users**.
-2. Open **Settings** (`/?page=settings`) to upload your company logo, select your **Base Currency** and exchange rates, configure **SMTP Mail Settings** (and run **Send Live Test Email**), and verify your **IT Equipment Allocation Form** colors and declaration text.
-3. Verify the scheduled alert digest preview from CLI (`php scripts/send_digest.php --dry-run`) once SMTP is configured.
+1. Log in at `https://<YOUR_SERVER_IP_OR_DOMAIN>/` and **immediately change the default Super Admin password** under **User Accounts** (`/?page=users`).
+2. Open **Branches** (`/?page=branches`) to register your regional offices (e.g., `DHK`, `NYC`, `MNL`, `LON`) and assign each branch's **Local Currency** (`BDT`, `USD`, `PHP`, `GBP`).
+3. Open **Site Settings → Currency & Rates** (`/?page=settings&tab=currency`) to select your system **Base Currency**, configure exchange rates, and choose your **Requisition & Expense Reporting Currency (HQ Consolidation)**.
+4. Open **Site Settings → Branding & Theme**, **SMTP & Test Email** (run **Send Live Test Email**), and **Forms & Certificates** to customize your company logo, **IT Equipment Allocation Form**, **Clearance Certificate**, **Gate Pass**, and **Vendor Work Order** signatory details and presets.
+5. Verify the scheduled alert digest preview from CLI (`php scripts/send_digest.php --dry-run`) once SMTP is configured.
 
 ### 10.3 Automated Daily Backups & Actionable Alert Digest (Cron)
 
 ```bash
-sudo mkdir -p /var/backups/nsg_asset
 sudo crontab -e
 ```
 
 Add the following scheduled jobs:
 
-- **02:00 AM Daily:** Compressed MariaDB backup with 30-day retention (or invoke `php /var/www/nsg_asset/scripts/backup.php` for full DB + uploads archive).
+- **02:00 AM Daily:** Full compressed backup of MariaDB + uploaded files (`storage/uploads/` & `public/uploads/`) into `/var/www/nsg_asset/storage/backups/` with automatic retention cleanup via `scripts/backup.php` (also downloadable/restorable from **Site Settings → Backup & Recovery**).
 - **08:00 AM Daily:** Proactive HTML/plain-text alert digest emailed to active `Super Admin` and `IT Administrator` users via PHPMailer (`scripts/send_digest.php`) for expiring warranties (30-day window), offboarded staff holding active devices, and overdue 90-day floor audits.
 
 ```cron
-0 2 * * * mysqldump -u nsg_asset_user -p'CHANGE_THIS_STRONG_PASSWORD' --single-transaction --routines --triggers nsg_asset_management | gzip > /var/backups/nsg_asset/nsg_asset_$(date +\%F).sql.gz && find /var/backups/nsg_asset -type f -name "*.sql.gz" -mtime +30 -delete
+0 2 * * * /usr/bin/php /var/www/nsg_asset/scripts/backup.php >> /var/www/nsg_asset/storage/logs/backup.log 2>&1
 0 8 * * * /usr/bin/php /var/www/nsg_asset/scripts/send_digest.php >> /var/www/nsg_asset/storage/logs/digest.log 2>&1
 ```
 
@@ -561,6 +563,12 @@ Add the following scheduled jobs:
 ## 11. Continuous Git Updates & Production Troubleshooting
 
 ### 11.1 Standard Zero-Downtime Update & Verification Command (AlmaLinux / RHEL 9)
+
+First ensure Git trusts `/var/www/nsg_asset` when owned by `nginx:nginx` (one-time setup):
+
+```bash
+sudo git config --global --add safe.directory /var/www/nsg_asset
+```
 
 Whenever new code, migrations, or refactored classes/views are pushed to `main`, pull changes, regenerate the optimized PSR-4 autoload map, apply any pending database migrations, run the 10-point smoke-test suite, restore ownership & SELinux contexts, and reload PHP-FPM and Nginx:
 
@@ -572,7 +580,7 @@ cd /var/www/nsg_asset && git pull origin main && composer dump-autoload -o && ph
 
 - Always store `app_logo` in `system_settings` as a clean relative path (e.g., `uploads/logo_<hash>.png`) without a leading `/` or `/nsg_asset/public/` prefix.
 - View templates (`app/Views/layout.php`, `app/Views/auth/login.php`, and `app/Views/assignments/clearance_print.php`) render `<?= e(ltrim($appLogo, '/')) ?>` so logos load identically whether hosted at `http://localhost/nsg_asset/public/` or `https://<SERVER_IP>/`.
-- PDF generators (`app/Services/Exports.php`, `app/Services/AllocationFormService.php`, and `app/Controllers/OrganizationController.php`) embed the logo from disk as a Base64 Data URI so Dompdf renders the logo reliably without HTTP loopback requests.
+- PDF generators (`app/Services/Exports.php`, `app/Services/AllocationFormService.php`, `app/Services/WorkOrderService.php`, `app/Services/RequisitionExpenseService.php`, and `app/Controllers/OrganizationController.php`) embed the logo from disk as a Base64 Data URI so Dompdf renders the logo reliably without HTTP loopback requests.
 
 ### 11.3 Resolving File Upload Errors (`error code: 6` or `public/uploads` Permission Denied)
 
