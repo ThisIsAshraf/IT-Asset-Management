@@ -2,11 +2,13 @@
 
 /** @var array<string, mixed> $claim */
 /** @var bool $isPdfMode */
-$isPdfMode   = $isPdfMode ?? false;
-$logoDataUri = \App\Services\RequisitionExpenseService::getLogoDataUri();
-$items       = $claim['items'] ?? [];
-$catTotals   = $claim['category_totals'] ?? [];
-$minRows     = max(16, count($items));
+$isPdfMode    = $isPdfMode ?? false;
+$logoDataUri  = \App\Services\RequisitionExpenseService::getLogoDataUri();
+$companyName  = (string)setting('app_name', 'Noor Staffing Group');
+$branchLabel  = !empty($claim['branch_code']) ? (strtoupper((string)$claim['branch_code']) . ' OFFICE') : 'GLOBAL OFFICE';
+$items        = $claim['items'] ?? [];
+$catTotals    = $claim['category_totals'] ?? [];
+$minRows      = max(14, count($items));
 ?>
 <!doctype html>
 <html lang="en">
@@ -41,7 +43,8 @@ $minRows     = max(16, count($items));
             max-width: 210mm;
             margin: 0 auto 10px;
             display: flex;
-            justify-content: flex-end;
+            justify-content: space-between;
+            align-items: center;
             gap: 8px;
         }
 
@@ -53,6 +56,7 @@ $minRows     = max(16, count($items));
             text-decoration: none;
             cursor: pointer;
             border: 1px solid #8b0000;
+            display: inline-block;
         }
 
         .btn-primary {
@@ -63,6 +67,12 @@ $minRows     = max(16, count($items));
         .btn-outline {
             background: #fff;
             color: #8b0000;
+        }
+
+        .btn-back {
+            background: #fff;
+            color: #1e293b;
+            border-color: #94a3b8;
         }
 
         @media print {
@@ -158,10 +168,16 @@ $minRows     = max(16, count($items));
             border-bottom: 1px solid #e5e7eb;
             padding: 4px 5px;
             font-size: 8pt;
+            height: 15px;
         }
 
         .items-tbl tr:nth-child(even) td {
             background: #f9fafb;
+        }
+
+        .num {
+            text-align: right;
+            white-space: nowrap;
         }
 
         .summary-wrap {
@@ -198,14 +214,15 @@ $minRows     = max(16, count($items));
             border-bottom: 2px solid #8b0000;
             color: #8b0000;
             font-weight: 800;
-            font-size: 9.5pt;
+            font-size: 9pt;
             padding: 6px;
+            white-space: nowrap;
         }
 
         .sig-tbl {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 28px;
+            margin-top: 26px;
         }
 
         .sig-tbl td {
@@ -235,8 +252,11 @@ $minRows     = max(16, count($items));
 <body>
     <?php if (!$isPdfMode): ?>
         <div class="toolbar">
-            <a href="<?= e(url('expense-pdf', ['id' => $claim['id']])) ?>" class="btn btn-outline">Download PDF</a>
-            <button type="button" onclick="window.print()" class="btn btn-primary">Print Reimbursement Form</button>
+            <a href="<?= e(url('requisitions-expenses', ['tab' => 'expenses'])) ?>" class="btn btn-back">&larr; Back to Requisitions &amp; Expenses</a>
+            <div>
+                <a href="<?= e(url('expense-pdf', ['id' => $claim['id']])) ?>" class="btn btn-outline">Download PDF</a>
+                <button type="button" onclick="window.print()" class="btn btn-primary">Print Reimbursement Form</button>
+            </div>
         </div>
     <?php endif; ?>
 
@@ -247,11 +267,11 @@ $minRows     = max(16, count($items));
                     <?php if ($logoDataUri !== ''): ?>
                         <img src="<?= $logoDataUri ?>" alt="Logo" style="max-height: 54px;">
                     <?php else: ?>
-                        <div style="background:#8b0000; color:#fff; padding:8px 14px; display:inline-block; font-weight:800; border-radius:4px;">NOOR STAFFING GROUP</div>
+                        <div style="background:#8b0000; color:#fff; padding:8px 14px; display:inline-block; font-weight:800; border-radius:4px;"><?= e(strtoupper($companyName)) ?></div>
                     <?php endif; ?>
                 </td>
                 <td style="width: 65%; vertical-align: middle;">
-                    <div class="form-title">EXPENSE REIMBURSEMENT FORM</div>
+                    <div class="form-title">EXPENSE REIMBURSEMENT FORM - <?= e($branchLabel) ?></div>
                     <div class="form-sub">Ref: <?= e($claim['claim_number']) ?> &middot; Please attach all receipts to this form</div>
                 </td>
             </tr>
@@ -292,11 +312,11 @@ $minRows     = max(16, count($items));
             <thead>
                 <tr>
                     <th style="width: 11%; text-align: left;">Date</th>
-                    <th style="width: 32%; text-align: left;">Description</th>
+                    <th style="width: 30%; text-align: left;">Description</th>
                     <th style="width: 16%; text-align: left;">Category</th>
                     <th style="width: 6%; text-align: center;">Qty</th>
                     <th style="width: 11%; text-align: right;">Price / Qty</th>
-                    <th style="width: 12%; text-align: right;">Total (BDT)</th>
+                    <th style="width: 14%; text-align: right;">Total (BDT)</th>
                     <th style="width: 12%; text-align: right;">Total (USD)</th>
                 </tr>
             </thead>
@@ -308,9 +328,9 @@ $minRows     = max(16, count($items));
                         <td><?= $it ? e($it['description']) : '' ?></td>
                         <td><?= $it ? e($it['category']) : '' ?></td>
                         <td style="text-align: center;"><?= $it ? rtrim(rtrim(number_format((float)$it['quantity'], 2), '0'), '.') : '' ?></td>
-                        <td style="text-align: right;"><?= $it ? number_format((float)$it['unit_price'], 2) : '' ?></td>
-                        <td style="text-align: right;"><?= $it ? '৳ ' . number_format((float)$it['total_bdt'], 2) : '' ?></td>
-                        <td style="text-align: right;"><?= $it ? '$ ' . number_format((float)$it['total_usd'], 2) : '$ 0.00' ?></td>
+                        <td class="num"><?= $it ? number_format((float)$it['unit_price'], 2) : '' ?></td>
+                        <td class="num"><?= $it ? 'BDT ' . number_format((float)$it['total_bdt'], 2) : '' ?></td>
+                        <td class="num"><?= $it ? '$ ' . number_format((float)$it['total_usd'], 2) : '' ?></td>
                     </tr>
                 <?php endfor; ?>
             </tbody>
@@ -318,7 +338,7 @@ $minRows     = max(16, count($items));
 
         <table class="summary-wrap">
             <tr>
-                <td style="width: 54%; vertical-align: top; padding-right: 16px;">
+                <td style="width: 52%; vertical-align: top; padding-right: 16px;">
                     <table class="cat-tbl">
                         <thead>
                             <tr>
@@ -330,13 +350,13 @@ $minRows     = max(16, count($items));
                             <?php foreach ($catTotals as $catName => $catUsd): ?>
                                 <tr>
                                     <td><?= e($catName) ?></td>
-                                    <td style="text-align: right; font-weight: 700;">$ <?= number_format((float)$catUsd, 2) ?></td>
+                                    <td class="num" style="font-weight: 700;">$ <?= number_format((float)$catUsd, 2) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
                     </table>
                 </td>
-                <td style="width: 46%; vertical-align: top;">
+                <td style="width: 48%; vertical-align: top;">
                     <table class="totals-tbl">
                         <thead>
                             <tr>
@@ -348,18 +368,18 @@ $minRows     = max(16, count($items));
                         <tbody>
                             <tr>
                                 <td>Subtotal</td>
-                                <td style="text-align: right; font-weight: 700;">৳ <?= number_format((float)$claim['subtotal_bdt'], 2) ?></td>
-                                <td style="text-align: right; font-weight: 700;">$ <?= number_format((float)$claim['subtotal_usd'], 2) ?></td>
+                                <td class="num" style="font-weight: 700;">BDT <?= number_format((float)$claim['subtotal_bdt'], 2) ?></td>
+                                <td class="num" style="font-weight: 700;">$ <?= number_format((float)$claim['subtotal_usd'], 2) ?></td>
                             </tr>
                             <tr>
                                 <td>Less: Cash Advance</td>
-                                <td style="text-align: right;">৳ <?= number_format((float)$claim['cash_advance_bdt'], 2) ?></td>
-                                <td style="text-align: right;">$ <?= number_format((float)$claim['cash_advance_usd'], 2) ?></td>
+                                <td class="num">BDT <?= number_format((float)$claim['cash_advance_bdt'], 2) ?></td>
+                                <td class="num">$ <?= number_format((float)$claim['cash_advance_usd'], 2) ?></td>
                             </tr>
                             <tr class="grand-box">
                                 <td>TOTAL DUE</td>
-                                <td style="text-align: right;">৳ <?= number_format((float)$claim['total_due_bdt'], 2) ?></td>
-                                <td style="text-align: right;">$ <?= number_format((float)$claim['total_due_usd'], 2) ?></td>
+                                <td class="num">BDT <?= number_format((float)$claim['total_due_bdt'], 2) ?></td>
+                                <td class="num">$ <?= number_format((float)$claim['total_due_usd'], 2) ?></td>
                             </tr>
                         </tbody>
                     </table>
@@ -382,7 +402,7 @@ $minRows     = max(16, count($items));
         </table>
 
         <div class="doc-footer">
-            <em>Noor Staffing Group BD Office &nbsp;|&nbsp; Receipts required for all expenses</em>
+            <em><?= e($companyName) ?> <?= e(ucwords(strtolower($branchLabel))) ?> &nbsp;|&nbsp; Receipts required for all expenses</em>
         </div>
     </div>
 </body>

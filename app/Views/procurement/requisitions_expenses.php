@@ -3,17 +3,21 @@
 /** @var string $activeTab */
 /** @var array<int, array<string, mixed>> $requisitions */
 /** @var array<int, array<string, mixed>> $expenses */
+/** @var array<int, array<string, mixed>> $branches */
 /** @var array<int, array<string, mixed>> $employees */
 /** @var array<int, array<string, mixed>> $departments */
 /** @var array<int, array<string, mixed>> $vendors */
 /** @var array<int, array<string, mixed>> $purchaseOrders */
 /** @var array<int, array<string, mixed>> $workOrders */
-/** @var array{name: string, manager: string, department: string} $defaultProfile */
+/** @var array{name: string, manager: string, department: string, branch_id: int} $defaultProfile */
 /** @var float $defaultRate */
 /** @var string $nextReqNumber */
 /** @var string $nextExpNumber */
 /** @var array<string, mixed>|null $editingReq */
 /** @var array<string, mixed>|null $editingExp */
+
+$reqBranchId = $editingReq ? (int)($editingReq['branch_id'] ?? 0) : (int)($defaultProfile['branch_id'] ?? 0);
+$expBranchId = $editingExp ? (int)($editingExp['branch_id'] ?? 0) : (int)($defaultProfile['branch_id'] ?? 0);
 
 $reqItems = !empty($editingReq['items']) ? $editingReq['items'] : [
     ['description' => '', 'vendor_name' => '', 'quantity' => '1', 'unit_price' => '', 'currency' => 'BDT'],
@@ -44,16 +48,16 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
 
 <?php if ($activeTab === 'requisitions'): ?>
     <!-- =================================================================== -->
-    <!-- TAB 1: REQUISITION FORM - BD OFFICE                                 -->
+    <!-- TAB 1: REQUISITION FORM                                             -->
     <!-- =================================================================== -->
     <div class="card shadow-sm mb-4 border-danger-subtle">
         <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
                 <h6 class="mb-0 fw-bold text-danger">
                     <i class="bi bi-file-earmark-text me-1"></i>
-                    <?= $editingReq ? 'Edit Requisition Form: ' . e($editingReq['req_number']) : 'New Requisition Form — BD Office (For Accounts)' ?>
+                    <?= $editingReq ? 'Edit Requisition Form: ' . e($editingReq['req_number']) : 'New Requisition Form (For Accounts Approval)' ?>
                 </h6>
-                <small class="text-secondary">Import line items directly from an approved PO or Work Order, or add custom items with live BDT ↔ USD conversion.</small>
+                <small class="text-secondary">Select one or multiple Vendor Work Orders / POs to combine items across vendors, or add custom lines with live BDT ↔ USD conversion.</small>
             </div>
             <?php if ($editingReq): ?>
                 <a href="<?= e(url('requisitions-expenses', ['tab' => 'requisitions'])) ?>" class="btn btn-sm btn-outline-secondary">Cancel Edit</a>
@@ -65,41 +69,63 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
             <input type="hidden" name="id" value="<?= (int)($editingReq['id'] ?? 0) ?>">
 
             <div class="card-body">
-                <!-- 1-Click Import From PO or Work Order -->
+                <!-- Multi-Select Import From Work Orders & Purchase Orders -->
                 <div class="p-3 rounded-3 bg-light border mb-4">
-                    <div class="row g-2 align-items-end">
-                        <div class="col-12 col-md-5">
-                            <label class="form-label fw-bold small mb-1"><i class="bi bi-magic text-primary me-1"></i>Auto-Fill From Existing Purchase Order</label>
-                            <div class="input-group input-group-sm">
-                                <select class="form-select" id="importPoSelect">
-                                    <option value="">-- Select Purchase Order (PO) --</option>
-                                    <?php foreach ($purchaseOrders as $po): ?>
-                                        <option value="<?= (int)$po['id'] ?>">
-                                            <?= e($po['po_number']) ?> — <?= e($po['vendor_name'] ?? 'Vendor') ?> (<?= e($po['purchase_date']) ?>)
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                                <button type="button" class="btn btn-primary" onclick="importIntoRequisition('po', 'importPoSelect')">Load PO</button>
+                    <div class="row g-3 align-items-start">
+                        <div class="col-12 col-lg-5">
+                            <label class="form-label fw-bold small mb-1">
+                                <i class="bi bi-file-earmark-richtext text-primary me-1"></i>Import From Vendor Work Orders (Multi-Select)
+                            </label>
+                            <select class="form-select form-select-sm" id="importWoMultiSelect" multiple size="3">
+                                <?php foreach ($workOrders as $wo): ?>
+                                    <option value="<?= (int)$wo['id'] ?>">
+                                        <?= e($wo['wo_number']) ?> — <?= e($wo['vendor_company']) ?> (<?= e($wo['wo_date']) ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="d-flex justify-content-between align-items-center mt-1.5">
+                                <span class="text-secondary" style="font-size: 0.72rem;">Hold <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> to pick multiple WOs</span>
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-primary" onclick="importMultipleSources('wo', 'importWoMultiSelect', true)">Replace Items</button>
+                                    <button type="button" class="btn btn-outline-primary bg-white" onclick="importMultipleSources('wo', 'importWoMultiSelect', false)">+ Append Items</button>
+                                </div>
                             </div>
                         </div>
-                        <div class="col-12 col-md-5">
-                            <label class="form-label fw-bold small mb-1"><i class="bi bi-file-earmark-richtext text-primary me-1"></i>Or Auto-Fill From Vendor Work Order</label>
-                            <div class="input-group input-group-sm">
-                                <select class="form-select" id="importWoSelect">
-                                    <option value="">-- Select Work Order (WO) --</option>
-                                    <?php foreach ($workOrders as $wo): ?>
-                                        <option value="<?= (int)$wo['id'] ?>">
-                                            <?= e($wo['wo_number']) ?> — <?= e($wo['vendor_company']) ?> (<?= e($wo['wo_date']) ?>)
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                                <button type="button" class="btn btn-outline-primary bg-white" onclick="importIntoRequisition('wo', 'importWoSelect')">Load WO</button>
+
+                        <div class="col-12 col-lg-5">
+                            <label class="form-label fw-bold small mb-1">
+                                <i class="bi bi-magic text-primary me-1"></i>Or Import From Purchase Orders (Multi-Select)
+                            </label>
+                            <select class="form-select form-select-sm" id="importPoMultiSelect" multiple size="3">
+                                <?php foreach ($purchaseOrders as $po): ?>
+                                    <option value="<?= (int)$po['id'] ?>">
+                                        <?= e($po['po_number']) ?> — <?= e($po['vendor_name'] ?? 'Vendor') ?> (<?= e($po['purchase_date']) ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="d-flex justify-content-between align-items-center mt-1.5">
+                                <span class="text-secondary" style="font-size: 0.72rem;">Hold <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> to pick multiple POs</span>
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-primary" onclick="importMultipleSources('po', 'importPoMultiSelect', true)">Replace Items</button>
+                                    <button type="button" class="btn btn-outline-primary bg-white" onclick="importMultipleSources('po', 'importPoMultiSelect', false)">+ Append Items</button>
+                                </div>
                             </div>
                         </div>
-                        <div class="col-12 col-md-2">
+
+                        <div class="col-12 col-lg-2">
                             <label class="form-label fw-semibold small mb-1">Requisition #</label>
-                            <input class="form-control form-control-sm font-monospace fw-bold" name="req_number"
+                            <input class="form-control form-control-sm font-monospace fw-bold mb-2" name="req_number"
                                 value="<?= e($editingReq['req_number'] ?? $nextReqNumber) ?>" required>
+
+                            <label class="form-label fw-semibold small mb-1">Office / Branch *</label>
+                            <select class="form-select form-select-sm" name="branch_id" id="reqBranchSelect">
+                                <option value="">Global / Head Office</option>
+                                <?php foreach ($branches as $br): ?>
+                                    <option value="<?= (int)$br['id'] ?>" <?= $reqBranchId === (int)$br['id'] ? 'selected' : '' ?>>
+                                        <?= e($br['code']) ?> — <?= e($br['name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
                     </div>
                 </div>
@@ -110,7 +136,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                         <label class="form-label fw-semibold small">Requestor Name *</label>
                         <input class="form-control form-control-sm" name="requestor_name" id="reqRequestorInp" list="empNameList"
                             value="<?= e($editingReq['requestor_name'] ?? $defaultProfile['name']) ?>"
-                            oninput="autoFillEmployeeMeta(this.value, 'reqManagerInp', 'reqDeptInp')" required>
+                            oninput="autoFillEmployeeMeta(this.value, 'reqManagerInp', 'reqDeptInp', 'reqBranchSelect')" required>
                     </div>
                     <div class="col-12 col-md-3">
                         <label class="form-label fw-semibold small">Manager Name</label>
@@ -273,7 +299,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
     <!-- Saved Requisitions Directory -->
     <div class="card shadow-sm">
         <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-            <span>Submitted Requisition Forms — BD Office</span>
+            <span>Submitted Requisition Forms</span>
             <span class="badge bg-secondary"><?= count($requisitions) ?> Records</span>
         </div>
         <div class="table-responsive">
@@ -281,6 +307,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                 <thead class="table-light">
                     <tr>
                         <th>Requisition #</th>
+                        <th>Office / Branch</th>
                         <th>Submitted</th>
                         <th>Requestor &amp; Dept</th>
                         <th>Business Purpose</th>
@@ -293,14 +320,17 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                 <tbody>
                     <?php if (empty($requisitions)): ?>
                         <tr>
-                            <td colspan="8" class="text-center text-secondary py-4">No requisition forms created yet.</td>
+                            <td colspan="9" class="text-center text-secondary py-4">No requisition forms created yet.</td>
                         </tr>
                     <?php endif; ?>
                     <?php foreach ($requisitions as $r): ?>
                         <tr>
                             <td class="font-monospace fw-bold">
-                                <a href="<?= e(url('requisition-print', ['id' => $r['id']])) ?>" target="_blank" class="text-decoration-none"><?= e($r['req_number']) ?></a>
+                                <a href="<?= e(url('requisition-print', ['id' => $r['id']])) ?>" class="text-decoration-none"><?= e($r['req_number']) ?></a>
                                 <div class="small text-secondary fw-normal"><?= (int)$r['item_count'] ?> items · <?= (int)$r['file_count'] ?> files</div>
+                            </td>
+                            <td class="text-nowrap">
+                                <span class="badge text-bg-dark font-monospace"><?= e($r['branch_code'] ?: 'GLOBAL') ?></span>
                             </td>
                             <td class="text-nowrap small"><?= e($r['submitted_date']) ?></td>
                             <td>
@@ -308,12 +338,12 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                                 <div class="small text-secondary"><?= e($r['department_name'] ?? '—') ?></div>
                             </td>
                             <td class="small"><?= e($r['business_purpose'] ?? '—') ?></td>
-                            <td class="text-end font-monospace fw-bold">৳ <?= number_format((float)$r['total_bdt'], 2) ?></td>
+                            <td class="text-end font-monospace fw-bold">BDT <?= number_format((float)$r['total_bdt'], 2) ?></td>
                             <td class="text-end font-monospace fw-bold text-primary">$ <?= number_format((float)$r['total_usd'], 2) ?></td>
                             <td><span class="badge text-bg-light border text-capitalize"><?= e($r['status']) ?></span></td>
                             <td class="text-end text-nowrap">
                                 <div class="btn-group btn-group-sm">
-                                    <a href="<?= e(url('requisition-print', ['id' => $r['id']])) ?>" target="_blank" class="btn btn-outline-dark" title="Print A4"><i class="bi bi-printer"></i></a>
+                                    <a href="<?= e(url('requisition-print', ['id' => $r['id']])) ?>" class="btn btn-outline-dark" title="Print / View A4"><i class="bi bi-printer"></i></a>
                                     <a href="<?= e(url('requisition-pdf', ['id' => $r['id']])) ?>" class="btn btn-outline-secondary" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
                                     <a href="<?= e(url('requisitions-expenses', ['tab' => 'requisitions', 'edit_req' => $r['id']])) ?>" class="btn btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
                                     <form method="post" action="<?= url('requisition-delete') ?>" class="d-inline" onsubmit="return confirm('Delete <?= e($r['req_number']) ?>?');">
@@ -358,20 +388,31 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                         <label class="form-label fw-semibold small">Employee Name *</label>
                         <input class="form-control form-control-sm" name="employee_name" id="expEmpInp" list="empNameList"
                             value="<?= e($editingExp['employee_name'] ?? $defaultProfile['name']) ?>"
-                            oninput="autoFillEmployeeMeta(this.value, 'expManagerInp', 'expDeptInp')" required>
+                            oninput="autoFillEmployeeMeta(this.value, 'expManagerInp', 'expDeptInp', 'expBranchSelect')" required>
                     </div>
                     <div class="col-12 col-md-3">
                         <label class="form-label fw-semibold small">Manager Name</label>
                         <input class="form-control form-control-sm" name="manager_name" id="expManagerInp"
                             value="<?= e($editingExp['manager_name'] ?? $defaultProfile['manager']) ?>">
                     </div>
-                    <div class="col-12 col-md-3">
+                    <div class="col-12 col-md-2">
                         <label class="form-label fw-semibold small">Department</label>
                         <input class="form-control form-control-sm" name="department_name" id="expDeptInp" list="deptNameList"
                             value="<?= e($editingExp['department_name'] ?? $defaultProfile['department']) ?>">
                     </div>
-                    <div class="col-12 col-md-3">
-                        <label class="form-label fw-semibold small">Conversion Rate (BDT to USD) *</label>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label fw-semibold small">Office / Branch *</label>
+                        <select class="form-select form-select-sm" name="branch_id" id="expBranchSelect">
+                            <option value="">Global / Head Office</option>
+                            <?php foreach ($branches as $br): ?>
+                                <option value="<?= (int)$br['id'] ?>" <?= $expBranchId === (int)$br['id'] ? 'selected' : '' ?>>
+                                    <?= e($br['code']) ?> — <?= e($br['name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label fw-semibold small">BDT → USD Rate *</label>
                         <input type="number" step="0.01" min="1" class="form-control form-control-sm font-monospace fw-bold"
                             name="conversion_rate" id="expRateInp"
                             value="<?= e((string)($editingExp['conversion_rate'] ?? $defaultRate)) ?>"
@@ -540,6 +581,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                 <thead class="table-light">
                     <tr>
                         <th>Claim #</th>
+                        <th>Office / Branch</th>
                         <th>Submitted</th>
                         <th>Employee &amp; Dept</th>
                         <th>Business Purpose</th>
@@ -552,14 +594,17 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                 <tbody>
                     <?php if (empty($expenses)): ?>
                         <tr>
-                            <td colspan="8" class="text-center text-secondary py-4">No expense reimbursement claims submitted yet.</td>
+                            <td colspan="9" class="text-center text-secondary py-4">No expense reimbursement claims submitted yet.</td>
                         </tr>
                     <?php endif; ?>
                     <?php foreach ($expenses as $c): ?>
                         <tr>
                             <td class="font-monospace fw-bold">
-                                <a href="<?= e(url('expense-print', ['id' => $c['id']])) ?>" target="_blank" class="text-decoration-none"><?= e($c['claim_number']) ?></a>
+                                <a href="<?= e(url('expense-print', ['id' => $c['id']])) ?>" class="text-decoration-none"><?= e($c['claim_number']) ?></a>
                                 <div class="small text-secondary fw-normal"><?= (int)$c['item_count'] ?> items · <?= (int)$c['file_count'] ?> receipts</div>
+                            </td>
+                            <td class="text-nowrap">
+                                <span class="badge text-bg-dark font-monospace"><?= e($c['branch_code'] ?: 'GLOBAL') ?></span>
                             </td>
                             <td class="text-nowrap small"><?= e($c['submitted_date']) ?></td>
                             <td>
@@ -567,12 +612,12 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                                 <div class="small text-secondary"><?= e($c['department_name'] ?? '—') ?></div>
                             </td>
                             <td class="small"><?= e($c['business_purpose'] ?? '—') ?></td>
-                            <td class="text-end font-monospace fw-bold">৳ <?= number_format((float)$c['total_due_bdt'], 2) ?></td>
+                            <td class="text-end font-monospace fw-bold">BDT <?= number_format((float)$c['total_due_bdt'], 2) ?></td>
                             <td class="text-end font-monospace fw-bold text-primary">$ <?= number_format((float)$c['total_due_usd'], 2) ?></td>
                             <td><span class="badge text-bg-light border text-capitalize"><?= e($c['status']) ?></span></td>
                             <td class="text-end text-nowrap">
                                 <div class="btn-group btn-group-sm">
-                                    <a href="<?= e(url('expense-print', ['id' => $c['id']])) ?>" target="_blank" class="btn btn-outline-dark" title="Print A4"><i class="bi bi-printer"></i></a>
+                                    <a href="<?= e(url('expense-print', ['id' => $c['id']])) ?>" class="btn btn-outline-dark" title="Print / View A4"><i class="bi bi-printer"></i></a>
                                     <a href="<?= e(url('expense-pdf', ['id' => $c['id']])) ?>" class="btn btn-outline-secondary" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
                                     <a href="<?= e(url('requisitions-expenses', ['tab' => 'expenses', 'edit_exp' => $c['id']])) ?>" class="btn btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
                                     <form method="post" action="<?= url('expense-delete') ?>" class="d-inline" onsubmit="return confirm('Delete <?= e($c['claim_number']) ?>?');">
@@ -610,40 +655,79 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
     const employeeDirectory = <?= json_encode($employees, JSON_UNESCAPED_UNICODE) ?>;
     const expenseCategories = <?= json_encode(\App\Services\RequisitionExpenseService::EXPENSE_CATEGORIES) ?>;
 
-    function autoFillEmployeeMeta(nameVal, managerInputId, deptInputId) {
+    function autoFillEmployeeMeta(nameVal, managerInputId, deptInputId, branchSelectId) {
         const clean = (nameVal || '').trim().toLowerCase();
         const match = employeeDirectory.find(e => (e.name || '').trim().toLowerCase() === clean);
         if (!match) return;
         const mInp = document.getElementById(managerInputId);
         const dInp = document.getElementById(deptInputId);
+        const bSel = document.getElementById(branchSelectId);
         if (mInp && match.manager_name) mInp.value = match.manager_name;
         if (dInp && match.department_name) dInp.value = match.department_name;
+        if (bSel && match.branch_id) bSel.value = String(match.branch_id);
     }
 
-    function importIntoRequisition(type, selectId) {
+    async function importMultipleSources(type, selectId, replaceExisting) {
         const sel = document.getElementById(selectId);
-        const id = sel ? sel.value : '';
-        if (!id) return;
+        if (!sel) return;
+        const selectedIds = Array.from(sel.selectedOptions).map(o => o.value).filter(Boolean);
+        if (selectedIds.length === 0) {
+            alert('Select at least one ' + (type === 'wo' ? 'Work Order' : 'Purchase Order') + ' from the list first.');
+            return;
+        }
 
-        fetch('<?= url('requisition-import-source') ?>&type=' + encodeURIComponent(type) + '&id=' + encodeURIComponent(id))
-            .then(r => r.json())
-            .then(res => {
-                if (!res.ok || !res.data) {
-                    alert(res.error || 'Could not load items.');
-                    return;
-                }
-                const d = res.data;
-                if (d.purpose) document.getElementById('reqPurposeInp').value = d.purpose;
-                if (d.period_date) {
-                    document.getElementById('reqPeriodFrom').value = d.period_date;
-                    document.getElementById('reqPeriodTo').value = d.period_date;
-                }
-                const tbody = document.getElementById('reqItemsBody');
+        try {
+            const responses = await Promise.all(
+                selectedIds.map(id =>
+                    fetch('<?= url('requisition-import-source') ?>&type=' + encodeURIComponent(type) + '&id=' + encodeURIComponent(id))
+                    .then(r => r.json())
+                )
+            );
+
+            const tbody = document.getElementById('reqItemsBody');
+            if (replaceExisting) {
                 tbody.innerHTML = '';
+            } else {
+                // Remove single blank placeholder row if present
+                const rows = tbody.querySelectorAll('.req-row');
+                if (rows.length === 1) {
+                    const descVal = (rows[0].querySelector('input[name="item_description[]"]')?.value || '').trim();
+                    if (descVal === '') rows[0].remove();
+                }
+            }
+
+            const refCodes = [];
+            let earliestDate = '';
+            let latestDate = '';
+
+            responses.forEach(res => {
+                if (!res.ok || !res.data) return;
+                const d = res.data;
+                if (d.ref_code) refCodes.push(d.ref_code);
+                if (d.period_date) {
+                    if (!earliestDate || d.period_date < earliestDate) earliestDate = d.period_date;
+                    if (!latestDate || d.period_date > latestDate) latestDate = d.period_date;
+                }
                 (d.items || []).forEach(it => addReqRow(it));
-                recalcReqTable();
-            })
-            .catch(() => alert('Failed to import items from selected record.'));
+            });
+
+            const purposeInp = document.getElementById('reqPurposeInp');
+            if (purposeInp && refCodes.length > 0) {
+                const newRefs = 'Procurement per ' + refCodes.join(', ');
+                if (replaceExisting || !purposeInp.value.trim()) {
+                    purposeInp.value = newRefs;
+                } else {
+                    purposeInp.value = purposeInp.value.trim() + ' + ' + refCodes.join(', ');
+                }
+            }
+
+            if (earliestDate) document.getElementById('reqPeriodFrom').value = earliestDate;
+            if (latestDate) document.getElementById('reqPeriodTo').value = latestDate;
+
+            recalcReqTable();
+        } catch (e) {
+            alert('Failed to load selected records.');
+        }
     }
 
     function addReqRow(prefill = {}) {

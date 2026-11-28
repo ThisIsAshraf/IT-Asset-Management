@@ -12,8 +12,8 @@ use Throwable;
 final class RequisitionExpenseModel
 {
     /**
-     * Gather all Requisitions, Expense Claims, Employee/Manager lookups,
-     * Vendors, Purchase Orders, and Work Orders for 1-click import.
+     * Gather all Requisitions, Expense Claims, Branches, Employee/Manager lookups,
+     * Vendors, Purchase Orders, and Work Orders for multi-select import.
      *
      * @return array<string, mixed>
      */
@@ -24,25 +24,29 @@ final class RequisitionExpenseModel
         ?int $editExpId = null
     ): array {
         $requisitions = $pdo->query('
-            SELECT r.*, u.name AS creator_name,
+            SELECT r.*, u.name AS creator_name, b.code AS branch_code, b.name AS branch_name,
                    (SELECT COUNT(*) FROM requisition_items ri WHERE ri.requisition_id = r.id) AS item_count,
                    (SELECT COUNT(*) FROM attachments att WHERE att.entity_type = "requisition" AND att.entity_id = r.id) AS file_count
             FROM requisitions r
             LEFT JOIN users u ON u.id = r.created_by
+            LEFT JOIN branches b ON b.id = r.branch_id
             ORDER BY r.submitted_date DESC, r.id DESC
         ')->fetchAll(PDO::FETCH_ASSOC);
 
         $expenses = $pdo->query('
-            SELECT c.*, u.name AS creator_name,
+            SELECT c.*, u.name AS creator_name, b.code AS branch_code, b.name AS branch_name,
                    (SELECT COUNT(*) FROM expense_items ei WHERE ei.expense_claim_id = c.id) AS item_count,
                    (SELECT COUNT(*) FROM attachments att WHERE att.entity_type = "expense_claim" AND att.entity_id = c.id) AS file_count
             FROM expense_claims c
             LEFT JOIN users u ON u.id = c.created_by
+            LEFT JOIN branches b ON b.id = c.branch_id
             ORDER BY c.submitted_date DESC, c.id DESC
         ')->fetchAll(PDO::FETCH_ASSOC);
 
+        $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY name ASC')->fetchAll(PDO::FETCH_ASSOC);
+
         $employees = $pdo->query("
-            SELECT e.id, e.name, e.email, e.employee_code, d.name AS department_name, m.name AS manager_name
+            SELECT e.id, e.name, e.email, e.employee_code, e.branch_id, d.name AS department_name, m.name AS manager_name
             FROM employees e
             LEFT JOIN departments d ON d.id = e.department_id
             LEFT JOIN employees m ON m.id = e.manager_id
@@ -68,15 +72,17 @@ final class RequisitionExpenseModel
             LIMIT 80
         ')->fetchAll(PDO::FETCH_ASSOC);
 
-        // Match logged-in user to their Employee profile for automatic Requestor / Manager / Department fill
+        // Match logged-in user to their Employee profile for automatic Requestor / Manager / Department / Branch fill
         $uStmt = $pdo->prepare('SELECT name, email FROM users WHERE id = ? LIMIT 1');
         $uStmt->execute([$currentUserId]);
         $userRow = $uStmt->fetch(PDO::FETCH_ASSOC) ?: ['name' => '', 'email' => ''];
 
-        $defaultProfile = [
+        $defaultBranchId = !empty($branches) ? (int)$branches[0]['id'] : 0;
+        $defaultProfile  = [
             'name'       => (string)($userRow['name'] ?? ''),
             'manager'    => '',
             'department' => 'IT Operations',
+            'branch_id'  => $defaultBranchId,
         ];
         foreach ($employees as $emp) {
             if (!empty($userRow['email']) && strcasecmp((string)$emp['email'], (string)$userRow['email']) === 0) {
@@ -84,6 +90,7 @@ final class RequisitionExpenseModel
                     'name'       => (string)$emp['name'],
                     'manager'    => (string)($emp['manager_name'] ?? ''),
                     'department' => (string)($emp['department_name'] ?? 'IT Operations'),
+                    'branch_id'  => !empty($emp['branch_id']) ? (int)$emp['branch_id'] : $defaultBranchId,
                 ];
                 break;
             }
@@ -95,6 +102,7 @@ final class RequisitionExpenseModel
         return [
             'requisitions'   => $requisitions,
             'expenses'       => $expenses,
+            'branches'       => $branches,
             'employees'      => $employees,
             'departments'    => $departments,
             'vendors'        => $vendors,
@@ -110,13 +118,19 @@ final class RequisitionExpenseModel
     }
 
     /**
-     * Fetch a single Requisition with line items, Vendor USD summary, and attachments.
+     * Fetch a single Requisition with Branch info, line items, Vendor USD summary, and attachments.
      *
      * @return array<string, mixed>|null
      */
     public static function findRequisition(PDO $pdo, int $id): ?array
     {
-        $stmt = $pdo->prepare('SELECT r.*, u.name AS creator_name FROM requisitions r LEFT JOIN users u ON u.id = r.created_by WHERE r.id = ? LIMIT 1');
+        $stmt = $pdo->prepare('
+            SELECT r.*, u.name AS creator_name, b.code AS branch_code, b.name AS branch_name
+            FROM requisitions r
+            LEFT JOIN users u ON u.id = r.created_by
+            LEFT JOIN branches b ON b.id = r.branch_id
+            WHERE r.id = ? LIMIT 1
+        ');
         $stmt->execute([$id]);
         $req = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$req) {
@@ -145,13 +159,19 @@ final class RequisitionExpenseModel
     }
 
     /**
-     * Fetch a single Expense Claim with line items, Category USD summary, and receipts.
+     * Fetch a single Expense Claim with Branch info, line items, Category USD summary, and receipts.
      *
      * @return array<string, mixed>|null
      */
     public static function findExpenseClaim(PDO $pdo, int $id): ?array
     {
-        $stmt = $pdo->prepare('SELECT c.*, u.name AS creator_name FROM expense_claims c LEFT JOIN users u ON u.id = c.created_by WHERE c.id = ? LIMIT 1');
+        $stmt = $pdo->prepare('
+            SELECT c.*, u.name AS creator_name, b.code AS branch_code, b.name AS branch_name
+            FROM expense_claims c
+            LEFT JOIN users u ON u.id = c.created_by
+            LEFT JOIN branches b ON b.id = c.branch_id
+            WHERE c.id = ? LIMIT 1
+        ');
         $stmt->execute([$id]);
         $claim = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$claim) {
@@ -182,13 +202,14 @@ final class RequisitionExpenseModel
     }
 
     /**
-     * Save or update a Requisition Form - BD Office.
+     * Save or update a Requisition Form.
      *
      * @param array<string, mixed> $post
      */
     public static function saveRequisition(PDO $pdo, array $post, int $userId): int
     {
         $id            = (int)($post['id'] ?? 0);
+        $branchId      = (int)($post['branch_id'] ?? 0) ?: null;
         $submittedDate = trim((string)($post['submitted_date'] ?? date('Y-m-d'))) ?: date('Y-m-d');
         $reqNumber     = trim((string)($post['req_number'] ?? ''));
         if ($reqNumber === '') {
@@ -257,8 +278,8 @@ final class RequisitionExpenseModel
             throw new RuntimeException('Please add at least one requisition item.');
         }
 
-        $advBdt   = max(0.0, (float)($post['cash_advance_bdt'] ?? 0));
-        $advUsd   = $advBdt > 0 ? round($advBdt / $rate, 2) : max(0.0, (float)($post['cash_advance_usd'] ?? 0));
+        $advBdt = max(0.0, (float)($post['cash_advance_bdt'] ?? 0));
+        $advUsd = $advBdt > 0 ? round($advBdt / $rate, 2) : max(0.0, (float)($post['cash_advance_usd'] ?? 0));
         if ($advBdt === 0.0 && $advUsd > 0) {
             $advBdt = round($advUsd * $rate, 2);
         }
@@ -271,7 +292,7 @@ final class RequisitionExpenseModel
             if ($id > 0) {
                 $upd = $pdo->prepare('
                     UPDATE requisitions SET
-                        req_number = ?, requestor_name = ?, manager_name = ?, department_name = ?,
+                        req_number = ?, branch_id = ?, requestor_name = ?, manager_name = ?, department_name = ?,
                         business_purpose = ?, period_from = ?, period_to = ?, submitted_date = ?,
                         conversion_rate = ?, subtotal_bdt = ?, subtotal_usd = ?,
                         cash_advance_bdt = ?, cash_advance_usd = ?, total_bdt = ?, total_usd = ?, status = ?
@@ -279,6 +300,7 @@ final class RequisitionExpenseModel
                 ');
                 $upd->execute([
                     $reqNumber,
+                    $branchId,
                     $requestor,
                     $manager ?: null,
                     $department ?: null,
@@ -301,14 +323,15 @@ final class RequisitionExpenseModel
             } else {
                 $ins = $pdo->prepare('
                     INSERT INTO requisitions (
-                        req_number, requestor_name, manager_name, department_name,
+                        req_number, branch_id, requestor_name, manager_name, department_name,
                         business_purpose, period_from, period_to, submitted_date,
                         conversion_rate, subtotal_bdt, subtotal_usd,
                         cash_advance_bdt, cash_advance_usd, total_bdt, total_usd, status, created_by, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                 ');
                 $ins->execute([
                     $reqNumber,
+                    $branchId,
                     $requestor,
                     $manager ?: null,
                     $department ?: null,
@@ -365,6 +388,7 @@ final class RequisitionExpenseModel
     public static function saveExpenseClaim(PDO $pdo, array $post, int $userId): int
     {
         $id            = (int)($post['id'] ?? 0);
+        $branchId      = (int)($post['branch_id'] ?? 0) ?: null;
         $submittedDate = trim((string)($post['submitted_date'] ?? date('Y-m-d'))) ?: date('Y-m-d');
         $claimNumber   = trim((string)($post['claim_number'] ?? ''));
         if ($claimNumber === '') {
@@ -450,7 +474,7 @@ final class RequisitionExpenseModel
             if ($id > 0) {
                 $upd = $pdo->prepare('
                     UPDATE expense_claims SET
-                        claim_number = ?, employee_name = ?, manager_name = ?, department_name = ?,
+                        claim_number = ?, branch_id = ?, employee_name = ?, manager_name = ?, department_name = ?,
                         business_purpose = ?, period_from = ?, period_to = ?, submitted_date = ?,
                         conversion_rate = ?, subtotal_bdt = ?, subtotal_usd = ?,
                         cash_advance_bdt = ?, cash_advance_usd = ?, total_due_bdt = ?, total_due_usd = ?, status = ?
@@ -458,6 +482,7 @@ final class RequisitionExpenseModel
                 ');
                 $upd->execute([
                     $claimNumber,
+                    $branchId,
                     $employee,
                     $manager ?: null,
                     $department ?: null,
@@ -480,14 +505,15 @@ final class RequisitionExpenseModel
             } else {
                 $ins = $pdo->prepare('
                     INSERT INTO expense_claims (
-                        claim_number, employee_name, manager_name, department_name,
+                        claim_number, branch_id, employee_name, manager_name, department_name,
                         business_purpose, period_from, period_to, submitted_date,
                         conversion_rate, subtotal_bdt, subtotal_usd,
                         cash_advance_bdt, cash_advance_usd, total_due_bdt, total_due_usd, status, created_by, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                 ');
                 $ins->execute([
                     $claimNumber,
+                    $branchId,
                     $employee,
                     $manager ?: null,
                     $department ?: null,
@@ -540,7 +566,7 @@ final class RequisitionExpenseModel
     /**
      * Extract structured line items from a Purchase Order or Work Order for 1-click Requisition import.
      *
-     * @return array{purpose: string, period_date: string, items: array<int, array<string, mixed>>}
+     * @return array{ref_code: string, purpose: string, period_date: string, items: array<int, array<string, mixed>>}
      */
     public static function getImportItemsFromSource(PDO $pdo, string $sourceType, int $sourceId): array
     {
@@ -560,6 +586,7 @@ final class RequisitionExpenseModel
                 ];
             }
             return [
+                'ref_code'    => (string)$wo['wo_number'],
                 'purpose'     => 'Procurement per ' . $wo['wo_number'] . ' — ' . $wo['subject'],
                 'period_date' => (string)$wo['wo_date'],
                 'items'       => $items,
@@ -579,17 +606,16 @@ final class RequisitionExpenseModel
             throw new RuntimeException('Purchase Order not found.');
         }
 
-        // Check if a linked Work Order has granular line items
         $woStmt = $pdo->prepare('SELECT id FROM work_orders WHERE purchase_id = ? LIMIT 1');
         $woStmt->execute([$sourceId]);
         $linkedWoId = (int)$woStmt->fetchColumn();
         if ($linkedWoId > 0) {
-            $imported = self::getImportItemsFromSource($pdo, 'wo', $linkedWoId);
-            $imported['purpose'] = 'PO ' . $po['po_number'] . ' (' . ($po['vendor_name'] ?? 'Vendor') . ')';
+            $imported             = self::getImportItemsFromSource($pdo, 'wo', $linkedWoId);
+            $imported['ref_code'] = (string)$po['po_number'];
+            $imported['purpose']  = 'PO ' . $po['po_number'] . ' (' . ($po['vendor_name'] ?? 'Vendor') . ')';
             return $imported;
         }
 
-        // Otherwise pull linked assets under this PO, or fall back to a single summary line
         $aStmt = $pdo->prepare('SELECT name, manufacturer, model, unit_cost, currency FROM assets WHERE purchase_id = ? ORDER BY id ASC');
         $aStmt->execute([$sourceId]);
         $assets = $aStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -618,6 +644,7 @@ final class RequisitionExpenseModel
         }
 
         return [
+            'ref_code'    => (string)$po['po_number'],
             'purpose'     => 'Procurement Approval — PO ' . $po['po_number'],
             'period_date' => (string)$po['purchase_date'],
             'items'       => $items,
