@@ -2,10 +2,18 @@
 
 /** @var array<int, array<string, mixed>> $purchases */
 /** @var array<int, array<string, mixed>> $vendors */
+/** @var array<int, array<string, mixed>> $branches */
 $purchases  = $purchases ?? [];
 $vendors    = $vendors ?? [];
+$branches   = $branches ?? [];
 $baseCurr   = function_exists('base_currency') ? base_currency() : 'BDT';
 $currencies = function_exists('currency_rates') ? array_keys(currency_rates()) : [$baseCurr];
+foreach ($branches as $br) {
+    $bIso = strtoupper(trim((string)($br['currency_code'] ?? '')));
+    if ($bIso !== '' && !in_array($bIso, $currencies, true)) {
+        $currencies[] = $bIso;
+    }
+}
 if (!in_array($baseCurr, $currencies, true)) {
     array_unshift($currencies, $baseCurr);
 }
@@ -20,6 +28,18 @@ if (!in_array($baseCurr, $currencies, true)) {
                     <div class="mb-3">
                         <label class="form-label">PO / Invoice Number</label>
                         <input class="form-control font-monospace" name="po_number" placeholder="e.g. PO-2026-089">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Office / Branch</label>
+                        <select class="form-select" name="branch_id" onchange="syncPoBranchCurrency(this, 'createPoCurrencySelect')">
+                            <option value="" data-curr="<?= e($baseCurr) ?>">Global / All Offices</option>
+                            <?php foreach ($branches as $br): ?>
+                                <?php $bIso = strtoupper(trim((string)($br['currency_code'] ?? $baseCurr))) ?: $baseCurr; ?>
+                                <option value="<?= (int)$br['id'] ?>" data-curr="<?= e($bIso) ?>">
+                                    <?= e($br['code']) ?> — <?= e($br['name']) ?> (<?= e($bIso) ?>)
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Vendor</label>
@@ -41,7 +61,7 @@ if (!in_array($baseCurr, $currencies, true)) {
                         </div>
                         <div class="col-5">
                             <label class="form-label">Currency</label>
-                            <select class="form-select" name="currency">
+                            <select class="form-select" name="currency" id="createPoCurrencySelect">
                                 <?php foreach ($currencies as $iso): ?>
                                     <option value="<?= e($iso) ?>" <?= $iso === $baseCurr ? 'selected' : '' ?>>
                                         <?= e($iso) ?><?= $iso === $baseCurr ? ' (Base)' : '' ?>
@@ -66,15 +86,28 @@ if (!in_array($baseCurr, $currencies, true)) {
 
     <div class="col-lg-8">
         <div class="card shadow-sm">
-            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
-                <span>Procurement History</span>
-                <span class="badge bg-secondary"><?= count($purchases) ?> Records</span>
+            <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="fw-bold">Procurement History</span>
+                    <span class="badge bg-secondary" id="poVisibleCountBadge"><?= count($purchases) ?> Records</span>
+                </div>
+                <div class="d-flex gap-2">
+                    <select class="form-select form-select-sm" id="poBranchFilter" onchange="filterPurchaseRows()" style="min-width: 170px;">
+                        <option value="">All Offices / Branches</option>
+                        <option value="0">Global / Unassigned</option>
+                        <?php foreach ($branches as $br): ?>
+                            <option value="<?= (int)$br['id'] ?>"><?= e($br['code']) ?> — <?= e($br['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <input type="text" class="form-control form-control-sm" id="poSearchInput" placeholder="Search PO # or vendor..." oninput="filterPurchaseRows()" style="max-width: 200px;">
+                </div>
             </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead>
                         <tr>
                             <th>PO Number</th>
+                            <th>Branch</th>
                             <th>Vendor</th>
                             <th>Purchase Date</th>
                             <th>Total Amount</th>
@@ -86,15 +119,20 @@ if (!in_array($baseCurr, $currencies, true)) {
                     <tbody>
                         <?php if (empty($purchases)): ?>
                             <tr>
-                                <td colspan="7" class="text-center text-secondary py-4">No purchase orders recorded yet.</td>
+                                <td colspan="8" class="text-center text-secondary py-4">No purchase orders recorded yet.</td>
                             </tr>
                         <?php endif; ?>
                         <?php foreach ($purchases as $p): ?>
-                            <tr>
+                            <?php
+                            $pBranch = (int)($p['branch_id'] ?? 0);
+                            $pSearch = strtolower(trim(($p['po_number'] ?? '') . ' ' . ($p['vendor_name'] ?? '') . ' ' . ($p['branch_code'] ?? '')));
+                            ?>
+                            <tr class="po-history-row" data-branch="<?= $pBranch ?>" data-search="<?= e($pSearch) ?>">
                                 <td class="fw-bold font-monospace"><?= e($p['po_number'] ?? 'N/A') ?></td>
+                                <td><span class="badge text-bg-dark font-monospace"><?= e($p['branch_code'] ?: 'GLOBAL') ?></span></td>
                                 <td><?= e($p['vendor_name'] ?? 'Direct / Unspecified') ?></td>
-                                <td><?= e($p['purchase_date']) ?></td>
-                                <td><?= $p['total_amount'] ? e($p['currency'] . ' ' . number_format((float)$p['total_amount'], 2)) : '—' ?></td>
+                                <td class="text-nowrap"><?= e($p['purchase_date']) ?></td>
+                                <td class="text-nowrap"><?= $p['total_amount'] ? e($p['currency'] . ' ' . number_format((float)$p['total_amount'], 2)) : '—' ?></td>
                                 <td><span class="badge bg-light text-dark border"><?= (int)$p['asset_count'] ?> Devices</span></td>
                                 <td>
                                     <?php if ($p['invoice_att_id']): ?>
@@ -141,6 +179,17 @@ if (!in_array($baseCurr, $currencies, true)) {
                     <div class="mb-3">
                         <label class="form-label">PO / Invoice Number</label>
                         <input class="form-control font-monospace" name="po_number" value="<?= e((string)($p['po_number'] ?? '')) ?>">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Office / Branch</label>
+                        <select class="form-select" name="branch_id">
+                            <option value="">Global / All Offices</option>
+                            <?php foreach ($branches as $br): ?>
+                                <option value="<?= (int)$br['id'] ?>" <?= (int)$br['id'] === (int)($p['branch_id'] ?? 0) ? 'selected' : '' ?>>
+                                    <?= e($br['code']) ?> — <?= e($br['name']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Vendor</label>
@@ -196,3 +245,31 @@ if (!in_array($baseCurr, $currencies, true)) {
         </div>
     </div>
 <?php endforeach; ?>
+
+<script>
+    function syncPoBranchCurrency(sel, targetId) {
+        const opt = sel.options[sel.selectedIndex];
+        const curr = (opt && opt.dataset && opt.dataset.curr) ? opt.dataset.curr : '';
+        const target = document.getElementById(targetId);
+        if (curr && target && Array.from(target.options).some(o => o.value === curr)) {
+            target.value = curr;
+        }
+    }
+
+    function filterPurchaseRows() {
+        const branch = (document.getElementById('poBranchFilter')?.value || '').trim();
+        const q = (document.getElementById('poSearchInput')?.value || '').trim().toLowerCase();
+        let shown = 0;
+
+        document.querySelectorAll('.po-history-row').forEach(row => {
+            const rBr = row.dataset.branch || '';
+            const hay = row.dataset.search || '';
+            const ok = (branch === '' || rBr === branch) && (q === '' || hay.includes(q));
+            row.classList.toggle('d-none', !ok);
+            if (ok) shown++;
+        });
+
+        const badge = document.getElementById('poVisibleCountBadge');
+        if (badge) badge.textContent = shown + ' Record' + (shown === 1 ? '' : 's');
+    }
+</script>

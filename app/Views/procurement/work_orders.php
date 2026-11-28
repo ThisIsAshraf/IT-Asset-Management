@@ -2,11 +2,13 @@
 
 /** @var array<int, array<string, mixed>> $workOrders */
 /** @var array<int, array<string, mixed>> $vendors */
+/** @var array<int, array<string, mixed>> $branches */
 /** @var array<string, mixed>|null $editing */
 /** @var string $nextWoNumber */
 /** @var array<string, array<string, string>> $presets */
 $workOrders   = $workOrders ?? [];
 $vendors      = $vendors ?? [];
+$branches     = $branches ?? [];
 $editing      = $editing ?? null;
 $nextWoNumber = $nextWoNumber ?? (\App\Controllers\SettingsController::getIdPrefix() . '-WO-' . date('Y') . '-0001');
 $presets      = $presets ?? [];
@@ -17,6 +19,7 @@ $openBuilder  = ($editing !== null);
 
 $formWoId     = $isEditMode ? (int)$editing['id'] : 0;
 $formWoNum    = $editing['wo_number'] ?? $nextWoNumber;
+$formBranchId = (int)($editing['branch_id'] ?? 0);
 $formWoDate   = $editing['wo_date'] ?? date('Y-m-d');
 $formMode     = $editing['wo_mode'] ?? 'priced';
 $formStatus   = $editing['status'] ?? 'issued';
@@ -65,6 +68,8 @@ $formSigEmail = $editing['signatory_email'] ?? $defaultSigEmail;
 $formItems = !empty($editing['items']) ? $editing['items'] : [
     ['description' => '', 'quantity' => '1', 'unit_label' => 'Unit', 'unit_price' => '', 'line_total' => ''],
 ];
+
+$allCurrencies = array_unique(array_merge(['BDT', 'USD', 'PHP', 'INR', 'EUR', 'GBP'], array_keys(\App\Controllers\SettingsController::getCurrencyRates())));
 
 $totalWos      = count($workOrders);
 $issuedCnt     = 0;
@@ -153,7 +158,7 @@ foreach ($workOrders as $w) {
         <input type="hidden" name="id" value="<?= $formWoId ?>">
 
         <div class="card-body">
-            <!-- Step 1: Work Order Mode, Presets & Reference Metadata -->
+            <!-- Step 1: Work Order Mode, Presets, Branch & Reference Metadata -->
             <div class="row g-3 mb-4 pb-3 border-bottom">
                 <div class="col-12 col-md-4">
                     <label class="form-label fw-bold small">1. Work Order Type / Pricing Mode *</label>
@@ -167,7 +172,7 @@ foreach ($workOrders as $w) {
                     </select>
                 </div>
 
-                <div class="col-12 col-md-5">
+                <div class="col-12 col-md-4">
                     <label class="form-label fw-bold small">2. Quick Preset (Intro + Terms &amp; Conditions)</label>
                     <select class="form-select form-select-sm" id="woPresetSelect" onchange="applyWoPreset(this.value)">
                         <option value="">-- Choose a Preset Template (Optional) --</option>
@@ -177,7 +182,20 @@ foreach ($workOrders as $w) {
                     </select>
                 </div>
 
-                <div class="col-12 col-md-3">
+                <div class="col-6 col-md-2">
+                    <label class="form-label fw-bold small">Office / Branch</label>
+                    <select class="form-select form-select-sm" name="branch_id" id="woBranchSelect" onchange="syncWoBranchCurrency(this)">
+                        <option value="" data-curr="USD">Global / All</option>
+                        <?php foreach ($branches as $br): ?>
+                            <?php $bIso = strtoupper(trim((string)($br['currency_code'] ?? 'USD'))) ?: 'USD'; ?>
+                            <option value="<?= (int)$br['id'] ?>" data-curr="<?= e($bIso) ?>" <?= $formBranchId === (int)$br['id'] ? 'selected' : '' ?>>
+                                <?= e($br['code']) ?> — <?= e($br['name']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-2">
                     <label class="form-label fw-bold small">Document Status</label>
                     <select class="form-select form-select-sm" name="status">
                         <option value="issued" <?= $formStatus === 'issued' ? 'selected' : '' ?>>Issued</option>
@@ -323,8 +341,8 @@ foreach ($workOrders as $w) {
                         <div class="input-group input-group-sm wo-priced-only <?= $formMode === 'unpriced' ? 'd-none' : '' ?>" style="width: 150px;">
                             <span class="input-group-text">Currency</span>
                             <select class="form-select" name="currency" id="woCurrencySelect" onchange="recalcWoTotals(true)">
-                                <?php foreach (['BDT', 'USD', 'INR', 'EUR', 'GBP'] as $c): ?>
-                                    <option value="<?= $c ?>" <?= $formCurrency === $c ? 'selected' : '' ?>><?= $c ?></option>
+                                <?php foreach ($allCurrencies as $c): ?>
+                                    <option value="<?= e($c) ?>" <?= $formCurrency === $c ? 'selected' : '' ?>><?= e($c) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -474,7 +492,7 @@ foreach ($workOrders as $w) {
         </div>
 
         <div class="row g-2 align-items-center">
-            <div class="col-12 col-md-5">
+            <div class="col-12 col-md-4">
                 <div class="input-group input-group-sm">
                     <span class="input-group-text bg-light text-secondary"><i class="bi bi-search"></i></span>
                     <input type="text" class="form-control" id="woTableSearchInput"
@@ -482,14 +500,23 @@ foreach ($workOrders as $w) {
                         oninput="filterWorkOrderRows()">
                 </div>
             </div>
-            <div class="col-6 col-md-3">
-                <select class="form-select form-select-sm" id="woModeFilter" onchange="filterWorkOrderRows()">
-                    <option value="">All Modes</option>
-                    <option value="priced">Priced Work Orders</option>
-                    <option value="unpriced">Pending Final Quote</option>
+            <div class="col-4 col-md-3">
+                <select class="form-select form-select-sm" id="woBranchFilter" onchange="filterWorkOrderRows()">
+                    <option value="">All Offices / Branches</option>
+                    <option value="0">Global / Unassigned</option>
+                    <?php foreach ($branches as $br): ?>
+                        <option value="<?= (int)$br['id'] ?>"><?= e($br['code']) ?> — <?= e($br['name']) ?></option>
+                    <?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-6 col-md-4">
+            <div class="col-4 col-md-2">
+                <select class="form-select form-select-sm" id="woModeFilter" onchange="filterWorkOrderRows()">
+                    <option value="">All Modes</option>
+                    <option value="priced">Priced</option>
+                    <option value="unpriced">Pending Quote</option>
+                </select>
+            </div>
+            <div class="col-4 col-md-3">
                 <select class="form-select form-select-sm" id="woStatusFilter" onchange="filterWorkOrderRows()">
                     <option value="">All Statuses</option>
                     <option value="issued">Issued</option>
@@ -507,6 +534,7 @@ foreach ($workOrders as $w) {
             <thead class="table-light">
                 <tr>
                     <th>Work Order #</th>
+                    <th>Branch</th>
                     <th>Date</th>
                     <th>Vendor &amp; Attention</th>
                     <th>Subject &amp; Ref Proposal</th>
@@ -518,7 +546,7 @@ foreach ($workOrders as $w) {
             <tbody>
                 <?php if (empty($workOrders)): ?>
                     <tr>
-                        <td colspan="7" class="text-center text-secondary py-5">
+                        <td colspan="8" class="text-center text-secondary py-5">
                             No Work Orders created yet. Click <strong>Create New Work Order</strong> above to issue your first vendor Work Order.
                         </td>
                     </tr>
@@ -527,8 +555,10 @@ foreach ($workOrders as $w) {
                     <?php
                     $wMode   = (string)($w['wo_mode'] ?? 'priced');
                     $wStatus = (string)($w['status'] ?? 'issued');
+                    $wBranch = (int)($w['branch_id'] ?? 0);
                     $wSearch = strtolower(trim(
                         ($w['wo_number'] ?? '') . ' ' .
+                            ($w['branch_code'] ?? '') . ' ' .
                             ($w['vendor_company'] ?? '') . ' ' .
                             ($w['recipient_name'] ?? '') . ' ' .
                             ($w['reference_proposal'] ?? '') . ' ' .
@@ -537,6 +567,7 @@ foreach ($workOrders as $w) {
                     ?>
                     <tr class="wo-directory-row"
                         data-search="<?= e($wSearch) ?>"
+                        data-branch="<?= $wBranch ?>"
                         data-mode="<?= e($wMode) ?>"
                         data-status="<?= e($wStatus) ?>">
                         <td class="text-nowrap">
@@ -549,6 +580,9 @@ foreach ($workOrders as $w) {
                                     <?= (int)($w['item_count'] ?? 0) ?> item<?= ((int)($w['item_count'] ?? 0)) === 1 ? '' : 's' ?>
                                 </span>
                             </div>
+                        </td>
+                        <td class="text-nowrap">
+                            <span class="badge text-bg-dark font-monospace"><?= e($w['branch_code'] ?: 'GLOBAL') ?></span>
                         </td>
                         <td class="text-nowrap small"><?= e($w['wo_date']) ?></td>
                         <td>
@@ -750,6 +784,16 @@ foreach ($workOrders as $w) {
                 behavior: 'smooth',
                 block: 'start'
             });
+        }
+    }
+
+    function syncWoBranchCurrency(sel) {
+        const opt = sel.options[sel.selectedIndex];
+        const curr = (opt && opt.dataset && opt.dataset.curr) ? opt.dataset.curr : '';
+        const currSel = document.getElementById('woCurrencySelect');
+        if (curr && currSel && Array.from(currSel.options).some(o => o.value === curr)) {
+            currSel.value = curr;
+            recalcWoTotals(true);
         }
     }
 
@@ -986,15 +1030,20 @@ foreach ($workOrders as $w) {
 
     function filterWorkOrderRows() {
         const q = (document.getElementById('woTableSearchInput')?.value || '').trim().toLowerCase();
+        const branch = (document.getElementById('woBranchFilter')?.value || '').trim();
         const mode = (document.getElementById('woModeFilter')?.value || '').trim().toLowerCase();
         const st = (document.getElementById('woStatusFilter')?.value || '').trim().toLowerCase();
 
         let shown = 0;
         document.querySelectorAll('.wo-directory-row').forEach(row => {
             const hay = row.dataset.search || '';
+            const rBr = row.dataset.branch || '';
             const rMode = row.dataset.mode || '';
             const rSt = row.dataset.status || '';
-            const ok = (q === '' || hay.includes(q)) && (mode === '' || rMode === mode) && (st === '' || rSt === st);
+            const ok = (q === '' || hay.includes(q)) &&
+                (branch === '' || rBr === branch) &&
+                (mode === '' || rMode === mode) &&
+                (st === '' || rSt === st);
             row.classList.toggle('d-none', !ok);
             if (ok) shown++;
         });

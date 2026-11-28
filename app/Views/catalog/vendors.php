@@ -2,8 +2,10 @@
 
 /** @var array<int, array<string, mixed>> $vendors */
 /** @var array<int, array<string, array<int, array<string, mixed>>>> $activityMap */
+/** @var array<int, array<string, mixed>> $branches */
 $vendors     = $vendors ?? [];
 $activityMap = $activityMap ?? [];
+$branches    = $branches ?? [];
 
 $totalVendors   = count($vendors);
 $activeVendors  = 0;
@@ -62,7 +64,7 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div class="small text-secondary">
         <i class="bi bi-shop text-primary me-1"></i>
-        Manage hardware suppliers, service partners, payment terms, and duplicate vendor consolidation.
+        Manage hardware suppliers, service partners, branch assignments, payment terms, and duplicate vendor consolidation.
     </div>
     <div class="d-flex flex-wrap gap-2">
         <?php if (count($vendors) >= 2): ?>
@@ -89,6 +91,15 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                     <div class="mb-2.5">
                         <label class="form-label fw-semibold small mb-1">Vendor Company Name *</label>
                         <input class="form-control form-control-sm" name="name" placeholder="e.g. Enterprise IT Solutions Ltd." required>
+                    </div>
+                    <div class="mb-2.5">
+                        <label class="form-label fw-semibold small mb-1">Office / Branch Scope</label>
+                        <select class="form-select form-select-sm" name="branch_id">
+                            <option value="">Global / All Offices</option>
+                            <?php foreach ($branches as $br): ?>
+                                <option value="<?= (int)$br['id'] ?>"><?= e($br['code']) ?> — <?= e($br['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <div class="row g-2 mb-2.5">
                         <div class="col-6">
@@ -153,15 +164,24 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                     <span class="badge bg-secondary" id="vendorVisibleBadge"><?= $totalVendors ?> Vendors</span>
                 </div>
                 <div class="row g-2 align-items-center">
-                    <div class="col-12 col-md-6">
+                    <div class="col-12 col-md-4">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text bg-light text-secondary"><i class="bi bi-search"></i></span>
                             <input type="text" class="form-control" id="vendorSearchInput"
-                                placeholder="Search company, rep, email, phone, or address..."
+                                placeholder="Search company, rep, email, phone..."
                                 oninput="filterVendorRows()">
                         </div>
                     </div>
-                    <div class="col-6 col-md-3">
+                    <div class="col-4 col-md-3">
+                        <select class="form-select form-select-sm" id="vendorBranchFilter" onchange="filterVendorRows()">
+                            <option value="">All Offices / Branches</option>
+                            <option value="0">Global / All Offices</option>
+                            <?php foreach ($branches as $br): ?>
+                                <option value="<?= (int)$br['id'] ?>"><?= e($br['code']) ?> — <?= e($br['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-4 col-md-3">
                         <select class="form-select form-select-sm" id="vendorTypeFilter" onchange="filterVendorRows()">
                             <option value="">All Categories</option>
                             <option value="supplier">Hardware Supplier</option>
@@ -169,11 +189,11 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                             <option value="both">Supplier &amp; Service</option>
                         </select>
                     </div>
-                    <div class="col-6 col-md-3">
+                    <div class="col-4 col-md-2">
                         <select class="form-select form-select-sm" id="vendorStatusFilter" onchange="filterVendorRows()">
-                            <option value="">All Statuses</option>
-                            <option value="1">Active Only</option>
-                            <option value="0">Inactive Only</option>
+                            <option value="">All Status</option>
+                            <option value="1">Active</option>
+                            <option value="0">Inactive</option>
                         </select>
                     </div>
                 </div>
@@ -198,6 +218,7 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                         <?php foreach ($vendors as $v): ?>
                             <?php
                             $vid       = (int)$v['id'];
+                            $vBranch   = (int)($v['branch_id'] ?? 0);
                             $isAct     = (int)($v['is_active'] ?? 1);
                             $vType     = (string)($v['vendor_type'] ?? 'both');
                             $woCnt     = (int)($v['wo_count'] ?? 0);
@@ -207,6 +228,7 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                             $openWoVal = (float)($v['open_wo_spend'] ?? 0);
                             $vSearch   = strtolower(trim(
                                 ($v['name'] ?? '') . ' ' .
+                                    ($v['branch_code'] ?? '') . ' ' .
                                     ($v['contact_name'] ?? '') . ' ' .
                                     ($v['email'] ?? '') . ' ' .
                                     ($v['phone'] ?? '') . ' ' .
@@ -221,11 +243,13 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                             ?>
                             <tr class="vendor-directory-row <?= $isAct === 0 ? 'table-light text-secondary' : '' ?>"
                                 data-search="<?= e($vSearch) ?>"
+                                data-branch="<?= $vBranch ?>"
                                 data-type="<?= e($vType) ?>"
                                 data-active="<?= $isAct ?>">
                                 <td>
                                     <div class="d-flex align-items-center gap-1.5 flex-wrap">
                                         <span class="fw-bold text-dark"><?= e($v['name']) ?></span>
+                                        <span class="badge text-bg-dark font-monospace" style="font-size: 0.66rem;"><?= e($v['branch_code'] ?: 'GLOBAL') ?></span>
                                         <span class="badge text-bg-light border" style="font-size: 0.68rem;"><?= e($typeLabel) ?></span>
                                         <?php if ($isAct === 0): ?>
                                             <span class="badge text-bg-secondary" style="font-size: 0.68rem;">Inactive</span>
@@ -287,6 +311,7 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                                         <button type="button" class="btn btn-outline-secondary"
                                             title="Edit Vendor"
                                             data-id="<?= $vid ?>"
+                                            data-branch="<?= $vBranch ?>"
                                             data-name="<?= e($v['name'] ?? '') ?>"
                                             data-type="<?= e($vType) ?>"
                                             data-contact="<?= e($v['contact_name'] ?? '') ?>"
@@ -334,19 +359,28 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
                     <input type="hidden" name="id" id="editVendorId">
 
                     <div class="row g-3 mb-2">
-                        <div class="col-12 col-md-7">
+                        <div class="col-12 col-md-5">
                             <label class="form-label fw-semibold small mb-1">Vendor Company Name *</label>
                             <input class="form-control form-control-sm" name="name" id="editVendorName" required>
                         </div>
                         <div class="col-6 col-md-3">
+                            <label class="form-label fw-semibold small mb-1">Office / Branch</label>
+                            <select class="form-select form-select-sm" name="branch_id" id="editVendorBranch">
+                                <option value="">Global / All Offices</option>
+                                <?php foreach ($branches as $br): ?>
+                                    <option value="<?= (int)$br['id'] ?>"><?= e($br['code']) ?> — <?= e($br['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
                             <label class="form-label fw-semibold small mb-1">Category</label>
                             <select class="form-select form-select-sm" name="vendor_type" id="editVendorType">
                                 <option value="both">Supplier &amp; Service</option>
-                                <option value="supplier">Hardware Supplier</option>
-                                <option value="service">Service &amp; Repair</option>
+                                <option value="supplier">Supplier</option>
+                                <option value="service">Service</option>
                             </select>
                         </div>
-                        <div class="col-6 col-md-2 d-flex align-items-end pb-1">
+                        <div class="col-12 col-md-2 d-flex align-items-end pb-1">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox" name="is_active" value="1" id="editVendorActive">
                                 <label class="form-check-label small fw-semibold" for="editVendorActive">Active</label>
@@ -475,15 +509,18 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
 
     function filterVendorRows() {
         const q = (document.getElementById('vendorSearchInput')?.value || '').trim().toLowerCase();
+        const vBranch = (document.getElementById('vendorBranchFilter')?.value || '').trim();
         const vType = (document.getElementById('vendorTypeFilter')?.value || '').trim().toLowerCase();
         const vAct = (document.getElementById('vendorStatusFilter')?.value || '').trim();
 
         let shown = 0;
         document.querySelectorAll('.vendor-directory-row').forEach(row => {
             const hay = row.dataset.search || '';
+            const rBr = row.dataset.branch || '';
             const rType = row.dataset.type || '';
             const rAct = row.dataset.active || '';
             const ok = (q === '' || hay.includes(q)) &&
+                (vBranch === '' || rBr === vBranch) &&
                 (vType === '' || rType === vType) &&
                 (vAct === '' || rAct === vAct);
             row.classList.toggle('d-none', !ok);
@@ -496,6 +533,7 @@ $baseCurr = function_exists('base_currency') ? base_currency() : 'BDT';
 
     function openEditVendorModal(btn) {
         document.getElementById('editVendorId').value = btn.dataset.id || '';
+        document.getElementById('editVendorBranch').value = (btn.dataset.branch && btn.dataset.branch !== '0') ? btn.dataset.branch : '';
         document.getElementById('editVendorName').value = btn.dataset.name || '';
         document.getElementById('editVendorType').value = btn.dataset.type || 'both';
         document.getElementById('editVendorContact').value = btn.dataset.contact || '';

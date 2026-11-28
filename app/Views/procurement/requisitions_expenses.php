@@ -10,21 +10,44 @@
 /** @var array<int, array<string, mixed>> $purchaseOrders */
 /** @var array<int, array<string, mixed>> $workOrders */
 /** @var array{name: string, manager: string, department: string, branch_id: int} $defaultProfile */
+/** @var array<string, float> $ratesPerUsd */
 /** @var float $defaultRate */
 /** @var string $nextReqNumber */
 /** @var string $nextExpNumber */
 /** @var array<string, mixed>|null $editingReq */
 /** @var array<string, mixed>|null $editingExp */
 
+$ratesPerUsd = $ratesPerUsd ?? ['USD' => 1.0, 'BDT' => 122.90];
 $reqBranchId = $editingReq ? (int)($editingReq['branch_id'] ?? 0) : (int)($defaultProfile['branch_id'] ?? 0);
 $expBranchId = $editingExp ? (int)($editingExp['branch_id'] ?? 0) : (int)($defaultProfile['branch_id'] ?? 0);
 
+$branchCurrMap = [0 => 'USD'];
+foreach ($branches as $br) {
+    $branchCurrMap[(int)$br['id']] = strtoupper(trim((string)($br['currency_code'] ?? 'USD'))) ?: 'USD';
+}
+
+$reqLocalCurr = !empty($editingReq['local_currency'])
+    ? strtoupper((string)$editingReq['local_currency'])
+    : ($branchCurrMap[$reqBranchId] ?? 'USD');
+$expLocalCurr = !empty($editingExp['local_currency'])
+    ? strtoupper((string)$editingExp['local_currency'])
+    : ($branchCurrMap[$expBranchId] ?? 'USD');
+
+$reqInitRate = $editingReq
+    ? (float)($editingReq['conversion_rate'] ?? ($ratesPerUsd[$reqLocalCurr] ?? 1.0))
+    : (float)($ratesPerUsd[$reqLocalCurr] ?? ($reqLocalCurr === 'USD' ? 1.0 : $defaultRate));
+$expInitRate = $editingExp
+    ? (float)($editingExp['conversion_rate'] ?? ($ratesPerUsd[$expLocalCurr] ?? 1.0))
+    : (float)($ratesPerUsd[$expLocalCurr] ?? ($expLocalCurr === 'USD' ? 1.0 : $defaultRate));
+
 $reqItems = !empty($editingReq['items']) ? $editingReq['items'] : [
-    ['description' => '', 'vendor_name' => '', 'quantity' => '1', 'unit_price' => '', 'currency' => 'BDT'],
+    ['description' => '', 'vendor_name' => '', 'quantity' => '1', 'unit_price' => '', 'currency' => $reqLocalCurr],
 ];
 $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
-    ['expense_date' => date('Y-m-d'), 'description' => '', 'category' => 'Transportation', 'quantity' => '1', 'unit_price' => '', 'currency' => 'BDT'],
+    ['expense_date' => date('Y-m-d'), 'description' => '', 'category' => 'Transportation', 'quantity' => '1', 'unit_price' => '', 'currency' => $expLocalCurr],
 ];
+
+$allCurrencyCodes = array_unique(array_merge(['USD', 'BDT', 'PHP', 'INR', 'EUR', 'GBP'], array_keys($ratesPerUsd), array_values($branchCurrMap)));
 ?>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -57,7 +80,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                     <i class="bi bi-file-earmark-text me-1"></i>
                     <?= $editingReq ? 'Edit Requisition Form: ' . e($editingReq['req_number']) : 'New Requisition Form (For Accounts Approval)' ?>
                 </h6>
-                <small class="text-secondary">Select one or multiple Vendor Work Orders / POs to combine items across vendors, or add custom lines with live BDT ↔ USD conversion.</small>
+                <small class="text-secondary">Select one or multiple Vendor Work Orders / POs to combine items across vendors. Currency &amp; conversion adjust automatically per branch.</small>
             </div>
             <?php if ($editingReq): ?>
                 <a href="<?= e(url('requisitions-expenses', ['tab' => 'requisitions'])) ?>" class="btn btn-sm btn-outline-secondary">Cancel Edit</a>
@@ -118,11 +141,12 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                                 value="<?= e($editingReq['req_number'] ?? $nextReqNumber) ?>" required>
 
                             <label class="form-label fw-semibold small mb-1">Office / Branch *</label>
-                            <select class="form-select form-select-sm" name="branch_id" id="reqBranchSelect">
-                                <option value="">Global / Head Office</option>
+                            <select class="form-select form-select-sm" name="branch_id" id="reqBranchSelect" onchange="onBranchChangeReq()">
+                                <option value="" data-curr="USD">Global / US Head Office (USD)</option>
                                 <?php foreach ($branches as $br): ?>
-                                    <option value="<?= (int)$br['id'] ?>" <?= $reqBranchId === (int)$br['id'] ? 'selected' : '' ?>>
-                                        <?= e($br['code']) ?> — <?= e($br['name']) ?>
+                                    <?php $bIso = strtoupper(trim((string)($br['currency_code'] ?? 'USD'))) ?: 'USD'; ?>
+                                    <option value="<?= (int)$br['id'] ?>" data-curr="<?= e($bIso) ?>" <?= $reqBranchId === (int)$br['id'] ? 'selected' : '' ?>>
+                                        <?= e($br['code']) ?> — <?= e($br['name']) ?> (<?= e($bIso) ?>)
                                     </option>
                                 <?php endforeach; ?>
                             </select>
@@ -136,7 +160,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                         <label class="form-label fw-semibold small">Requestor Name *</label>
                         <input class="form-control form-control-sm" name="requestor_name" id="reqRequestorInp" list="empNameList"
                             value="<?= e($editingReq['requestor_name'] ?? $defaultProfile['name']) ?>"
-                            oninput="autoFillEmployeeMeta(this.value, 'reqManagerInp', 'reqDeptInp', 'reqBranchSelect')" required>
+                            oninput="autoFillEmployeeMeta(this.value, 'reqManagerInp', 'reqDeptInp', 'reqBranchSelect', onBranchChangeReq)" required>
                     </div>
                     <div class="col-12 col-md-3">
                         <label class="form-label fw-semibold small">Manager Name</label>
@@ -148,12 +172,12 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                         <input class="form-control form-control-sm" name="department_name" id="reqDeptInp" list="deptNameList"
                             value="<?= e($editingReq['department_name'] ?? $defaultProfile['department']) ?>">
                     </div>
-                    <div class="col-12 col-md-3">
-                        <label class="form-label fw-semibold small">Conversion Rate (BDT to USD) *</label>
-                        <input type="number" step="0.01" min="1" class="form-control form-control-sm font-monospace fw-bold"
+                    <div class="col-12 col-md-3 <?= $reqLocalCurr === 'USD' ? 'd-none' : '' ?>" id="reqRateWrap">
+                        <label class="form-label fw-semibold small">Conversion Rate (<span id="reqRateCurrLabel"><?= e($reqLocalCurr) ?></span> to USD) *</label>
+                        <input type="number" step="0.0001" min="0.0001" class="form-control form-control-sm font-monospace fw-bold"
                             name="conversion_rate" id="reqRateInp"
-                            value="<?= e((string)($editingReq['conversion_rate'] ?? $defaultRate)) ?>"
-                            oninput="recalcReqTable()" required>
+                            value="<?= e((string)$reqInitRate) ?>"
+                            oninput="recalcReqTable()">
                     </div>
 
                     <div class="col-12 col-md-6">
@@ -196,13 +220,14 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                                 <th style="width: 85px;">Qty</th>
                                 <th style="width: 120px;">Price / Qty</th>
                                 <th style="width: 85px;">Curr</th>
-                                <th style="width: 120px;" class="text-end">Total (BDT)</th>
-                                <th style="width: 110px;" class="text-end">Total (USD)</th>
+                                <th style="width: 125px;" class="text-end req-local-col <?= $reqLocalCurr === 'USD' ? 'd-none' : '' ?>">Total (<span class="req-local-curr-lbl"><?= e($reqLocalCurr) ?></span>)</th>
+                                <th style="width: 115px;" class="text-end">Total (USD)</th>
                                 <th style="width: 42px;"></th>
                             </tr>
                         </thead>
                         <tbody id="reqItemsBody">
                             <?php foreach ($reqItems as $idx => $it): ?>
+                                <?php $itCurr = strtoupper((string)($it['currency'] ?? $reqLocalCurr)) ?: $reqLocalCurr; ?>
                                 <tr class="req-row">
                                     <td class="text-center fw-bold req-sn"><?= $idx + 1 ?></td>
                                     <td><input class="form-control form-control-sm" name="item_description[]" value="<?= e($it['description'] ?? '') ?>" placeholder="Item description..." required></td>
@@ -211,11 +236,12 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                                     <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end req-price" name="item_price[]" value="<?= e((string)($it['unit_price'] ?? '')) ?>" placeholder="0.00" oninput="recalcReqTable()"></td>
                                     <td>
                                         <select class="form-select form-select-sm req-curr" name="item_currency[]" onchange="recalcReqTable()">
-                                            <option value="BDT" <?= ($it['currency'] ?? 'BDT') === 'BDT' ? 'selected' : '' ?>>BDT</option>
-                                            <option value="USD" <?= ($it['currency'] ?? '') === 'USD' ? 'selected' : '' ?>>USD</option>
+                                            <?php foreach ($allCurrencyCodes as $cIso): ?>
+                                                <option value="<?= e($cIso) ?>" <?= $itCurr === $cIso ? 'selected' : '' ?>><?= e($cIso) ?></option>
+                                            <?php endforeach; ?>
                                         </select>
                                     </td>
-                                    <td class="text-end font-monospace small fw-semibold req-bdt-cell">0.00</td>
+                                    <td class="text-end font-monospace small fw-semibold req-bdt-cell req-local-col <?= $reqLocalCurr === 'USD' ? 'd-none' : '' ?>">0.00</td>
                                     <td class="text-end font-monospace small fw-semibold req-usd-cell">0.00</td>
                                     <td class="text-center">
                                         <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeDynamicRow(this, '.req-row', '.req-sn', recalcReqTable)">
@@ -255,28 +281,36 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                             <thead class="table-light">
                                 <tr>
                                     <th>TOTALS</th>
-                                    <th class="text-end">BDT</th>
+                                    <th class="text-end req-local-col <?= $reqLocalCurr === 'USD' ? 'd-none' : '' ?>"><span class="req-local-curr-lbl"><?= e($reqLocalCurr) ?></span></th>
                                     <th class="text-end">USD</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr>
                                     <td class="fw-semibold">Subtotal</td>
-                                    <td class="text-end font-monospace fw-bold" id="reqSubBdt">0.00</td>
+                                    <td class="text-end font-monospace fw-bold req-local-col <?= $reqLocalCurr === 'USD' ? 'd-none' : '' ?>" id="reqSubBdt">0.00</td>
                                     <td class="text-end font-monospace fw-bold" id="reqSubUsd">0.00</td>
                                 </tr>
                                 <tr>
-                                    <td>Less: Cash Advance (BDT)</td>
-                                    <td>
+                                    <td>Less: Cash Advance (<span class="req-local-curr-lbl"><?= e($reqLocalCurr) ?></span>)</td>
+                                    <td class="req-local-col <?= $reqLocalCurr === 'USD' ? 'd-none' : '' ?>">
                                         <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end font-monospace"
                                             name="cash_advance_bdt" id="reqAdvBdt"
                                             value="<?= e((string)($editingReq['cash_advance_bdt'] ?? '0')) ?>" oninput="recalcReqTable()">
                                     </td>
-                                    <td class="text-end font-monospace text-secondary" id="reqAdvUsd">0.00</td>
+                                    <td class="text-end font-monospace text-secondary" id="reqAdvUsdCell">
+                                        <?php if ($reqLocalCurr === 'USD'): ?>
+                                            <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end font-monospace"
+                                                name="cash_advance_usd" id="reqAdvUsdInp"
+                                                value="<?= e((string)($editingReq['cash_advance_usd'] ?? '0')) ?>" oninput="recalcReqTable()">
+                                        <?php else: ?>
+                                            <span id="reqAdvUsd">0.00</span>
+                                        <?php endif; ?>
+                                    </td>
                                 </tr>
                                 <tr class="table-danger fw-bold">
                                     <td>TOTAL AMOUNT</td>
-                                    <td class="text-end font-monospace" id="reqNetBdt">0.00</td>
+                                    <td class="text-end font-monospace req-local-col <?= $reqLocalCurr === 'USD' ? 'd-none' : '' ?>" id="reqNetBdt">0.00</td>
                                     <td class="text-end font-monospace" id="reqNetUsd">0.00</td>
                                 </tr>
                             </tbody>
@@ -311,7 +345,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                         <th>Submitted</th>
                         <th>Requestor &amp; Dept</th>
                         <th>Business Purpose</th>
-                        <th class="text-end">Total (BDT)</th>
+                        <th class="text-end">Local Total</th>
                         <th class="text-end">Total (USD)</th>
                         <th>Status</th>
                         <th class="text-end">Actions</th>
@@ -324,6 +358,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                         </tr>
                     <?php endif; ?>
                     <?php foreach ($requisitions as $r): ?>
+                        <?php $rCurr = strtoupper((string)($r['local_currency'] ?? ($r['branch_currency'] ?? 'USD'))) ?: 'USD'; ?>
                         <tr>
                             <td class="font-monospace fw-bold">
                                 <a href="<?= e(url('requisition-print', ['id' => $r['id']])) ?>" class="text-decoration-none"><?= e($r['req_number']) ?></a>
@@ -338,7 +373,9 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                                 <div class="small text-secondary"><?= e($r['department_name'] ?? '—') ?></div>
                             </td>
                             <td class="small"><?= e($r['business_purpose'] ?? '—') ?></td>
-                            <td class="text-end font-monospace fw-bold">BDT <?= number_format((float)$r['total_bdt'], 2) ?></td>
+                            <td class="text-end font-monospace fw-bold">
+                                <?= $rCurr === 'USD' ? '—' : (e($rCurr) . ' ' . number_format((float)$r['total_bdt'], 2)) ?>
+                            </td>
                             <td class="text-end font-monospace fw-bold text-primary">$ <?= number_format((float)$r['total_usd'], 2) ?></td>
                             <td><span class="badge text-bg-light border text-capitalize"><?= e($r['status']) ?></span></td>
                             <td class="text-end text-nowrap">
@@ -371,7 +408,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                     <i class="bi bi-receipt-cutoff me-1"></i>
                     <?= $editingExp ? 'Edit Expense Claim: ' . e($editingExp['claim_number']) : 'New Expense Reimbursement Form (Food / Transportation / Supplies)' ?>
                 </h6>
-                <small class="text-secondary">Log daily conveyance, food, and office/tech supply expenses with automatic category breakdown and receipt uploads.</small>
+                <small class="text-secondary">Log daily conveyance, food, and office/tech supply expenses with automatic branch currency conversion and receipt uploads.</small>
             </div>
             <?php if ($editingExp): ?>
                 <a href="<?= e(url('requisitions-expenses', ['tab' => 'expenses'])) ?>" class="btn btn-sm btn-outline-secondary">Cancel Edit</a>
@@ -388,7 +425,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                         <label class="form-label fw-semibold small">Employee Name *</label>
                         <input class="form-control form-control-sm" name="employee_name" id="expEmpInp" list="empNameList"
                             value="<?= e($editingExp['employee_name'] ?? $defaultProfile['name']) ?>"
-                            oninput="autoFillEmployeeMeta(this.value, 'expManagerInp', 'expDeptInp', 'expBranchSelect')" required>
+                            oninput="autoFillEmployeeMeta(this.value, 'expManagerInp', 'expDeptInp', 'expBranchSelect', onBranchChangeExp)" required>
                     </div>
                     <div class="col-12 col-md-3">
                         <label class="form-label fw-semibold small">Manager Name</label>
@@ -402,21 +439,22 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                     </div>
                     <div class="col-6 col-md-2">
                         <label class="form-label fw-semibold small">Office / Branch *</label>
-                        <select class="form-select form-select-sm" name="branch_id" id="expBranchSelect">
-                            <option value="">Global / Head Office</option>
+                        <select class="form-select form-select-sm" name="branch_id" id="expBranchSelect" onchange="onBranchChangeExp()">
+                            <option value="" data-curr="USD">Global / US Office (USD)</option>
                             <?php foreach ($branches as $br): ?>
-                                <option value="<?= (int)$br['id'] ?>" <?= $expBranchId === (int)$br['id'] ? 'selected' : '' ?>>
-                                    <?= e($br['code']) ?> — <?= e($br['name']) ?>
+                                <?php $bIso = strtoupper(trim((string)($br['currency_code'] ?? 'USD'))) ?: 'USD'; ?>
+                                <option value="<?= (int)$br['id'] ?>" data-curr="<?= e($bIso) ?>" <?= $expBranchId === (int)$br['id'] ? 'selected' : '' ?>>
+                                    <?= e($br['code']) ?> — <?= e($br['name']) ?> (<?= e($bIso) ?>)
                                 </option>
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="col-6 col-md-2">
-                        <label class="form-label fw-semibold small">BDT → USD Rate *</label>
-                        <input type="number" step="0.01" min="1" class="form-control form-control-sm font-monospace fw-bold"
+                    <div class="col-6 col-md-2 <?= $expLocalCurr === 'USD' ? 'd-none' : '' ?>" id="expRateWrap">
+                        <label class="form-label fw-semibold small"><span id="expRateCurrLabel"><?= e($expLocalCurr) ?></span> → USD Rate *</label>
+                        <input type="number" step="0.0001" min="0.0001" class="form-control form-control-sm font-monospace fw-bold"
                             name="conversion_rate" id="expRateInp"
-                            value="<?= e((string)($editingExp['conversion_rate'] ?? $defaultRate)) ?>"
-                            oninput="recalcExpTable()" required>
+                            value="<?= e((string)$expInitRate) ?>"
+                            oninput="recalcExpTable()">
                     </div>
 
                     <div class="col-12 col-md-4">
@@ -464,13 +502,14 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                                 <th style="width: 80px;">Qty</th>
                                 <th style="width: 115px;">Price / Qty</th>
                                 <th style="width: 80px;">Curr</th>
-                                <th style="width: 115px;" class="text-end">Total (BDT)</th>
-                                <th style="width: 105px;" class="text-end">Total (USD)</th>
+                                <th style="width: 120px;" class="text-end exp-local-col <?= $expLocalCurr === 'USD' ? 'd-none' : '' ?>">Total (<span class="exp-local-curr-lbl"><?= e($expLocalCurr) ?></span>)</th>
+                                <th style="width: 110px;" class="text-end">Total (USD)</th>
                                 <th style="width: 40px;"></th>
                             </tr>
                         </thead>
                         <tbody id="expItemsBody">
                             <?php foreach ($expItems as $it): ?>
+                                <?php $itCurr = strtoupper((string)($it['currency'] ?? $expLocalCurr)) ?: $expLocalCurr; ?>
                                 <tr class="exp-row">
                                     <td><input type="date" class="form-control form-control-sm" name="item_date[]" value="<?= e($it['expense_date'] ?? date('Y-m-d')) ?>" required></td>
                                     <td><input class="form-control form-control-sm" name="item_description[]" value="<?= e($it['description'] ?? '') ?>" placeholder="e.g. Uber to vendor / Lunch..." required></td>
@@ -485,11 +524,12 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                                     <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end exp-price" name="item_price[]" value="<?= e((string)($it['unit_price'] ?? '')) ?>" placeholder="0.00" oninput="recalcExpTable()"></td>
                                     <td>
                                         <select class="form-select form-select-sm exp-curr" name="item_currency[]" onchange="recalcExpTable()">
-                                            <option value="BDT" <?= ($it['currency'] ?? 'BDT') === 'BDT' ? 'selected' : '' ?>>BDT</option>
-                                            <option value="USD" <?= ($it['currency'] ?? '') === 'USD' ? 'selected' : '' ?>>USD</option>
+                                            <?php foreach ($allCurrencyCodes as $cIso): ?>
+                                                <option value="<?= e($cIso) ?>" <?= $itCurr === $cIso ? 'selected' : '' ?>><?= e($cIso) ?></option>
+                                            <?php endforeach; ?>
                                         </select>
                                     </td>
-                                    <td class="text-end font-monospace small fw-semibold exp-bdt-cell">0.00</td>
+                                    <td class="text-end font-monospace small fw-semibold exp-bdt-cell exp-local-col <?= $expLocalCurr === 'USD' ? 'd-none' : '' ?>">0.00</td>
                                     <td class="text-end font-monospace small fw-semibold exp-usd-cell">0.00</td>
                                     <td class="text-center">
                                         <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeDynamicRow(this, '.exp-row', null, recalcExpTable)">
@@ -529,28 +569,36 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                             <thead class="table-light">
                                 <tr>
                                     <th>TOTALS</th>
-                                    <th class="text-end">BDT</th>
+                                    <th class="text-end exp-local-col <?= $expLocalCurr === 'USD' ? 'd-none' : '' ?>"><span class="exp-local-curr-lbl"><?= e($expLocalCurr) ?></span></th>
                                     <th class="text-end">USD</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr>
                                     <td class="fw-semibold">Subtotal</td>
-                                    <td class="text-end font-monospace fw-bold" id="expSubBdt">0.00</td>
+                                    <td class="text-end font-monospace fw-bold exp-local-col <?= $expLocalCurr === 'USD' ? 'd-none' : '' ?>" id="expSubBdt">0.00</td>
                                     <td class="text-end font-monospace fw-bold" id="expSubUsd">0.00</td>
                                 </tr>
                                 <tr>
-                                    <td>Less: Cash Advance (BDT)</td>
-                                    <td>
+                                    <td>Less: Cash Advance (<span class="exp-local-curr-lbl"><?= e($expLocalCurr) ?></span>)</td>
+                                    <td class="exp-local-col <?= $expLocalCurr === 'USD' ? 'd-none' : '' ?>">
                                         <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end font-monospace"
                                             name="cash_advance_bdt" id="expAdvBdt"
                                             value="<?= e((string)($editingExp['cash_advance_bdt'] ?? '0')) ?>" oninput="recalcExpTable()">
                                     </td>
-                                    <td class="text-end font-monospace text-secondary" id="expAdvUsd">0.00</td>
+                                    <td class="text-end font-monospace text-secondary" id="expAdvUsdCell">
+                                        <?php if ($expLocalCurr === 'USD'): ?>
+                                            <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end font-monospace"
+                                                name="cash_advance_usd" id="expAdvUsdInp"
+                                                value="<?= e((string)($editingExp['cash_advance_usd'] ?? '0')) ?>" oninput="recalcExpTable()">
+                                        <?php else: ?>
+                                            <span id="expAdvUsd">0.00</span>
+                                        <?php endif; ?>
+                                    </td>
                                 </tr>
                                 <tr class="table-danger fw-bold">
                                     <td>TOTAL DUE</td>
-                                    <td class="text-end font-monospace" id="expNetBdt">0.00</td>
+                                    <td class="text-end font-monospace exp-local-col <?= $expLocalCurr === 'USD' ? 'd-none' : '' ?>" id="expNetBdt">0.00</td>
                                     <td class="text-end font-monospace" id="expNetUsd">0.00</td>
                                 </tr>
                             </tbody>
@@ -585,7 +633,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                         <th>Submitted</th>
                         <th>Employee &amp; Dept</th>
                         <th>Business Purpose</th>
-                        <th class="text-end">Total Due (BDT)</th>
+                        <th class="text-end">Local Due</th>
                         <th class="text-end">Total Due (USD)</th>
                         <th>Status</th>
                         <th class="text-end">Actions</th>
@@ -598,6 +646,7 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                         </tr>
                     <?php endif; ?>
                     <?php foreach ($expenses as $c): ?>
+                        <?php $cCurr = strtoupper((string)($c['local_currency'] ?? ($c['branch_currency'] ?? 'USD'))) ?: 'USD'; ?>
                         <tr>
                             <td class="font-monospace fw-bold">
                                 <a href="<?= e(url('expense-print', ['id' => $c['id']])) ?>" class="text-decoration-none"><?= e($c['claim_number']) ?></a>
@@ -612,7 +661,9 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
                                 <div class="small text-secondary"><?= e($c['department_name'] ?? '—') ?></div>
                             </td>
                             <td class="small"><?= e($c['business_purpose'] ?? '—') ?></td>
-                            <td class="text-end font-monospace fw-bold">BDT <?= number_format((float)$c['total_due_bdt'], 2) ?></td>
+                            <td class="text-end font-monospace fw-bold">
+                                <?= $cCurr === 'USD' ? '—' : (e($cCurr) . ' ' . number_format((float)$c['total_due_bdt'], 2)) ?>
+                            </td>
                             <td class="text-end font-monospace fw-bold text-primary">$ <?= number_format((float)$c['total_due_usd'], 2) ?></td>
                             <td><span class="badge text-bg-light border text-capitalize"><?= e($c['status']) ?></span></td>
                             <td class="text-end text-nowrap">
@@ -654,8 +705,17 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
 <script>
     const employeeDirectory = <?= json_encode($employees, JSON_UNESCAPED_UNICODE) ?>;
     const expenseCategories = <?= json_encode(\App\Services\RequisitionExpenseService::EXPENSE_CATEGORIES) ?>;
+    const ratesPerUsdMap = <?= json_encode($ratesPerUsd, JSON_UNESCAPED_UNICODE) ?>;
+    const allCurrenciesList = <?= json_encode(array_values($allCurrencyCodes), JSON_UNESCAPED_UNICODE) ?>;
 
-    function autoFillEmployeeMeta(nameVal, managerInputId, deptInputId, branchSelectId) {
+    function getSelectedBranchCurrency(selectId) {
+        const sel = document.getElementById(selectId);
+        if (!sel) return 'USD';
+        const opt = sel.options[sel.selectedIndex];
+        return ((opt && opt.dataset && opt.dataset.curr) ? opt.dataset.curr : 'USD').toUpperCase();
+    }
+
+    function autoFillEmployeeMeta(nameVal, managerInputId, deptInputId, branchSelectId, onBranchCallback) {
         const clean = (nameVal || '').trim().toLowerCase();
         const match = employeeDirectory.find(e => (e.name || '').trim().toLowerCase() === clean);
         if (!match) return;
@@ -664,7 +724,74 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
         const bSel = document.getElementById(branchSelectId);
         if (mInp && match.manager_name) mInp.value = match.manager_name;
         if (dInp && match.department_name) dInp.value = match.department_name;
-        if (bSel && match.branch_id) bSel.value = String(match.branch_id);
+        if (bSel && match.branch_id) {
+            bSel.value = String(match.branch_id);
+            if (typeof onBranchCallback === 'function') onBranchCallback();
+        }
+    }
+
+    function onBranchChangeReq() {
+        const localCurr = getSelectedBranchCurrency('reqBranchSelect');
+        const isUsd = (localCurr === 'USD');
+        const rateWrap = document.getElementById('reqRateWrap');
+        const rateInp = document.getElementById('reqRateInp');
+        const rateLbl = document.getElementById('reqRateCurrLabel');
+
+        if (rateWrap) rateWrap.classList.toggle('d-none', isUsd);
+        if (rateLbl) rateLbl.textContent = localCurr;
+        if (rateInp) {
+            rateInp.value = isUsd ? '1' : String(ratesPerUsdMap[localCurr] || 1);
+        }
+
+        document.querySelectorAll('.req-local-curr-lbl').forEach(el => (el.textContent = localCurr));
+        document.querySelectorAll('.req-local-col').forEach(el => el.classList.toggle('d-none', isUsd));
+
+        const advCell = document.getElementById('reqAdvUsdCell');
+        if (advCell) {
+            if (isUsd && !document.getElementById('reqAdvUsdInp')) {
+                advCell.innerHTML = '<input type="number" step="0.01" min="0" class="form-control form-control-sm text-end font-monospace" name="cash_advance_usd" id="reqAdvUsdInp" value="0" oninput="recalcReqTable()">';
+            } else if (!isUsd && !document.getElementById('reqAdvUsd')) {
+                advCell.innerHTML = '<span id="reqAdvUsd">0.00</span>';
+            }
+        }
+
+        document.querySelectorAll('.req-curr').forEach(sel => {
+            sel.value = localCurr;
+        });
+
+        recalcReqTable();
+    }
+
+    function onBranchChangeExp() {
+        const localCurr = getSelectedBranchCurrency('expBranchSelect');
+        const isUsd = (localCurr === 'USD');
+        const rateWrap = document.getElementById('expRateWrap');
+        const rateInp = document.getElementById('expRateInp');
+        const rateLbl = document.getElementById('expRateCurrLabel');
+
+        if (rateWrap) rateWrap.classList.toggle('d-none', isUsd);
+        if (rateLbl) rateLbl.textContent = localCurr;
+        if (rateInp) {
+            rateInp.value = isUsd ? '1' : String(ratesPerUsdMap[localCurr] || 1);
+        }
+
+        document.querySelectorAll('.exp-local-curr-lbl').forEach(el => (el.textContent = localCurr));
+        document.querySelectorAll('.exp-local-col').forEach(el => el.classList.toggle('d-none', isUsd));
+
+        const advCell = document.getElementById('expAdvUsdCell');
+        if (advCell) {
+            if (isUsd && !document.getElementById('expAdvUsdInp')) {
+                advCell.innerHTML = '<input type="number" step="0.01" min="0" class="form-control form-control-sm text-end font-monospace" name="cash_advance_usd" id="expAdvUsdInp" value="0" oninput="recalcExpTable()">';
+            } else if (!isUsd && !document.getElementById('expAdvUsd')) {
+                advCell.innerHTML = '<span id="expAdvUsd">0.00</span>';
+            }
+        }
+
+        document.querySelectorAll('.exp-curr').forEach(sel => {
+            sel.value = localCurr;
+        });
+
+        recalcExpTable();
     }
 
     async function importMultipleSources(type, selectId, replaceExisting) {
@@ -688,7 +815,6 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
             if (replaceExisting) {
                 tbody.innerHTML = '';
             } else {
-                // Remove single blank placeholder row if present
                 const rows = tbody.querySelectorAll('.req-row');
                 if (rows.length === 1) {
                     const descVal = (rows[0].querySelector('input[name="item_description[]"]')?.value || '').trim();
@@ -733,22 +859,21 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
     function addReqRow(prefill = {}) {
         const tbody = document.getElementById('reqItemsBody');
         if (!tbody) return;
+        const localCurr = getSelectedBranchCurrency('reqBranchSelect');
+        const isUsd = (localCurr === 'USD');
+        const curr = (prefill.currency || localCurr).toUpperCase();
+        const currOpts = allCurrenciesList.map(c => `<option value="${escapeHtml(c)}" ${curr === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+
         const tr = document.createElement('tr');
         tr.className = 'req-row';
-        const curr = (prefill.currency || 'BDT').toUpperCase();
         tr.innerHTML = `
             <td class="text-center fw-bold req-sn">1</td>
             <td><input class="form-control form-control-sm" name="item_description[]" value="${escapeHtml(prefill.description || '')}" placeholder="Item description..." required></td>
             <td><input class="form-control form-control-sm req-vendor" name="item_vendor[]" list="vendorNameList" value="${escapeHtml(prefill.vendor_name || '')}" placeholder="Vendor name"></td>
             <td><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end req-qty" name="item_quantity[]" value="${prefill.quantity || 1}" oninput="recalcReqTable()"></td>
             <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end req-price" name="item_price[]" value="${prefill.unit_price || ''}" placeholder="0.00" oninput="recalcReqTable()"></td>
-            <td>
-                <select class="form-select form-select-sm req-curr" name="item_currency[]" onchange="recalcReqTable()">
-                    <option value="BDT" ${curr === 'BDT' ? 'selected' : ''}>BDT</option>
-                    <option value="USD" ${curr === 'USD' ? 'selected' : ''}>USD</option>
-                </select>
-            </td>
-            <td class="text-end font-monospace small fw-semibold req-bdt-cell">0.00</td>
+            <td><select class="form-select form-select-sm req-curr" name="item_currency[]" onchange="recalcReqTable()">${currOpts}</select></td>
+            <td class="text-end font-monospace small fw-semibold req-bdt-cell req-local-col ${isUsd ? 'd-none' : ''}">0.00</td>
             <td class="text-end font-monospace small fw-semibold req-usd-cell">0.00</td>
             <td class="text-center">
                 <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeDynamicRow(this, '.req-row', '.req-sn', recalcReqTable)">
@@ -764,23 +889,22 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
     function addExpRow() {
         const tbody = document.getElementById('expItemsBody');
         if (!tbody) return;
+        const localCurr = getSelectedBranchCurrency('expBranchSelect');
+        const isUsd = (localCurr === 'USD');
         const today = new Date().toISOString().slice(0, 10);
-        const opts = expenseCategories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        const catOpts = expenseCategories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+        const currOpts = allCurrenciesList.map(c => `<option value="${escapeHtml(c)}" ${localCurr === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+
         const tr = document.createElement('tr');
         tr.className = 'exp-row';
         tr.innerHTML = `
             <td><input type="date" class="form-control form-control-sm" name="item_date[]" value="${today}" required></td>
             <td><input class="form-control form-control-sm" name="item_description[]" placeholder="e.g. Uber to vendor / Lunch..." required></td>
-            <td><select class="form-select form-select-sm exp-cat" name="item_category[]" onchange="recalcExpTable()">${opts}</select></td>
+            <td><select class="form-select form-select-sm exp-cat" name="item_category[]" onchange="recalcExpTable()">${catOpts}</select></td>
             <td><input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end exp-qty" name="item_quantity[]" value="1" oninput="recalcExpTable()"></td>
             <td><input type="number" step="0.01" min="0" class="form-control form-control-sm text-end exp-price" name="item_price[]" placeholder="0.00" oninput="recalcExpTable()"></td>
-            <td>
-                <select class="form-select form-select-sm exp-curr" name="item_currency[]" onchange="recalcExpTable()">
-                    <option value="BDT" selected>BDT</option>
-                    <option value="USD">USD</option>
-                </select>
-            </td>
-            <td class="text-end font-monospace small fw-semibold exp-bdt-cell">0.00</td>
+            <td><select class="form-select form-select-sm exp-curr" name="item_currency[]" onchange="recalcExpTable()">${currOpts}</select></td>
+            <td class="text-end font-monospace small fw-semibold exp-bdt-cell exp-local-col ${isUsd ? 'd-none' : ''}">0.00</td>
             <td class="text-end font-monospace small fw-semibold exp-usd-cell">0.00</td>
             <td class="text-center">
                 <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" onclick="removeDynamicRow(this, '.exp-row', null, recalcExpTable)">
@@ -806,34 +930,55 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
     }
 
     function recalcReqTable() {
-        const rate = Math.max(0.01, parseFloat(document.getElementById('reqRateInp')?.value || '122.90') || 122.90);
-        let subBdt = 0,
+        const localCurr = getSelectedBranchCurrency('reqBranchSelect');
+        const isUsd = (localCurr === 'USD');
+        const rate = isUsd ? 1.0 : Math.max(0.0001, parseFloat(document.getElementById('reqRateInp')?.value || '1') || 1);
+        let subLocal = 0,
             subUsd = 0;
         const vendorMap = {};
 
         document.querySelectorAll('.req-row').forEach(row => {
             const qty = parseFloat(row.querySelector('.req-qty')?.value || '0') || 0;
             const price = parseFloat(row.querySelector('.req-price')?.value || '0') || 0;
-            const curr = row.querySelector('.req-curr')?.value || 'BDT';
+            const curr = row.querySelector('.req-curr')?.value || localCurr;
             const vendor = (row.querySelector('.req-vendor')?.value || '').trim() || 'Other / No Vendor';
             const raw = qty * price;
-            const bdt = curr === 'USD' ? raw * rate : raw;
-            const usd = curr === 'USD' ? raw : raw / rate;
+            let loc = raw,
+                usd = raw;
+            if (!isUsd) {
+                if (curr === 'USD') {
+                    usd = raw;
+                    loc = raw * rate;
+                } else {
+                    loc = raw;
+                    usd = raw / rate;
+                }
+            }
 
-            subBdt += bdt;
+            subLocal += loc;
             subUsd += usd;
             vendorMap[vendor] = (vendorMap[vendor] || 0) + usd;
 
-            row.querySelector('.req-bdt-cell').textContent = bdt.toFixed(2);
+            const bdtCell = row.querySelector('.req-bdt-cell');
+            if (bdtCell) bdtCell.textContent = loc.toFixed(2);
             row.querySelector('.req-usd-cell').textContent = usd.toFixed(2);
         });
 
-        const advBdt = parseFloat(document.getElementById('reqAdvBdt')?.value || '0') || 0;
-        const advUsd = advBdt / rate;
-        document.getElementById('reqSubBdt').textContent = subBdt.toFixed(2);
+        let advLocal = 0,
+            advUsd = 0;
+        if (isUsd) {
+            advUsd = parseFloat(document.getElementById('reqAdvUsdInp')?.value || '0') || 0;
+            advLocal = advUsd;
+        } else {
+            advLocal = parseFloat(document.getElementById('reqAdvBdt')?.value || '0') || 0;
+            advUsd = advLocal / rate;
+            const advSpan = document.getElementById('reqAdvUsd');
+            if (advSpan) advSpan.textContent = advUsd.toFixed(2);
+        }
+
+        document.getElementById('reqSubBdt').textContent = subLocal.toFixed(2);
         document.getElementById('reqSubUsd').textContent = subUsd.toFixed(2);
-        document.getElementById('reqAdvUsd').textContent = advUsd.toFixed(2);
-        document.getElementById('reqNetBdt').textContent = (subBdt - advBdt).toFixed(2);
+        document.getElementById('reqNetBdt').textContent = (subLocal - advLocal).toFixed(2);
         document.getElementById('reqNetUsd').textContent = (subUsd - advUsd).toFixed(2);
 
         const box = document.getElementById('reqVendorSummaryBox');
@@ -846,8 +991,10 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
     }
 
     function recalcExpTable() {
-        const rate = Math.max(0.01, parseFloat(document.getElementById('expRateInp')?.value || '122.90') || 122.90);
-        let subBdt = 0,
+        const localCurr = getSelectedBranchCurrency('expBranchSelect');
+        const isUsd = (localCurr === 'USD');
+        const rate = isUsd ? 1.0 : Math.max(0.0001, parseFloat(document.getElementById('expRateInp')?.value || '1') || 1);
+        let subLocal = 0,
             subUsd = 0;
         const catMap = {};
         expenseCategories.forEach(c => (catMap[c] = 0));
@@ -855,26 +1002,45 @@ $expItems = !empty($editingExp['items']) ? $editingExp['items'] : [
         document.querySelectorAll('.exp-row').forEach(row => {
             const qty = parseFloat(row.querySelector('.exp-qty')?.value || '0') || 0;
             const price = parseFloat(row.querySelector('.exp-price')?.value || '0') || 0;
-            const curr = row.querySelector('.exp-curr')?.value || 'BDT';
+            const curr = row.querySelector('.exp-curr')?.value || localCurr;
             const cat = row.querySelector('.exp-cat')?.value || 'Transportation';
             const raw = qty * price;
-            const bdt = curr === 'USD' ? raw * rate : raw;
-            const usd = curr === 'USD' ? raw : raw / rate;
+            let loc = raw,
+                usd = raw;
+            if (!isUsd) {
+                if (curr === 'USD') {
+                    usd = raw;
+                    loc = raw * rate;
+                } else {
+                    loc = raw;
+                    usd = raw / rate;
+                }
+            }
 
-            subBdt += bdt;
+            subLocal += loc;
             subUsd += usd;
             catMap[cat] = (catMap[cat] || 0) + usd;
 
-            row.querySelector('.exp-bdt-cell').textContent = bdt.toFixed(2);
+            const bdtCell = row.querySelector('.exp-bdt-cell');
+            if (bdtCell) bdtCell.textContent = loc.toFixed(2);
             row.querySelector('.exp-usd-cell').textContent = usd.toFixed(2);
         });
 
-        const advBdt = parseFloat(document.getElementById('expAdvBdt')?.value || '0') || 0;
-        const advUsd = advBdt / rate;
-        document.getElementById('expSubBdt').textContent = subBdt.toFixed(2);
+        let advLocal = 0,
+            advUsd = 0;
+        if (isUsd) {
+            advUsd = parseFloat(document.getElementById('expAdvUsdInp')?.value || '0') || 0;
+            advLocal = advUsd;
+        } else {
+            advLocal = parseFloat(document.getElementById('expAdvBdt')?.value || '0') || 0;
+            advUsd = advLocal / rate;
+            const advSpan = document.getElementById('expAdvUsd');
+            if (advSpan) advSpan.textContent = advUsd.toFixed(2);
+        }
+
+        document.getElementById('expSubBdt').textContent = subLocal.toFixed(2);
         document.getElementById('expSubUsd').textContent = subUsd.toFixed(2);
-        document.getElementById('expAdvUsd').textContent = advUsd.toFixed(2);
-        document.getElementById('expNetBdt').textContent = (subBdt - advBdt).toFixed(2);
+        document.getElementById('expNetBdt').textContent = (subLocal - advLocal).toFixed(2);
         document.getElementById('expNetUsd').textContent = (subUsd - advUsd).toFixed(2);
 
         const box = document.getElementById('expCatSummaryBox');
