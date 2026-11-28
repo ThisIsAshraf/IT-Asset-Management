@@ -11,9 +11,9 @@ use Throwable;
  * SettingsController
  *
  * Manages global system configuration, white-label branding, organization ID prefix,
- * selectable base currency & dynamic exchange rates, Allocation Form styling/templates,
- * Offboarding Clearance Certificate, Gate Pass & Vendor Work Order customization,
- * and outgoing SMTP mail dispatch.
+ * selectable base currency & dynamic exchange rates, Requisition/Expense reporting currency,
+ * Allocation Form styling/templates, Offboarding Clearance Certificate, Gate Pass & Vendor Work Order
+ * customization, and outgoing SMTP mail dispatch.
  */
 final class SettingsController extends BaseController
 {
@@ -53,6 +53,16 @@ final class SettingsController extends BaseController
     {
         $base = strtoupper(trim((string)setting('base_currency', 'USD')));
         return $base !== '' ? $base : 'USD';
+    }
+
+    /**
+     * Resolve the target HQ reporting currency for Requisitions & Expense Claims.
+     * Falls back to System Base Currency when set to "Follow Base Currency".
+     */
+    public static function getRequisitionReportingCurrency(): string
+    {
+        $override = strtoupper(trim((string)setting('req_reporting_currency', '')));
+        return $override !== '' ? $override : self::getBaseCurrency();
     }
 
     public static function getCurrencyRates(): array
@@ -118,6 +128,7 @@ final class SettingsController extends BaseController
             'login_subtitle'              => 'Secure lifecycle tracking, hardware custody, and audit compliance for Noor Staffing Group.',
             'login_footer'                => 'Authorized Personnel Only. All activities are monitored and audited.',
             'base_currency'               => 'USD',
+            'req_reporting_currency'      => '',
             'currency_rates'              => json_encode(self::DEFAULT_RATES),
             'allocation_heading_color'    => '#365F91',
             'allocation_label_bg'         => '#E7E6E6',
@@ -359,7 +370,7 @@ final class SettingsController extends BaseController
             }
         }
 
-        // Section 2: Base Currency & Exchange Rates
+        // Section 2: Base Currency, Requisition/Expense Reporting Currency & Exchange Rates
         if ($section === 'currency' || $section === 'all') {
             $baseCurrency = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)($_POST['base_currency'] ?? 'USD'))) ?? 'USD');
             if ($baseCurrency === '') {
@@ -381,13 +392,20 @@ final class SettingsController extends BaseController
                 }
             }
 
+            $reqReportCurr = strtoupper(preg_replace('/[^A-Za-z]/', '', trim((string)($_POST['req_reporting_currency'] ?? ''))) ?? '');
+            if ($reqReportCurr !== '' && !isset($rateMap[$reqReportCurr])) {
+                $reqReportCurr = '';
+            }
+
             $stmt->execute(['base_currency', $baseCurrency]);
+            $stmt->execute(['req_reporting_currency', $reqReportCurr]);
             $stmt->execute(['currency_rates', json_encode($rateMap)]);
             $showMulti = !empty($_POST['show_multi_currency']) ? '1' : '0';
             $stmt->execute(['show_multi_currency', $showMulti]);
 
             if ($section === 'currency') {
-                flash('success', "Currency settings saved (Base Currency: {$baseCurrency}).");
+                $activeHq = $reqReportCurr !== '' ? $reqReportCurr : $baseCurrency;
+                flash('success', "Currency settings saved (System Base: {$baseCurrency}, Forms Reporting Currency: {$activeHq}).");
             }
         }
 
@@ -696,10 +714,6 @@ final class SettingsController extends BaseController
         redirect(url('settings', ['tab' => 'smtp']));
     }
 
-    /*
-     * System Backup Management
-     */
-
     public static function runBackupNow(): void
     {
         self::requireRoles(['Super Admin']);
@@ -782,10 +796,6 @@ final class SettingsController extends BaseController
 
         redirect(url('settings', ['tab' => 'backup']));
     }
-
-    /*
-     * REST API Key & RBAC Management
-     */
 
     public static function createApiKey(): void
     {

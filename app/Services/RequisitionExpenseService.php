@@ -22,42 +22,37 @@ final class RequisitionExpenseService
     ];
 
     /**
-     * Resolve conversion rate from each configured currency to 1 USD
-     * based on the rates configured under Site Settings -> Currency & Rates.
+     * Resolve conversion rates from every configured currency to 1 unit of $targetCurr
+     * (e.g. if $targetCurr is 'GBP', returns ['GBP' => 1.0, 'BDT' => 154.20, 'PHP' => 73.10, 'USD' => 1.27]).
      *
      * @return array<string, float>
      */
-    public static function getRatesPerUsd(): array
+    public static function getRatesPerTarget(?string $targetCurr = null): array
     {
-        $base  = SettingsController::getBaseCurrency();
-        $rates = SettingsController::getCurrencyRates();
+        $target = strtoupper(trim((string)($targetCurr ?: SettingsController::getRequisitionReportingCurrency()))) ?: 'USD';
+        $base   = SettingsController::getBaseCurrency();
+        $rates  = SettingsController::getCurrencyRates();
 
-        $usdFactor = ($base === 'USD') ? 1.0 : (float)($rates['USD'] ?? 0.0);
-        $perUsd    = ['USD' => 1.0];
+        $targetFactor = ($base === $target) ? 1.0 : (float)($rates[$target] ?? 0.0);
+        $perTarget    = [$target => 1.0];
 
         foreach ($rates as $iso => $val) {
             $code = strtoupper(trim((string)$iso));
-            if ($code === 'USD' || (float)$val <= 0) {
+            if ($code === $target || (float)$val <= 0) {
                 continue;
             }
-            if ($base === 'USD') {
-                $perUsd[$code] = round((float)$val, 4);
-            } elseif ($usdFactor > 0) {
-                $perUsd[$code] = round((float)$val / $usdFactor, 4);
+            if ($base === $target) {
+                $perTarget[$code] = round((float)$val, 4);
+            } elseif ($targetFactor > 0) {
+                $perTarget[$code] = round((float)$val / $targetFactor, 4);
             }
         }
 
-        if ($base !== 'USD' && $usdFactor > 0) {
-            $perUsd[$base] = round(1 / $usdFactor, 4);
+        if ($base !== $target && $targetFactor > 0) {
+            $perTarget[$base] = round(1 / $targetFactor, 4);
         }
 
-        return $perUsd;
-    }
-
-    public static function getDefaultBdtToUsdRate(): float
-    {
-        $map = self::getRatesPerUsd();
-        return (float)($map['BDT'] ?? 122.90);
+        return $perTarget;
     }
 
     public static function nextRequisitionNumber(PDO $pdo, string $dateYmd): string

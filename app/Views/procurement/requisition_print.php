@@ -7,7 +7,8 @@ $logoDataUri  = \App\Services\RequisitionExpenseService::getLogoDataUri();
 $companyName  = (string)setting('app_name', 'Noor Staffing Group');
 $branchLabel  = !empty($req['branch_code']) ? (strtoupper((string)$req['branch_code']) . ' OFFICE') : 'GLOBAL OFFICE';
 $localCurr    = strtoupper(trim((string)($req['local_currency'] ?? ($req['branch_currency'] ?? 'BDT')))) ?: 'BDT';
-$isUsdOnly    = ($localCurr === 'USD');
+$targetCurr   = strtoupper(trim((string)($req['target_currency'] ?? 'USD'))) ?: 'USD';
+$isSameCurr   = ($localCurr === $targetCurr);
 $items        = $req['items'] ?? [];
 $vendorTots   = $req['vendor_totals'] ?? [];
 $savedFiles   = $req['attachments'] ?? [];
@@ -256,7 +257,6 @@ $savedFiles   = $req['attachments'] ?? [];
             padding-bottom: 6px;
         }
 
-        /* Print-page Email Modal */
         .modal-backdrop {
             position: fixed;
             inset: 0;
@@ -389,14 +389,14 @@ $savedFiles   = $req['attachments'] ?? [];
             <tr>
                 <td>Business Purpose</td>
                 <td class="meta-line"><?= e($req['business_purpose'] ?? '') ?></td>
-                <?php if (!$isUsdOnly): ?>
-                    <td style="padding-left: 14px;">Conversion Rate (<?= e($localCurr) ?> to USD):</td>
+                <?php if (!$isSameCurr): ?>
+                    <td style="padding-left: 14px;">Conversion Rate (<?= e($localCurr) ?> to <?= e($targetCurr) ?>):</td>
                     <td>
                         <div class="rate-box"><?= number_format((float)$req['conversion_rate'], 2) ?></div>
                     </td>
                 <?php else: ?>
                     <td style="padding-left: 14px;">Currency:</td>
-                    <td class="meta-line">USD</td>
+                    <td class="meta-line"><?= e($targetCurr) ?></td>
                 <?php endif; ?>
             </tr>
         </table>
@@ -406,14 +406,14 @@ $savedFiles   = $req['attachments'] ?? [];
             <thead>
                 <tr>
                     <th style="width: 5%; text-align: center;">No.</th>
-                    <th style="width: <?= $isUsdOnly ? '45%' : '33%' ?>; text-align: left;">Description</th>
-                    <th style="width: <?= $isUsdOnly ? '20%' : '18%' ?>; text-align: left;">Vendor</th>
+                    <th style="width: <?= $isSameCurr ? '45%' : '33%' ?>; text-align: left;">Description</th>
+                    <th style="width: <?= $isSameCurr ? '20%' : '18%' ?>; text-align: left;">Vendor</th>
                     <th style="width: 7%; text-align: center;">Qty</th>
                     <th style="width: 11%; text-align: right;">Price / Qty</th>
-                    <?php if (!$isUsdOnly): ?>
+                    <?php if (!$isSameCurr): ?>
                         <th style="width: 14%; text-align: right;">Total (<?= e($localCurr) ?>)</th>
                     <?php endif; ?>
-                    <th style="width: 12%; text-align: right;">Total (USD)</th>
+                    <th style="width: 12%; text-align: right;">Total (<?= e($targetCurr) ?>)</th>
                 </tr>
             </thead>
             <tbody>
@@ -424,10 +424,10 @@ $savedFiles   = $req['attachments'] ?? [];
                         <td><?= e($it['vendor_name'] ?? '') ?></td>
                         <td style="text-align: center;"><?= rtrim(rtrim(number_format((float)$it['quantity'], 2), '0'), '.') ?></td>
                         <td class="num"><?= number_format((float)$it['unit_price'], 2) ?></td>
-                        <?php if (!$isUsdOnly): ?>
+                        <?php if (!$isSameCurr): ?>
                             <td class="num"><?= e($localCurr) ?> <?= number_format((float)$it['total_bdt'], 2) ?></td>
                         <?php endif; ?>
-                        <td class="num">$ <?= number_format((float)$it['total_usd'], 2) ?></td>
+                        <td class="num"><?= e($targetCurr) ?> <?= number_format((float)$it['total_usd'], 2) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -439,15 +439,15 @@ $savedFiles   = $req['attachments'] ?? [];
                     <table class="vendor-tbl">
                         <thead>
                             <tr>
-                                <th>TOTAL BY VENDOR (USD)</th>
-                                <th style="text-align: right;">USD</th>
+                                <th>TOTAL BY VENDOR (<?= e($targetCurr) ?>)</th>
+                                <th style="text-align: right;"><?= e($targetCurr) ?></th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($vendorTots as $vName => $vUsd): ?>
+                            <?php foreach ($vendorTots as $vName => $vAmt): ?>
                                 <tr>
                                     <td><?= e($vName) ?></td>
-                                    <td class="num" style="font-weight: 700;">$ <?= number_format((float)$vUsd, 2) ?></td>
+                                    <td class="num" style="font-weight: 700;"><?= e($targetCurr) ?> <?= number_format((float)$vAmt, 2) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                             <?php if (empty($vendorTots)): ?>
@@ -463,33 +463,33 @@ $savedFiles   = $req['attachments'] ?? [];
                         <thead>
                             <tr>
                                 <th>TOTALS</th>
-                                <?php if (!$isUsdOnly): ?>
+                                <?php if (!$isSameCurr): ?>
                                     <th style="text-align: right;"><?= e($localCurr) ?></th>
                                 <?php endif; ?>
-                                <th style="text-align: right;">USD</th>
+                                <th style="text-align: right;"><?= e($targetCurr) ?></th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr>
                                 <td>Subtotal</td>
-                                <?php if (!$isUsdOnly): ?>
+                                <?php if (!$isSameCurr): ?>
                                     <td class="num" style="font-weight: 700;"><?= e($localCurr) ?> <?= number_format((float)$req['subtotal_bdt'], 2) ?></td>
                                 <?php endif; ?>
-                                <td class="num" style="font-weight: 700;">$ <?= number_format((float)$req['subtotal_usd'], 2) ?></td>
+                                <td class="num" style="font-weight: 700;"><?= e($targetCurr) ?> <?= number_format((float)$req['subtotal_usd'], 2) ?></td>
                             </tr>
                             <tr>
                                 <td>Less: Cash Advance</td>
-                                <?php if (!$isUsdOnly): ?>
+                                <?php if (!$isSameCurr): ?>
                                     <td class="num"><?= e($localCurr) ?> <?= number_format((float)$req['cash_advance_bdt'], 2) ?></td>
                                 <?php endif; ?>
-                                <td class="num">$ <?= number_format((float)$req['cash_advance_usd'], 2) ?></td>
+                                <td class="num"><?= e($targetCurr) ?> <?= number_format((float)$req['cash_advance_usd'], 2) ?></td>
                             </tr>
                             <tr class="grand-box">
                                 <td>TOTAL AMOUNT</td>
-                                <?php if (!$isUsdOnly): ?>
+                                <?php if (!$isSameCurr): ?>
                                     <td class="num"><?= e($localCurr) ?> <?= number_format((float)$req['total_bdt'], 2) ?></td>
                                 <?php endif; ?>
-                                <td class="num">$ <?= number_format((float)$req['total_usd'], 2) ?></td>
+                                <td class="num"><?= e($targetCurr) ?> <?= number_format((float)$req['total_usd'], 2) ?></td>
                             </tr>
                         </tbody>
                     </table>

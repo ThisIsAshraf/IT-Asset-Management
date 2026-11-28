@@ -2,8 +2,10 @@
 
 /** @var string $baseCurrency */
 /** @var array<string, float> $currencyRates */
-$baseCurrency  = $baseCurrency ?? 'USD';
-$currencyRates = $currencyRates ?? ['USD' => 1.00];
+$baseCurrency    = $baseCurrency ?? 'USD';
+$currencyRates   = $currencyRates ?? ['USD' => 1.00];
+$reqReportCurr   = strtoupper(trim((string)setting('req_reporting_currency', '')));
+$activeReportIso = $reqReportCurr !== '' ? $reqReportCurr : $baseCurrency;
 ?>
 <div class="row g-4">
     <div class="col-12 col-xl-8">
@@ -38,6 +40,24 @@ $currencyRates = $currencyRates ?? ['USD' => 1.00];
                         <button type="submit" class="btn btn-sm btn-primary text-nowrap">
                             <i class="bi bi-check2 me-1"></i> Save Rates
                         </button>
+                    </div>
+                </div>
+
+                <!-- HQ Reporting Currency Setting for Requisitions & Expense Claims -->
+                <div class="bg-light border-bottom px-3 py-2.5 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="small">
+                        <div class="fw-bold text-dark"><i class="bi bi-building-check text-primary me-1"></i>Requisition &amp; Expense Reporting Currency (HQ Consolidation)</div>
+                        <div class="text-secondary" style="font-size: 0.78rem;">
+                            Branches using <strong class="font-monospace text-dark"><?= e($activeReportIso) ?></strong> will skip foreign conversion; other branches will convert <code>Local &rarr; <?= e($activeReportIso) ?></code>.
+                        </div>
+                    </div>
+                    <div style="min-width: 230px;">
+                        <select class="form-select form-select-sm font-monospace fw-semibold" name="req_reporting_currency" id="reqReportingCurrencySelect">
+                            <option value="" <?= $reqReportCurr === '' ? 'selected' : '' ?>>Follow Base Currency (<?= e($baseCurrency) ?>)</option>
+                            <?php foreach (array_keys($currencyRates) as $iso): ?>
+                                <option value="<?= e($iso) ?>" <?= $reqReportCurr === $iso ? 'selected' : '' ?>><?= e($iso) ?> (HQ Reporting)</option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                 </div>
 
@@ -115,8 +135,8 @@ $currencyRates = $currencyRates ?? ['USD' => 1.00];
                 </p>
                 <ul class="ps-3 mb-2">
                     <li class="mb-1"><strong>Reports &amp; Dashboard:</strong> Total fleet valuation, depreciation schedules, and PO summaries are consolidated into <strong class="base-curr-label text-dark"><?= e($baseCurrency) ?></strong>.</li>
-                    <li class="mb-1"><strong>Automatic Cross-Rates:</strong> Changing the <em>Base</em> dropdown automatically recalculates all listed currencies relative to <strong>1 <span class="base-curr-label text-dark"><?= e($baseCurrency) ?></span></strong>.</li>
-                    <li class="mb-0"><strong>Historical Records:</strong> Existing assets and POs keep their original purchase currency and convert dynamically using these rates.</li>
+                    <li class="mb-1"><strong>Requisitions &amp; Expenses:</strong> Set your HQ reporting currency (e.g., <strong>USD</strong> for US HQ or <strong>GBP</strong> for London HQ) so regional branches convert automatically into that currency.</li>
+                    <li class="mb-0"><strong>Automatic Cross-Rates:</strong> Changing the <em>Base</em> dropdown automatically recalculates all listed currencies relative to <strong>1 <span class="base-curr-label text-dark"><?= e($baseCurrency) ?></span></strong>.</li>
                 </ul>
             </div>
         </div>
@@ -187,7 +207,7 @@ $currencyRates = $currencyRates ?? ['USD' => 1.00];
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td>
-                <input type="text" class="form-control form-control-sm font-monospace text-uppercase currency-code-input" name="currency_codes[]" maxlength="5" placeholder="e.g. EUR, AED" oninput="syncBaseCurrencyOptions(); renderCurrencyPreview();" required>
+                <input type="text" class="form-control form-control-sm font-monospace text-uppercase currency-code-input" name="currency_codes[]" maxlength="5" placeholder="e.g. GBP, PHP" oninput="syncBaseCurrencyOptions(); renderCurrencyPreview();" required>
             </td>
             <td>
                 <div class="input-group input-group-sm">
@@ -213,7 +233,9 @@ $currencyRates = $currencyRates ?? ['USD' => 1.00];
 
     function syncBaseCurrencyOptions() {
         const select = document.getElementById('baseCurrencySelect');
+        const repSel = document.getElementById('reqReportingCurrencySelect');
         const currentBase = select.value;
+        const currentRep = repSel ? repSel.value : '';
         const codes = [];
 
         document.querySelectorAll('.currency-code-input').forEach(inp => {
@@ -231,6 +253,17 @@ $currencyRates = $currencyRates ?? ['USD' => 1.00];
             if (code === currentBase) opt.selected = true;
             select.appendChild(opt);
         });
+
+        if (repSel) {
+            repSel.innerHTML = `<option value="">Follow Base Currency (${select.value})</option>`;
+            codes.forEach(code => {
+                const opt = document.createElement('option');
+                opt.value = code;
+                opt.textContent = `${code} (HQ Reporting)`;
+                if (code === currentRep) opt.selected = true;
+                repSel.appendChild(opt);
+            });
+        }
     }
 
     function handleBaseCurrencyChange(newBase) {
@@ -292,6 +325,7 @@ $currencyRates = $currencyRates ?? ['USD' => 1.00];
             }
         });
 
+        syncBaseCurrencyOptions();
         renderCurrencyPreview();
     }
 

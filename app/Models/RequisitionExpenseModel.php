@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Controllers\SettingsController;
 use App\Services\RequisitionExpenseService;
 use PDO;
 use RuntimeException;
@@ -12,17 +13,18 @@ use Throwable;
 final class RequisitionExpenseModel
 {
     /**
-     * Resolve the local currency code for a given branch ID (defaults to 'USD' for Global/US branches).
+     * Resolve the local currency code for a given branch ID (defaults to active HQ reporting currency).
      */
     public static function resolveBranchCurrency(PDO $pdo, ?int $branchId): string
     {
+        $targetCurr = SettingsController::getRequisitionReportingCurrency();
         if ($branchId === null || $branchId <= 0) {
-            return 'USD';
+            return $targetCurr;
         }
         $stmt = $pdo->prepare('SELECT currency_code FROM branches WHERE id = ? LIMIT 1');
         $stmt->execute([$branchId]);
         $code = strtoupper(trim((string)$stmt->fetchColumn()));
-        return $code !== '' ? $code : 'USD';
+        return $code !== '' ? $code : $targetCurr;
     }
 
     /**
@@ -37,6 +39,9 @@ final class RequisitionExpenseModel
         ?int $editReqId = null,
         ?int $editExpId = null
     ): array {
+        $targetCurrency = SettingsController::getRequisitionReportingCurrency();
+        $ratesPerTarget = RequisitionExpenseService::getRatesPerTarget($targetCurrency);
+
         $requisitions = $pdo->query('
             SELECT r.*, u.name AS creator_name, b.code AS branch_code, b.name AS branch_name, b.currency_code AS branch_currency,
                    (SELECT COUNT(*) FROM requisition_items ri WHERE ri.requisition_id = r.id) AS item_count,
@@ -86,7 +91,6 @@ final class RequisitionExpenseModel
             LIMIT 80
         ')->fetchAll(PDO::FETCH_ASSOC);
 
-        // Match logged-in user to their Employee profile for automatic Requestor / Manager / Department / Branch fill
         $uStmt = $pdo->prepare('SELECT name, email FROM users WHERE id = ? LIMIT 1');
         $uStmt->execute([$currentUserId]);
         $userRow = $uStmt->fetch(PDO::FETCH_ASSOC) ?: ['name' => '', 'email' => ''];
@@ -123,8 +127,8 @@ final class RequisitionExpenseModel
             'purchaseOrders' => $purchaseOrders,
             'workOrders'     => $workOrders,
             'defaultProfile' => $defaultProfile,
-            'ratesPerUsd'    => RequisitionExpenseService::getRatesPerUsd(),
-            'defaultRate'    => RequisitionExpenseService::getDefaultBdtToUsdRate(),
+            'targetCurrency' => $targetCurrency,
+            'ratesPerTarget' => $ratesPerTarget,
             'nextReqNumber'  => RequisitionExpenseService::nextRequisitionNumber($pdo, date('Y-m-d')),
             'nextExpNumber'  => RequisitionExpenseService::nextExpenseNumber($pdo, date('Y-m-d')),
             'editingReq'     => $editingReq,
@@ -133,7 +137,7 @@ final class RequisitionExpenseModel
     }
 
     /**
-     * Fetch a single Requisition with Branch info, line items, Vendor USD summary, and attachments.
+     * Fetch a single Requisition with Branch info, line items, Vendor summary, and attachments.
      *
      * @return array<string, mixed>|null
      */
@@ -174,7 +178,7 @@ final class RequisitionExpenseModel
     }
 
     /**
-     * Fetch a single Expense Claim with Branch info, line items, Category USD summary, and receipts.
+     * Fetch a single Expense Claim with Branch info, line items, Category summary, and receipts.
      *
      * @return array<string, mixed>|null
      */
@@ -217,17 +221,18 @@ final class RequisitionExpenseModel
     }
 
     /**
-     * Save or update a Requisition Form using the selected branch's local currency.
+     * Save or update a Requisition Form using the selected branch's currency and Admin HQ Reporting Currency.
      *
      * @param array<string, mixed> $post
      */
     public static function saveRequisition(PDO $pdo, array $post, int $userId): int
     {
-        $id            = (int)($post['id'] ?? 0);
-        $branchId      = (int)($post['branch_id'] ?? 0) ?: null;
-        $localCurrency = self::resolveBranchCurrency($pdo, $branchId);
-        $submittedDate = trim((string)($post['submitted_date'] ?? date('Y-m-d'))) ?: date('Y-m-d');
-        $reqNumber     = trim((string)($post['req_number'] ?? ''));
+        $id             = (int)($post['id'] ?? 0);
+        $branchId       = (int)($post['branch_id'] ?? 0) ?: null;
+        $targetCurrency = SettingsController::getRequisitionReportingCurrency();
+        $localCurrency  = self::resolveBranchCurrency($pdo, $branchId);
+        $submittedDate  = trim((string)($post['submitted_date'] ?? date('Y-m-d'))) ?: date('Y-m-d');
+        $reqNumber      = trim((string)($post['req_number'] ?? ''));
         if ($reqNumber === '') {
             $reqNumber = RequisitionExpenseService::nextRequisitionNumber($pdo, $submittedDate);
         }
@@ -239,9 +244,10 @@ final class RequisitionExpenseModel
         $periodFrom = trim((string)($post['period_from'] ?? '')) ?: null;
         $periodTo   = trim((string)($post['period_to'] ?? '')) ?: null;
 
-        $ratesMap    = RequisitionExpenseService::getRatesPerUsd();
+        $ratesMap    = RequisitionExpenseService::getRatesPerTarget($targetCurrency);
         $defaultRate = (float)($ratesMap[$localCurrency] ?? 1.0);
-        $rate        = ($localCurrency === 'USD')
+        $isSameCurr  = ($localCurrency === $targetCurrency);
+        $rate        = $isSameCurr
             ? 1.0
             : max(0.0001, (float)($post['conversion_rate'] ?? $defaultRate));
 
@@ -259,9 +265,9 @@ final class RequisitionExpenseModel
         $prices  = is_array($post['item_price'] ?? null) ? $post['item_price'] : [];
         $currs   = is_array($post['item_currency'] ?? null) ? $post['item_currency'] : [];
 
-        $cleanItems    = [];
-        $subtotalLocal = 0.0;
-        $subtotalUsd   = 0.0;
+        $cleanItems     = [];
+        $subtotalLocal  = 0.0;
+        $subtotalTarget = 0.0;
 
         foreach ($descs as $idx => $rawDesc) {
             $desc = trim((string)$rawDesc);
@@ -274,19 +280,19 @@ final class RequisitionExpenseModel
             $curr   = strtoupper(trim((string)($currs[$idx] ?? $localCurrency))) ?: $localCurrency;
 
             $lineRaw = round($qty * $price, 2);
-            if ($localCurrency === 'USD') {
-                $lineUsd   = $lineRaw;
-                $lineLocal = $lineRaw;
-            } elseif ($curr === 'USD') {
-                $lineUsd   = $lineRaw;
-                $lineLocal = round($lineRaw * $rate, 2);
+            if ($isSameCurr) {
+                $lineTarget = $lineRaw;
+                $lineLocal  = $lineRaw;
+            } elseif ($curr === $targetCurrency) {
+                $lineTarget = $lineRaw;
+                $lineLocal  = round($lineRaw * $rate, 2);
             } else {
-                $lineLocal = $lineRaw;
-                $lineUsd   = round($lineRaw / $rate, 2);
+                $lineLocal  = $lineRaw;
+                $lineTarget = round($lineRaw / $rate, 2);
             }
 
-            $subtotalLocal += $lineLocal;
-            $subtotalUsd   += $lineUsd;
+            $subtotalLocal  += $lineLocal;
+            $subtotalTarget += $lineTarget;
 
             $cleanItems[] = [
                 'description' => $desc,
@@ -295,7 +301,7 @@ final class RequisitionExpenseModel
                 'unit_price'  => $price,
                 'currency'    => $curr,
                 'total_bdt'   => $lineLocal,
-                'total_usd'   => $lineUsd,
+                'total_usd'   => $lineTarget,
             ];
         }
 
@@ -304,24 +310,26 @@ final class RequisitionExpenseModel
         }
 
         $advLocal = max(0.0, (float)($post['cash_advance_bdt'] ?? 0));
-        if ($localCurrency === 'USD') {
-            $advUsd = $advLocal;
+        if ($isSameCurr) {
+            $advTarget = $advLocal > 0 ? $advLocal : max(0.0, (float)($post['cash_advance_usd'] ?? 0));
+            $advLocal  = $advTarget;
         } else {
-            $advUsd = $advLocal > 0 ? round($advLocal / $rate, 2) : max(0.0, (float)($post['cash_advance_usd'] ?? 0));
-            if ($advLocal === 0.0 && $advUsd > 0) {
-                $advLocal = round($advUsd * $rate, 2);
+            $advTarget = $advLocal > 0 ? round($advLocal / $rate, 2) : max(0.0, (float)($post['cash_advance_usd'] ?? 0));
+            if ($advLocal === 0.0 && $advTarget > 0) {
+                $advLocal = round($advTarget * $rate, 2);
             }
         }
 
-        $totalLocal = round($subtotalLocal - $advLocal, 2);
-        $totalUsd   = round($subtotalUsd - $advUsd, 2);
+        $totalLocal  = round($subtotalLocal - $advLocal, 2);
+        $totalTarget = round($subtotalTarget - $advTarget, 2);
 
         $pdo->beginTransaction();
         try {
             if ($id > 0) {
                 $upd = $pdo->prepare('
                     UPDATE requisitions SET
-                        req_number = ?, branch_id = ?, local_currency = ?, requestor_name = ?, manager_name = ?, department_name = ?,
+                        req_number = ?, branch_id = ?, local_currency = ?, target_currency = ?,
+                        requestor_name = ?, manager_name = ?, department_name = ?,
                         business_purpose = ?, period_from = ?, period_to = ?, submitted_date = ?,
                         conversion_rate = ?, subtotal_bdt = ?, subtotal_usd = ?,
                         cash_advance_bdt = ?, cash_advance_usd = ?, total_bdt = ?, total_usd = ?, status = ?
@@ -331,6 +339,7 @@ final class RequisitionExpenseModel
                     $reqNumber,
                     $branchId,
                     $localCurrency,
+                    $targetCurrency,
                     $requestor,
                     $manager ?: null,
                     $department ?: null,
@@ -340,11 +349,11 @@ final class RequisitionExpenseModel
                     $submittedDate,
                     $rate,
                     round($subtotalLocal, 2),
-                    round($subtotalUsd, 2),
+                    round($subtotalTarget, 2),
                     round($advLocal, 2),
-                    round($advUsd, 2),
+                    round($advTarget, 2),
                     $totalLocal,
-                    $totalUsd,
+                    $totalTarget,
                     $status,
                     $id,
                 ]);
@@ -353,16 +362,18 @@ final class RequisitionExpenseModel
             } else {
                 $ins = $pdo->prepare('
                     INSERT INTO requisitions (
-                        req_number, branch_id, local_currency, requestor_name, manager_name, department_name,
+                        req_number, branch_id, local_currency, target_currency,
+                        requestor_name, manager_name, department_name,
                         business_purpose, period_from, period_to, submitted_date,
                         conversion_rate, subtotal_bdt, subtotal_usd,
                         cash_advance_bdt, cash_advance_usd, total_bdt, total_usd, status, created_by, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                 ');
                 $ins->execute([
                     $reqNumber,
                     $branchId,
                     $localCurrency,
+                    $targetCurrency,
                     $requestor,
                     $manager ?: null,
                     $department ?: null,
@@ -372,11 +383,11 @@ final class RequisitionExpenseModel
                     $submittedDate,
                     $rate,
                     round($subtotalLocal, 2),
-                    round($subtotalUsd, 2),
+                    round($subtotalTarget, 2),
                     round($advLocal, 2),
-                    round($advUsd, 2),
+                    round($advTarget, 2),
                     $totalLocal,
-                    $totalUsd,
+                    $totalTarget,
                     $status,
                     $userId,
                 ]);
@@ -412,17 +423,18 @@ final class RequisitionExpenseModel
     }
 
     /**
-     * Save or update an Expense Reimbursement Form using the selected branch's local currency.
+     * Save or update an Expense Reimbursement Form using the selected branch's currency and Admin HQ Reporting Currency.
      *
      * @param array<string, mixed> $post
      */
     public static function saveExpenseClaim(PDO $pdo, array $post, int $userId): int
     {
-        $id            = (int)($post['id'] ?? 0);
-        $branchId      = (int)($post['branch_id'] ?? 0) ?: null;
-        $localCurrency = self::resolveBranchCurrency($pdo, $branchId);
-        $submittedDate = trim((string)($post['submitted_date'] ?? date('Y-m-d'))) ?: date('Y-m-d');
-        $claimNumber   = trim((string)($post['claim_number'] ?? ''));
+        $id             = (int)($post['id'] ?? 0);
+        $branchId       = (int)($post['branch_id'] ?? 0) ?: null;
+        $targetCurrency = SettingsController::getRequisitionReportingCurrency();
+        $localCurrency  = self::resolveBranchCurrency($pdo, $branchId);
+        $submittedDate  = trim((string)($post['submitted_date'] ?? date('Y-m-d'))) ?: date('Y-m-d');
+        $claimNumber    = trim((string)($post['claim_number'] ?? ''));
         if ($claimNumber === '') {
             $claimNumber = RequisitionExpenseService::nextExpenseNumber($pdo, $submittedDate);
         }
@@ -434,9 +446,10 @@ final class RequisitionExpenseModel
         $periodFrom = trim((string)($post['period_from'] ?? '')) ?: null;
         $periodTo   = trim((string)($post['period_to'] ?? '')) ?: null;
 
-        $ratesMap    = RequisitionExpenseService::getRatesPerUsd();
+        $ratesMap    = RequisitionExpenseService::getRatesPerTarget($targetCurrency);
         $defaultRate = (float)($ratesMap[$localCurrency] ?? 1.0);
-        $rate        = ($localCurrency === 'USD')
+        $isSameCurr  = ($localCurrency === $targetCurrency);
+        $rate        = $isSameCurr
             ? 1.0
             : max(0.0001, (float)($post['conversion_rate'] ?? $defaultRate));
 
@@ -455,9 +468,9 @@ final class RequisitionExpenseModel
         $prices = is_array($post['item_price'] ?? null) ? $post['item_price'] : [];
         $currs  = is_array($post['item_currency'] ?? null) ? $post['item_currency'] : [];
 
-        $cleanItems    = [];
-        $subtotalLocal = 0.0;
-        $subtotalUsd   = 0.0;
+        $cleanItems     = [];
+        $subtotalLocal  = 0.0;
+        $subtotalTarget = 0.0;
 
         foreach ($descs as $idx => $rawDesc) {
             $desc = trim((string)$rawDesc);
@@ -471,19 +484,19 @@ final class RequisitionExpenseModel
             $curr  = strtoupper(trim((string)($currs[$idx] ?? $localCurrency))) ?: $localCurrency;
 
             $lineRaw = round($qty * $price, 2);
-            if ($localCurrency === 'USD') {
-                $lineUsd   = $lineRaw;
-                $lineLocal = $lineRaw;
-            } elseif ($curr === 'USD') {
-                $lineUsd   = $lineRaw;
-                $lineLocal = round($lineRaw * $rate, 2);
+            if ($isSameCurr) {
+                $lineTarget = $lineRaw;
+                $lineLocal  = $lineRaw;
+            } elseif ($curr === $targetCurrency) {
+                $lineTarget = $lineRaw;
+                $lineLocal  = round($lineRaw * $rate, 2);
             } else {
-                $lineLocal = $lineRaw;
-                $lineUsd   = round($lineRaw / $rate, 2);
+                $lineLocal  = $lineRaw;
+                $lineTarget = round($lineRaw / $rate, 2);
             }
 
-            $subtotalLocal += $lineLocal;
-            $subtotalUsd   += $lineUsd;
+            $subtotalLocal  += $lineLocal;
+            $subtotalTarget += $lineTarget;
 
             $cleanItems[] = [
                 'expense_date' => $dt,
@@ -493,7 +506,7 @@ final class RequisitionExpenseModel
                 'unit_price'   => $price,
                 'currency'     => $curr,
                 'total_bdt'    => $lineLocal,
-                'total_usd'    => $lineUsd,
+                'total_usd'    => $lineTarget,
             ];
         }
 
@@ -502,24 +515,26 @@ final class RequisitionExpenseModel
         }
 
         $advLocal = max(0.0, (float)($post['cash_advance_bdt'] ?? 0));
-        if ($localCurrency === 'USD') {
-            $advUsd = $advLocal;
+        if ($isSameCurr) {
+            $advTarget = $advLocal > 0 ? $advLocal : max(0.0, (float)($post['cash_advance_usd'] ?? 0));
+            $advLocal  = $advTarget;
         } else {
-            $advUsd = $advLocal > 0 ? round($advLocal / $rate, 2) : max(0.0, (float)($post['cash_advance_usd'] ?? 0));
-            if ($advLocal === 0.0 && $advUsd > 0) {
-                $advLocal = round($advUsd * $rate, 2);
+            $advTarget = $advLocal > 0 ? round($advLocal / $rate, 2) : max(0.0, (float)($post['cash_advance_usd'] ?? 0));
+            if ($advLocal === 0.0 && $advTarget > 0) {
+                $advLocal = round($advTarget * $rate, 2);
             }
         }
 
-        $dueLocal = round($subtotalLocal - $advLocal, 2);
-        $dueUsd   = round($subtotalUsd - $advUsd, 2);
+        $dueLocal  = round($subtotalLocal - $advLocal, 2);
+        $dueTarget = round($subtotalTarget - $advTarget, 2);
 
         $pdo->beginTransaction();
         try {
             if ($id > 0) {
                 $upd = $pdo->prepare('
                     UPDATE expense_claims SET
-                        claim_number = ?, branch_id = ?, local_currency = ?, employee_name = ?, manager_name = ?, department_name = ?,
+                        claim_number = ?, branch_id = ?, local_currency = ?, target_currency = ?,
+                        employee_name = ?, manager_name = ?, department_name = ?,
                         business_purpose = ?, period_from = ?, period_to = ?, submitted_date = ?,
                         conversion_rate = ?, subtotal_bdt = ?, subtotal_usd = ?,
                         cash_advance_bdt = ?, cash_advance_usd = ?, total_due_bdt = ?, total_due_usd = ?, status = ?
@@ -529,6 +544,7 @@ final class RequisitionExpenseModel
                     $claimNumber,
                     $branchId,
                     $localCurrency,
+                    $targetCurrency,
                     $employee,
                     $manager ?: null,
                     $department ?: null,
@@ -538,11 +554,11 @@ final class RequisitionExpenseModel
                     $submittedDate,
                     $rate,
                     round($subtotalLocal, 2),
-                    round($subtotalUsd, 2),
+                    round($subtotalTarget, 2),
                     round($advLocal, 2),
-                    round($advUsd, 2),
+                    round($advTarget, 2),
                     $dueLocal,
-                    $dueUsd,
+                    $dueTarget,
                     $status,
                     $id,
                 ]);
@@ -551,16 +567,18 @@ final class RequisitionExpenseModel
             } else {
                 $ins = $pdo->prepare('
                     INSERT INTO expense_claims (
-                        claim_number, branch_id, local_currency, employee_name, manager_name, department_name,
+                        claim_number, branch_id, local_currency, target_currency,
+                        employee_name, manager_name, department_name,
                         business_purpose, period_from, period_to, submitted_date,
                         conversion_rate, subtotal_bdt, subtotal_usd,
                         cash_advance_bdt, cash_advance_usd, total_due_bdt, total_due_usd, status, created_by, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
                 ');
                 $ins->execute([
                     $claimNumber,
                     $branchId,
                     $localCurrency,
+                    $targetCurrency,
                     $employee,
                     $manager ?: null,
                     $department ?: null,
@@ -570,11 +588,11 @@ final class RequisitionExpenseModel
                     $submittedDate,
                     $rate,
                     round($subtotalLocal, 2),
-                    round($subtotalUsd, 2),
+                    round($subtotalTarget, 2),
                     round($advLocal, 2),
-                    round($advUsd, 2),
+                    round($advTarget, 2),
                     $dueLocal,
-                    $dueUsd,
+                    $dueTarget,
                     $status,
                     $userId,
                 ]);
@@ -611,7 +629,7 @@ final class RequisitionExpenseModel
     }
 
     /**
-     * Extract structured line items from a Purchase Order or Work Order for 1-click / multi-select Requisition import.
+     * Extract structured line items from a Purchase Order or Work Order for multi-select Requisition import.
      *
      * @return array{ref_code: string, purpose: string, period_date: string, items: array<int, array<string, mixed>>}
      */

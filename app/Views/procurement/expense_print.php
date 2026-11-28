@@ -7,7 +7,8 @@ $logoDataUri  = \App\Services\RequisitionExpenseService::getLogoDataUri();
 $companyName  = (string)setting('app_name', 'Noor Staffing Group');
 $branchLabel  = !empty($claim['branch_code']) ? (strtoupper((string)$claim['branch_code']) . ' OFFICE') : 'GLOBAL OFFICE';
 $localCurr    = strtoupper(trim((string)($claim['local_currency'] ?? ($claim['branch_currency'] ?? 'BDT')))) ?: 'BDT';
-$isUsdOnly    = ($localCurr === 'USD');
+$targetCurr   = strtoupper(trim((string)($claim['target_currency'] ?? 'USD'))) ?: 'USD';
+$isSameCurr   = ($localCurr === $targetCurr);
 $items        = $claim['items'] ?? [];
 $catTotals    = $claim['category_totals'] ?? [];
 $savedFiles   = $claim['attachments'] ?? [];
@@ -388,14 +389,14 @@ $savedFiles   = $claim['attachments'] ?? [];
             <tr>
                 <td>Business Purpose</td>
                 <td class="meta-line"><?= e($claim['business_purpose'] ?? '') ?></td>
-                <?php if (!$isUsdOnly): ?>
-                    <td style="padding-left: 14px;">Conversion Rate (<?= e($localCurr) ?> to USD):</td>
+                <?php if (!$isSameCurr): ?>
+                    <td style="padding-left: 14px;">Conversion Rate (<?= e($localCurr) ?> to <?= e($targetCurr) ?>):</td>
                     <td>
                         <div class="rate-box"><?= number_format((float)$claim['conversion_rate'], 2) ?></div>
                     </td>
                 <?php else: ?>
                     <td style="padding-left: 14px;">Currency:</td>
-                    <td class="meta-line">USD</td>
+                    <td class="meta-line"><?= e($targetCurr) ?></td>
                 <?php endif; ?>
             </tr>
         </table>
@@ -405,14 +406,14 @@ $savedFiles   = $claim['attachments'] ?? [];
             <thead>
                 <tr>
                     <th style="width: 12%; text-align: left;">Date</th>
-                    <th style="width: <?= $isUsdOnly ? '42%' : '30%' ?>; text-align: left;">Description</th>
+                    <th style="width: <?= $isSameCurr ? '42%' : '30%' ?>; text-align: left;">Description</th>
                     <th style="width: 17%; text-align: left;">Category</th>
                     <th style="width: 6%; text-align: center;">Qty</th>
                     <th style="width: 11%; text-align: right;">Price / Qty</th>
-                    <?php if (!$isUsdOnly): ?>
+                    <?php if (!$isSameCurr): ?>
                         <th style="width: 14%; text-align: right;">Total (<?= e($localCurr) ?>)</th>
                     <?php endif; ?>
-                    <th style="width: 12%; text-align: right;">Total (USD)</th>
+                    <th style="width: 12%; text-align: right;">Total (<?= e($targetCurr) ?>)</th>
                 </tr>
             </thead>
             <tbody>
@@ -423,10 +424,10 @@ $savedFiles   = $claim['attachments'] ?? [];
                         <td><?= e($it['category']) ?></td>
                         <td style="text-align: center;"><?= rtrim(rtrim(number_format((float)$it['quantity'], 2), '0'), '.') ?></td>
                         <td class="num"><?= number_format((float)$it['unit_price'], 2) ?></td>
-                        <?php if (!$isUsdOnly): ?>
+                        <?php if (!$isSameCurr): ?>
                             <td class="num"><?= e($localCurr) ?> <?= number_format((float)$it['total_bdt'], 2) ?></td>
                         <?php endif; ?>
-                        <td class="num">$ <?= number_format((float)$it['total_usd'], 2) ?></td>
+                        <td class="num"><?= e($targetCurr) ?> <?= number_format((float)$it['total_usd'], 2) ?></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
@@ -438,15 +439,15 @@ $savedFiles   = $claim['attachments'] ?? [];
                     <table class="cat-tbl">
                         <thead>
                             <tr>
-                                <th>SUMMARY BY CATEGORY (USD)</th>
-                                <th style="text-align: right;">USD</th>
+                                <th>SUMMARY BY CATEGORY (<?= e($targetCurr) ?>)</th>
+                                <th style="text-align: right;"><?= e($targetCurr) ?></th>
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($catTotals as $catName => $catUsd): ?>
+                            <?php foreach ($catTotals as $catName => $catAmt): ?>
                                 <tr>
                                     <td><?= e($catName) ?></td>
-                                    <td class="num" style="font-weight: 700;">$ <?= number_format((float)$catUsd, 2) ?></td>
+                                    <td class="num" style="font-weight: 700;"><?= e($targetCurr) ?> <?= number_format((float)$catAmt, 2) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -457,33 +458,33 @@ $savedFiles   = $claim['attachments'] ?? [];
                         <thead>
                             <tr>
                                 <th>TOTALS</th>
-                                <?php if (!$isUsdOnly): ?>
+                                <?php if (!$isSameCurr): ?>
                                     <th style="text-align: right;"><?= e($localCurr) ?></th>
                                 <?php endif; ?>
-                                <th style="text-align: right;">USD</th>
+                                <th style="text-align: right;"><?= e($targetCurr) ?></th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr>
                                 <td>Subtotal</td>
-                                <?php if (!$isUsdOnly): ?>
+                                <?php if (!$isSameCurr): ?>
                                     <td class="num" style="font-weight: 700;"><?= e($localCurr) ?> <?= number_format((float)$claim['subtotal_bdt'], 2) ?></td>
                                 <?php endif; ?>
-                                <td class="num" style="font-weight: 700;">$ <?= number_format((float)$claim['subtotal_usd'], 2) ?></td>
+                                <td class="num" style="font-weight: 700;"><?= e($targetCurr) ?> <?= number_format((float)$claim['subtotal_usd'], 2) ?></td>
                             </tr>
                             <tr>
                                 <td>Less: Cash Advance</td>
-                                <?php if (!$isUsdOnly): ?>
+                                <?php if (!$isSameCurr): ?>
                                     <td class="num"><?= e($localCurr) ?> <?= number_format((float)$claim['cash_advance_bdt'], 2) ?></td>
                                 <?php endif; ?>
-                                <td class="num">$ <?= number_format((float)$claim['cash_advance_usd'], 2) ?></td>
+                                <td class="num"><?= e($targetCurr) ?> <?= number_format((float)$claim['cash_advance_usd'], 2) ?></td>
                             </tr>
                             <tr class="grand-box">
                                 <td>TOTAL DUE</td>
-                                <?php if (!$isUsdOnly): ?>
+                                <?php if (!$isSameCurr): ?>
                                     <td class="num"><?= e($localCurr) ?> <?= number_format((float)$claim['total_due_bdt'], 2) ?></td>
                                 <?php endif; ?>
-                                <td class="num">$ <?= number_format((float)$claim['total_due_usd'], 2) ?></td>
+                                <td class="num"><?= e($targetCurr) ?> <?= number_format((float)$claim['total_due_usd'], 2) ?></td>
                             </tr>
                         </tbody>
                     </table>
