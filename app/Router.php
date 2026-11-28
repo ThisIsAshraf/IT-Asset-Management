@@ -197,6 +197,7 @@ final class Router
         'expense-save'             => [RequisitionExpenseController::class, 'saveExpense'],
         'expense-delete'           => [RequisitionExpenseController::class, 'deleteExpense'],
         'branch-currency'        => [OrganizationController::class, 'updateBranchCurrency'],
+        'requisition-expense-send-email' => [RequisitionExpenseController::class, 'sendEmail'],
     ];
 
     public static function dispatch(): void

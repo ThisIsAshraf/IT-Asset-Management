@@ -8,6 +8,8 @@ use App\Controllers\SettingsController;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use PDO;
+use PHPMailer\PHPMailer\PHPMailer;
+use RuntimeException;
 
 final class RequisitionExpenseService
 {
@@ -23,7 +25,7 @@ final class RequisitionExpenseService
      * Resolve conversion rate from each configured currency to 1 USD
      * based on the rates configured under Site Settings -> Currency & Rates.
      *
-     * @return array<string, float> Map of ISO code => units per 1 USD (e.g. ['USD' => 1.0, 'BDT' => 122.90, 'PHP' => 58.20])
+     * @return array<string, float>
      */
     public static function getRatesPerUsd(): array
     {
@@ -52,9 +54,6 @@ final class RequisitionExpenseService
         return $perUsd;
     }
 
-    /**
-     * Get live BDT-to-USD conversion rate from Settings (fallback 122.90).
-     */
     public static function getDefaultBdtToUsdRate(): float
     {
         $map = self::getRatesPerUsd();
@@ -165,5 +164,122 @@ final class RequisitionExpenseService
         $dompdf->render();
 
         return (string)$dompdf->output();
+    }
+
+    /**
+     * Email a Requisition Form or Expense Reimbursement Form via SMTP with CC, BCC,
+     * the generated A4 PDF, optional saved receipts/invoices, and any newly uploaded files.
+     *
+     * @param array<string, mixed>|null $extraFilesBag
+     */
+    public static function sendFormEmail(
+        string $formType,
+        string $refNumber,
+        string $pdfBytes,
+        array $savedAttachments,
+        bool $includeSavedAttachments,
+        string $toRaw,
+        string $ccRaw,
+        string $bccRaw,
+        string $subject,
+        string $bodyText,
+        bool $attachPdf,
+        ?array $extraFilesBag = null
+    ): int {
+        $toList  = WorkOrderService::parseEmailList($toRaw);
+        $ccList  = WorkOrderService::parseEmailList($ccRaw);
+        $bccList = WorkOrderService::parseEmailList($bccRaw);
+
+        if (empty($toList)) {
+            throw new RuntimeException('Please enter at least one valid recipient ("To") email address.');
+        }
+
+        $extraUploads = WorkOrderService::parseUploadedAttachments($extraFilesBag);
+
+        $host     = trim((string)setting('smtp_host', ''));
+        $port     = (int)setting('smtp_port', '587');
+        $enc      = strtolower(trim((string)setting('smtp_encryption', 'tls')));
+        $user     = trim((string)setting('smtp_username', ''));
+        $pass     = trim((string)setting('smtp_password', ''));
+        $from     = trim((string)setting('smtp_from_email', ''));
+        $fromName = trim((string)setting('smtp_from_name', setting('app_name', 'NSG Asset Desk')));
+
+        if ($host === '' || $user === '' || $pass === '') {
+            throw new RuntimeException('SMTP mail settings are not configured yet. Configure SMTP under Site Settings -> Outgoing SMTP Mail.');
+        }
+        if ($from === '') {
+            $from = $user;
+        }
+
+        $mail = new PHPMailer(true);
+        $mail->CharSet  = 'UTF-8';
+        $mail->isSMTP();
+        $mail->Host     = $host;
+        $mail->SMTPAuth = true;
+        $mail->Username = $user;
+        $mail->Password = $pass;
+        $mail->Port     = $port;
+        $mail->Timeout  = 25;
+
+        if ($enc === 'ssl' || $port === 465) {
+            $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
+        } elseif ($enc === 'tls' || $port === 587) {
+            $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+        } else {
+            $mail->SMTPAutoTLS = false;
+        }
+
+        $mail->SMTPOptions = [
+            'ssl' => [
+                'verify_peer'       => false,
+                'verify_peer_name'  => false,
+                'allow_self_signed' => true,
+            ],
+        ];
+
+        $mail->setFrom($from, $fromName);
+        foreach ($toList as $addr) {
+            $mail->addAddress($addr);
+        }
+        foreach ($ccList as $addr) {
+            $mail->addCC($addr);
+        }
+        foreach ($bccList as $addr) {
+            $mail->addBCC($addr);
+        }
+
+        $attachedCount = 0;
+        if ($attachPdf) {
+            $safeRef = preg_replace('/[^A-Za-z0-9_-]+/', '_', $refNumber) ?: ($formType === 'expense' ? 'Expense_Claim' : 'Requisition_Form');
+            $mail->addStringAttachment($pdfBytes, $safeRef . '.pdf', PHPMailer::ENCODING_BASE64, 'application/pdf');
+            $attachedCount++;
+        }
+
+        if ($includeSavedAttachments && !empty($savedAttachments)) {
+            $uploadDir = rtrim(ROOT_PATH, '/\\') . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'uploads';
+            foreach ($savedAttachments as $att) {
+                $stored = basename((string)($att['stored_name'] ?? ''));
+                $orig   = basename((string)($att['original_name'] ?? $stored));
+                if ($stored !== '') {
+                    $fullPath = $uploadDir . DIRECTORY_SEPARATOR . $stored;
+                    if (is_file($fullPath)) {
+                        $mail->addAttachment($fullPath, $orig);
+                        $attachedCount++;
+                    }
+                }
+            }
+        }
+
+        foreach ($extraUploads as $extra) {
+            $mail->addAttachment($extra['tmp_name'], $extra['name']);
+            $attachedCount++;
+        }
+
+        $mail->isHTML(false);
+        $mail->Subject = $subject !== '' ? $subject : $refNumber;
+        $mail->Body    = $bodyText;
+
+        $mail->send();
+        return $attachedCount;
     }
 }

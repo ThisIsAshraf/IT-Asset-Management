@@ -6,11 +6,11 @@ $isPdfMode    = $isPdfMode ?? false;
 $logoDataUri  = \App\Services\RequisitionExpenseService::getLogoDataUri();
 $companyName  = (string)setting('app_name', 'Noor Staffing Group');
 $branchLabel  = !empty($claim['branch_code']) ? (strtoupper((string)$claim['branch_code']) . ' OFFICE') : 'GLOBAL OFFICE';
+$localCurr    = strtoupper(trim((string)($claim['local_currency'] ?? ($claim['branch_currency'] ?? 'BDT')))) ?: 'BDT';
+$isUsdOnly    = ($localCurr === 'USD');
 $items        = $claim['items'] ?? [];
 $catTotals    = $claim['category_totals'] ?? [];
-$minRows      = max(14, count($items));
-$localCurr  = strtoupper(trim((string)($req['local_currency'] ?? ($req['branch_currency'] ?? 'BDT')))) ?: 'BDT'; // use $claim in expense_print.php
-$isUsdOnly  = ($localCurr === 'USD');
+$savedFiles   = $claim['attachments'] ?? [];
 ?>
 <!doctype html>
 <html lang="en">
@@ -71,6 +71,12 @@ $isUsdOnly  = ($localCurr === 'USD');
             color: #8b0000;
         }
 
+        .btn-email {
+            background: #0f172a;
+            color: #fff;
+            border-color: #0f172a;
+        }
+
         .btn-back {
             background: #fff;
             color: #1e293b;
@@ -78,7 +84,9 @@ $isUsdOnly  = ($localCurr === 'USD');
         }
 
         @media print {
-            .toolbar {
+
+            .toolbar,
+            .modal-backdrop {
                 display: none !important;
             }
 
@@ -154,7 +162,7 @@ $isUsdOnly  = ($localCurr === 'USD');
         .items-tbl {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 10px;
+            margin-bottom: 12px;
         }
 
         .items-tbl th {
@@ -168,9 +176,8 @@ $isUsdOnly  = ($localCurr === 'USD');
 
         .items-tbl td {
             border-bottom: 1px solid #e5e7eb;
-            padding: 4px 5px;
+            padding: 5px 5px;
             font-size: 8pt;
-            height: 15px;
         }
 
         .items-tbl tr:nth-child(even) td {
@@ -185,7 +192,7 @@ $isUsdOnly  = ($localCurr === 'USD');
         .summary-wrap {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 6px;
+            margin-top: 8px;
         }
 
         .cat-tbl,
@@ -224,7 +231,7 @@ $isUsdOnly  = ($localCurr === 'USD');
         .sig-tbl {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 26px;
+            margin-top: 32px;
         }
 
         .sig-tbl td {
@@ -241,12 +248,90 @@ $isUsdOnly  = ($localCurr === 'USD');
         }
 
         .doc-footer {
-            margin-top: 12px;
+            margin-top: 14px;
             text-align: center;
             font-size: 7.5pt;
             color: #4b5563;
             border-bottom: 4px solid #8b0000;
             padding-bottom: 6px;
+        }
+
+        .modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            padding: 16px;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal-card {
+            background: #fff;
+            width: 100%;
+            max-width: 560px;
+            border-radius: 8px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, .25);
+            overflow: hidden;
+            font-size: 9pt;
+        }
+
+        .modal-hd {
+            background: #8b0000;
+            color: #fff;
+            padding: 10px 16px;
+            font-weight: 700;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .modal-bd {
+            padding: 14px 16px;
+        }
+
+        .modal-ft {
+            padding: 10px 16px;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+
+        .f-grp {
+            margin-bottom: 10px;
+        }
+
+        .f-lbl {
+            display: block;
+            font-weight: 700;
+            margin-bottom: 3px;
+            font-size: 8.5pt;
+        }
+
+        .f-inp {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 6px 8px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            font-size: 8.5pt;
+            font-family: inherit;
+        }
+
+        .f-row {
+            display: flex;
+            gap: 8px;
+        }
+
+        .f-row>div {
+            flex: 1;
         }
     </style>
 </head>
@@ -255,7 +340,8 @@ $isUsdOnly  = ($localCurr === 'USD');
     <?php if (!$isPdfMode): ?>
         <div class="toolbar">
             <a href="<?= e(url('requisitions-expenses', ['tab' => 'expenses'])) ?>" class="btn btn-back">&larr; Back to Requisitions &amp; Expenses</a>
-            <div>
+            <div style="display:flex; gap:8px;">
+                <button type="button" onclick="document.getElementById('emailExpModal').classList.add('open')" class="btn btn-email">Email Form (CC / BCC)</button>
                 <a href="<?= e(url('expense-pdf', ['id' => $claim['id']])) ?>" class="btn btn-outline">Download PDF</a>
                 <button type="button" onclick="window.print()" class="btn btn-primary">Print Reimbursement Form</button>
             </div>
@@ -302,10 +388,15 @@ $isUsdOnly  = ($localCurr === 'USD');
             <tr>
                 <td>Business Purpose</td>
                 <td class="meta-line"><?= e($claim['business_purpose'] ?? '') ?></td>
-                <td style="padding-left: 14px;">Conversion Rate (BDT to USD):</td>
-                <td>
-                    <div class="rate-box"><?= number_format((float)$claim['conversion_rate'], 2) ?></div>
-                </td>
+                <?php if (!$isUsdOnly): ?>
+                    <td style="padding-left: 14px;">Conversion Rate (<?= e($localCurr) ?> to USD):</td>
+                    <td>
+                        <div class="rate-box"><?= number_format((float)$claim['conversion_rate'], 2) ?></div>
+                    </td>
+                <?php else: ?>
+                    <td style="padding-left: 14px;">Currency:</td>
+                    <td class="meta-line">USD</td>
+                <?php endif; ?>
             </tr>
         </table>
 
@@ -313,28 +404,31 @@ $isUsdOnly  = ($localCurr === 'USD');
         <table class="items-tbl">
             <thead>
                 <tr>
-                    <th style="width: 11%; text-align: left;">Date</th>
-                    <th style="width: 30%; text-align: left;">Description</th>
-                    <th style="width: 16%; text-align: left;">Category</th>
+                    <th style="width: 12%; text-align: left;">Date</th>
+                    <th style="width: <?= $isUsdOnly ? '42%' : '30%' ?>; text-align: left;">Description</th>
+                    <th style="width: 17%; text-align: left;">Category</th>
                     <th style="width: 6%; text-align: center;">Qty</th>
                     <th style="width: 11%; text-align: right;">Price / Qty</th>
-                    <th style="width: 14%; text-align: right;">Total (BDT)</th>
+                    <?php if (!$isUsdOnly): ?>
+                        <th style="width: 14%; text-align: right;">Total (<?= e($localCurr) ?>)</th>
+                    <?php endif; ?>
                     <th style="width: 12%; text-align: right;">Total (USD)</th>
                 </tr>
             </thead>
             <tbody>
-                <?php for ($i = 0; $i < $minRows; $i++): ?>
-                    <?php $it = $items[$i] ?? null; ?>
+                <?php foreach ($items as $it): ?>
                     <tr>
-                        <td><?= $it ? e($it['expense_date']) : '&nbsp;' ?></td>
-                        <td><?= $it ? e($it['description']) : '' ?></td>
-                        <td><?= $it ? e($it['category']) : '' ?></td>
-                        <td style="text-align: center;"><?= $it ? rtrim(rtrim(number_format((float)$it['quantity'], 2), '0'), '.') : '' ?></td>
-                        <td class="num"><?= $it ? number_format((float)$it['unit_price'], 2) : '' ?></td>
-                        <td class="num"><?= $it ? 'BDT ' . number_format((float)$it['total_bdt'], 2) : '' ?></td>
-                        <td class="num"><?= $it ? '$ ' . number_format((float)$it['total_usd'], 2) : '' ?></td>
+                        <td><?= e($it['expense_date']) ?></td>
+                        <td><?= e($it['description']) ?></td>
+                        <td><?= e($it['category']) ?></td>
+                        <td style="text-align: center;"><?= rtrim(rtrim(number_format((float)$it['quantity'], 2), '0'), '.') ?></td>
+                        <td class="num"><?= number_format((float)$it['unit_price'], 2) ?></td>
+                        <?php if (!$isUsdOnly): ?>
+                            <td class="num"><?= e($localCurr) ?> <?= number_format((float)$it['total_bdt'], 2) ?></td>
+                        <?php endif; ?>
+                        <td class="num">$ <?= number_format((float)$it['total_usd'], 2) ?></td>
                     </tr>
-                <?php endfor; ?>
+                <?php endforeach; ?>
             </tbody>
         </table>
 
@@ -363,24 +457,32 @@ $isUsdOnly  = ($localCurr === 'USD');
                         <thead>
                             <tr>
                                 <th>TOTALS</th>
-                                <th style="text-align: right;">BDT</th>
+                                <?php if (!$isUsdOnly): ?>
+                                    <th style="text-align: right;"><?= e($localCurr) ?></th>
+                                <?php endif; ?>
                                 <th style="text-align: right;">USD</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr>
                                 <td>Subtotal</td>
-                                <td class="num" style="font-weight: 700;">BDT <?= number_format((float)$claim['subtotal_bdt'], 2) ?></td>
+                                <?php if (!$isUsdOnly): ?>
+                                    <td class="num" style="font-weight: 700;"><?= e($localCurr) ?> <?= number_format((float)$claim['subtotal_bdt'], 2) ?></td>
+                                <?php endif; ?>
                                 <td class="num" style="font-weight: 700;">$ <?= number_format((float)$claim['subtotal_usd'], 2) ?></td>
                             </tr>
                             <tr>
                                 <td>Less: Cash Advance</td>
-                                <td class="num">BDT <?= number_format((float)$claim['cash_advance_bdt'], 2) ?></td>
+                                <?php if (!$isUsdOnly): ?>
+                                    <td class="num"><?= e($localCurr) ?> <?= number_format((float)$claim['cash_advance_bdt'], 2) ?></td>
+                                <?php endif; ?>
                                 <td class="num">$ <?= number_format((float)$claim['cash_advance_usd'], 2) ?></td>
                             </tr>
                             <tr class="grand-box">
                                 <td>TOTAL DUE</td>
-                                <td class="num">BDT <?= number_format((float)$claim['total_due_bdt'], 2) ?></td>
+                                <?php if (!$isUsdOnly): ?>
+                                    <td class="num"><?= e($localCurr) ?> <?= number_format((float)$claim['total_due_bdt'], 2) ?></td>
+                                <?php endif; ?>
                                 <td class="num">$ <?= number_format((float)$claim['total_due_usd'], 2) ?></td>
                             </tr>
                         </tbody>
@@ -407,6 +509,65 @@ $isUsdOnly  = ($localCurr === 'USD');
             <em><?= e($companyName) ?> <?= e(ucwords(strtolower($branchLabel))) ?> &nbsp;|&nbsp; Receipts required for all expenses</em>
         </div>
     </div>
+
+    <?php if (!$isPdfMode): ?>
+        <div class="modal-backdrop" id="emailExpModal" onclick="if(event.target===this)this.classList.remove('open')">
+            <div class="modal-card">
+                <div class="modal-hd">
+                    <span>Email Expense Reimbursement Form — <?= e($claim['claim_number']) ?></span>
+                    <button type="button" onclick="document.getElementById('emailExpModal').classList.remove('open')" style="background:none;border:none;color:#fff;font-size:14pt;cursor:pointer;">&times;</button>
+                </div>
+                <form method="post" action="<?= url('requisition-expense-send-email') ?>" enctype="multipart/form-data">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="form_type" value="expense">
+                    <input type="hidden" name="id" value="<?= (int)$claim['id'] ?>">
+                    <input type="hidden" name="return_to" value="print">
+                    <div class="modal-bd">
+                        <div class="f-grp">
+                            <label class="f-lbl">To (Accounts / Manager Email) *</label>
+                            <input type="text" class="f-inp" name="to_email" placeholder="accounts@company.com (comma-separated for multiple)" required>
+                        </div>
+                        <div class="f-row f-grp">
+                            <div>
+                                <label class="f-lbl">CC (Optional)</label>
+                                <input type="text" class="f-inp" name="cc_emails" placeholder="manager@company.com">
+                            </div>
+                            <div>
+                                <label class="f-lbl">BCC (Optional)</label>
+                                <input type="text" class="f-inp" name="bcc_emails" placeholder="audit@company.com">
+                            </div>
+                        </div>
+                        <div class="f-grp">
+                            <label class="f-lbl">Subject *</label>
+                            <input type="text" class="f-inp" name="email_subject" value="<?= e($claim['claim_number'] . ' — Expense Reimbursement (' . $branchLabel . ')') ?>" required>
+                        </div>
+                        <div class="f-grp">
+                            <label class="f-lbl">Message *</label>
+                            <textarea class="f-inp" name="email_body" rows="4" required><?= e("Hello,\n\nPlease find attached Expense Reimbursement Form {$claim['claim_number']} ({$branchLabel}) submitted by {$claim['employee_name']} along with supporting receipts.\n\nBest regards,\n{$claim['employee_name']}") ?></textarea>
+                        </div>
+                        <div class="f-grp">
+                            <label style="display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:4px;">
+                                <input type="checkbox" name="attach_pdf" value="1" checked> Attach A4 Expense Claim PDF (<?= e($claim['claim_number']) ?>.pdf)
+                            </label>
+                            <?php if (!empty($savedFiles)): ?>
+                                <label style="display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:4px;">
+                                    <input type="checkbox" name="attach_saved_files" value="1" checked> Include <?= count($savedFiles) ?> uploaded receipt file(s)
+                                </label>
+                            <?php endif; ?>
+                        </div>
+                        <div>
+                            <label class="f-lbl">Additional Attachments (Optional — Extra Receipts / Bills)</label>
+                            <input type="file" class="f-inp" name="extra_attachments[]" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.zip">
+                        </div>
+                    </div>
+                    <div class="modal-ft">
+                        <button type="button" class="btn btn-back" onclick="document.getElementById('emailExpModal').classList.remove('open')">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Send Email</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    <?php endif; ?>
 </body>
 
 </html>

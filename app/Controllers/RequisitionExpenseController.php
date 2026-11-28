@@ -173,6 +173,79 @@ final class RequisitionExpenseController extends BaseController
         exit;
     }
 
+    /**
+     * Send Requisition or Expense Claim PDF via SMTP with CC/BCC, saved receipts, and extra file uploads.
+     */
+    public static function sendEmail(): void
+    {
+        self::requireAuth();
+
+        $formType    = trim((string)($_POST['form_type'] ?? 'requisition')) === 'expense' ? 'expense' : 'requisition';
+        $id          = (int)($_POST['id'] ?? 0);
+        $returnTo    = trim((string)($_POST['return_to'] ?? 'list'));
+        $toEmail     = trim((string)($_POST['to_email'] ?? ''));
+        $ccEmails    = trim((string)($_POST['cc_emails'] ?? ''));
+        $bccEmails   = trim((string)($_POST['bcc_emails'] ?? ''));
+        $subject     = trim((string)($_POST['email_subject'] ?? ''));
+        $bodyText    = trim((string)($_POST['email_body'] ?? ''));
+        $attachPdf   = !empty($_POST['attach_pdf']);
+        $attachSaved = !empty($_POST['attach_saved_files']);
+
+        try {
+            if ($formType === 'expense') {
+                $record = RequisitionExpenseModel::findExpenseClaim(self::db(), $id);
+                if (!$record) {
+                    throw new \RuntimeException('Expense Reimbursement Claim not found.');
+                }
+                $refNumber = (string)$record['claim_number'];
+                $pdfBytes  = RequisitionExpenseService::buildExpensePdfBinary($record);
+                $savedAtts = $record['attachments'] ?? [];
+            } else {
+                $record = RequisitionExpenseModel::findRequisition(self::db(), $id);
+                if (!$record) {
+                    throw new \RuntimeException('Requisition Form not found.');
+                }
+                $refNumber = (string)$record['req_number'];
+                $pdfBytes  = RequisitionExpenseService::buildRequisitionPdfBinary($record);
+                $savedAtts = $record['attachments'] ?? [];
+            }
+
+            $count = RequisitionExpenseService::sendFormEmail(
+                $formType,
+                $refNumber,
+                $pdfBytes,
+                $savedAtts,
+                $attachSaved,
+                $toEmail,
+                $ccEmails,
+                $bccEmails,
+                $subject,
+                $bodyText,
+                $attachPdf,
+                $_FILES['extra_attachments'] ?? null
+            );
+
+            audit('email_' . $formType, $formType === 'expense' ? 'expense_claim' : 'requisition', $id, [
+                'ref'         => $refNumber,
+                'to'          => $toEmail,
+                'cc'          => $ccEmails,
+                'bcc'         => $bccEmails,
+                'attachments' => $count,
+            ]);
+
+            flash('success', "{$refNumber} emailed successfully to {$toEmail} ({$count} attachment(s)).");
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to send email: ' . $e->getMessage());
+        }
+
+        if ($returnTo === 'print' && $id > 0) {
+            redirect(url($formType === 'expense' ? 'expense-print' : 'requisition-print', ['id' => $id]));
+            return;
+        }
+
+        redirect(url('requisitions-expenses', ['tab' => $formType === 'expense' ? 'expenses' : 'requisitions']));
+    }
+
     public static function apiImportSource(): void
     {
         self::requireAuth();

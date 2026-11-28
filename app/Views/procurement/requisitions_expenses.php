@@ -380,6 +380,10 @@ $allCurrencyCodes = array_unique(array_merge(['USD', 'BDT', 'PHP', 'INR', 'EUR',
                             <td><span class="badge text-bg-light border text-capitalize"><?= e($r['status']) ?></span></td>
                             <td class="text-end text-nowrap">
                                 <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-outline-primary" title="Email Form (CC/BCC & Attachments)"
+                                        onclick="openReqExpEmailModal('requisition', <?= (int)$r['id'] ?>, <?= e(json_encode((string)$r['req_number'])) ?>, <?= e(json_encode((string)$r['requestor_name'])) ?>, <?= (int)$r['file_count'] ?>)">
+                                        <i class="bi bi-envelope"></i>
+                                    </button>
                                     <a href="<?= e(url('requisition-print', ['id' => $r['id']])) ?>" class="btn btn-outline-dark" title="Print / View A4"><i class="bi bi-printer"></i></a>
                                     <a href="<?= e(url('requisition-pdf', ['id' => $r['id']])) ?>" class="btn btn-outline-secondary" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
                                     <a href="<?= e(url('requisitions-expenses', ['tab' => 'requisitions', 'edit_req' => $r['id']])) ?>" class="btn btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
@@ -668,6 +672,10 @@ $allCurrencyCodes = array_unique(array_merge(['USD', 'BDT', 'PHP', 'INR', 'EUR',
                             <td><span class="badge text-bg-light border text-capitalize"><?= e($c['status']) ?></span></td>
                             <td class="text-end text-nowrap">
                                 <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-outline-primary" title="Email Form (CC/BCC & Attachments)"
+                                        onclick="openReqExpEmailModal('expense', <?= (int)$c['id'] ?>, <?= e(json_encode((string)$c['claim_number'])) ?>, <?= e(json_encode((string)$c['employee_name'])) ?>, <?= (int)$c['file_count'] ?>)">
+                                        <i class="bi bi-envelope"></i>
+                                    </button>
                                     <a href="<?= e(url('expense-print', ['id' => $c['id']])) ?>" class="btn btn-outline-dark" title="Print / View A4"><i class="bi bi-printer"></i></a>
                                     <a href="<?= e(url('expense-pdf', ['id' => $c['id']])) ?>" class="btn btn-outline-secondary" title="Download PDF"><i class="bi bi-file-earmark-pdf"></i></a>
                                     <a href="<?= e(url('requisitions-expenses', ['tab' => 'expenses', 'edit_exp' => $c['id']])) ?>" class="btn btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
@@ -685,6 +693,81 @@ $allCurrencyCodes = array_unique(array_merge(['USD', 'BDT', 'PHP', 'INR', 'EUR',
         </div>
     </div>
 <?php endif; ?>
+
+<!-- Shared Modal: Email Requisition / Expense Form with CC, BCC & Additional Attachments -->
+<div class="modal fade" id="reqExpEmailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-envelope-paper text-primary me-2"></i>Email <span id="reModalTitleRef"></span>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('requisition-expense-send-email') ?>" enctype="multipart/form-data">
+                <?= csrf_field() ?>
+                <input type="hidden" name="form_type" id="reModalFormType" value="requisition">
+                <input type="hidden" name="id" id="reModalId" value="">
+                <input type="hidden" name="return_to" value="list">
+                <div class="modal-body">
+                    <div class="row g-2 mb-2">
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small mb-1">To (Accounts / Manager Email) *</label>
+                            <input type="text" class="form-control form-control-sm" name="to_email"
+                                placeholder="accounts@company.com (comma-separated for multiple)" required>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold small mb-1">CC (Optional)</label>
+                            <input type="text" class="form-control form-control-sm" name="cc_emails"
+                                placeholder="manager@company.com">
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold small mb-1">BCC (Optional)</label>
+                            <input type="text" class="form-control form-control-sm" name="bcc_emails"
+                                placeholder="audit@company.com">
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold small mb-1">Subject *</label>
+                        <input type="text" class="form-control form-control-sm fw-semibold" name="email_subject" id="reModalSubject" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold small mb-1">Message *</label>
+                        <textarea class="form-control form-control-sm" name="email_body" id="reModalBody" rows="4" required></textarea>
+                    </div>
+                    <div class="border rounded p-2.5 bg-light">
+                        <div class="form-check mb-1">
+                            <input class="form-check-input" type="checkbox" name="attach_pdf" value="1" id="reModalAttachPdf" checked>
+                            <label class="form-check-label small fw-semibold" for="reModalAttachPdf">
+                                Attach official A4 PDF (<span class="font-monospace" id="reModalPdfName"></span>)
+                            </label>
+                        </div>
+                        <div class="form-check mb-2 d-none" id="reModalSavedWrap">
+                            <input class="form-check-input" type="checkbox" name="attach_saved_files" value="1" id="reModalAttachSaved" checked>
+                            <label class="form-check-label small fw-semibold" for="reModalAttachSaved">
+                                Include <span id="reModalSavedCount">0</span> uploaded receipt/invoice attachment(s)
+                            </label>
+                        </div>
+                        <div>
+                            <label class="form-label fw-semibold small mb-1">
+                                <i class="bi bi-paperclip me-1"></i>Additional Attachments (Optional — Invoices, Quotes, Receipts)
+                            </label>
+                            <input type="file" class="form-control form-control-sm" name="extra_attachments[]" multiple
+                                accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv,.zip">
+                            <div class="form-text small">Hold <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> to attach multiple files (max 10 MB each).</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-primary fw-semibold px-3">
+                        <i class="bi bi-send-fill me-1"></i> Send Email Now
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 
 <datalist id="empNameList">
     <?php foreach ($employees as $emp): ?>
@@ -707,6 +790,27 @@ $allCurrencyCodes = array_unique(array_merge(['USD', 'BDT', 'PHP', 'INR', 'EUR',
     const expenseCategories = <?= json_encode(\App\Services\RequisitionExpenseService::EXPENSE_CATEGORIES) ?>;
     const ratesPerUsdMap = <?= json_encode($ratesPerUsd, JSON_UNESCAPED_UNICODE) ?>;
     const allCurrenciesList = <?= json_encode(array_values($allCurrencyCodes), JSON_UNESCAPED_UNICODE) ?>;
+
+    function openReqExpEmailModal(formType, id, refNum, personName, savedCount) {
+        document.getElementById('reModalFormType').value = formType;
+        document.getElementById('reModalId').value = id;
+        document.getElementById('reModalTitleRef').textContent = refNum;
+        document.getElementById('reModalPdfName').textContent = refNum.replace(/[^A-Za-z0-9_-]+/g, '_') + '.pdf';
+
+        const label = formType === 'expense' ? 'Expense Reimbursement Form' : 'Requisition Form';
+        document.getElementById('reModalSubject').value = refNum + ' — ' + label;
+        document.getElementById('reModalBody').value =
+            'Hello,\n\nPlease find attached ' + label + ' (' + refNum + ') submitted by ' + personName + '.\n\nBest regards,\n' + personName;
+
+        const savedWrap = document.getElementById('reModalSavedWrap');
+        if (savedWrap) {
+            savedWrap.classList.toggle('d-none', !savedCount || savedCount <= 0);
+            const cntEl = document.getElementById('reModalSavedCount');
+            if (cntEl) cntEl.textContent = String(savedCount || 0);
+        }
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('reqExpEmailModal')).show();
+    }
 
     function getSelectedBranchCurrency(selectId) {
         const sel = document.getElementById(selectId);
