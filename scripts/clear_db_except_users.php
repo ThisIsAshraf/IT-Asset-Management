@@ -8,13 +8,23 @@ use App\Database;
 
 $pdo = Database::pdo();
 echo "=======================================================\n";
-echo "NSG IT Assets: Clearing Database (Except Users & Roles)\n";
+echo "NSG IT Assets: Clearing Database (Except Users & Config)\n";
 echo "=======================================================\n";
 
 // 'users', 'roles', 'system_settings', and 'schema_migrations' are intentionally preserved
 $tablesToClear = [
     'audit_logs',
+    'api_request_logs',
+    'notifications',
     'allocation_forms',
+    'quote_proposal_items',
+    'quote_proposals',
+    'requisition_items',
+    'requisitions',
+    'expense_items',
+    'expense_claims',
+    'work_order_items',
+    'work_orders',
     'inventory_verifications',
     'inventory_sessions',
     'maintenance_records',
@@ -27,8 +37,6 @@ $tablesToClear = [
     'asset_assignments',
     'asset_counters',
     'assets',
-    'work_order_items',
-    'work_orders',
     'purchases',
     'vendors',
     'employees',
@@ -48,13 +56,6 @@ try {
             echo "! Skipped/Error on {$table}: " . $e->getMessage() . "\n";
         }
     }
-
-    // Ensure employees.work_mode column exists before seeding
-    $hasWorkMode = (bool)$pdo->query("SHOW COLUMNS FROM `employees` LIKE 'work_mode'")->fetch();
-    if (!$hasWorkMode) {
-        $pdo->exec("ALTER TABLE `employees` ADD COLUMN `work_mode` ENUM('onsite', 'wfh', 'hybrid') NOT NULL DEFAULT 'onsite' AFTER `branch_id`");
-        echo "✓ Schema sync: Added 'work_mode' column to employees\n";
-    }
 } finally {
     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 }
@@ -65,6 +66,6 @@ audit('database_reset', 'system', 1, ['mode' => 'clear_except_users_and_settings
 echo "\n-------------------------------------------------------\n";
 $userCount = (int)$pdo->query("SELECT COUNT(*) FROM `users`")->fetchColumn();
 echo "Preserved Users: {$userCount} user account(s) remain intact.\n";
-echo "Preserved Settings: Branding, SMTP, Timezone, and Templates kept.\n";
+echo "Preserved Settings: Branding, Global Prefix, SMTP, Email Signature, and Templates kept.\n";
 echo "Database successfully cleaned!\n";
 echo "=======================================================\n";
