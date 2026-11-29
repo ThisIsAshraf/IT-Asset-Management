@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Auth;
 use App\Models\QuoteProposalModel;
 use App\Services\QuoteProposalService;
 use Dompdf\Dompdf;
@@ -64,7 +65,7 @@ final class QuoteProposalController extends BaseController
         $remarks  = trim((string)($_POST['approval_remarks'] ?? ''));
 
         if ($approver === '') {
-            $approver = (string)(self::user()['name'] ?? 'Management');
+            $approver = (string)(Auth::user()['name'] ?? 'Management');
         }
 
         try {
@@ -92,9 +93,9 @@ final class QuoteProposalController extends BaseController
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
 
-        $id        = (int)($_POST['proposal_id'] ?? 0);
-        $makeWo    = !empty($_POST['create_work_orders']);
-        $makeReq   = !empty($_POST['create_requisition']);
+        $id      = (int)($_POST['proposal_id'] ?? 0);
+        $makeWo  = !empty($_POST['create_work_orders']);
+        $makeReq = !empty($_POST['create_requisition']);
 
         if (!$makeWo && !$makeReq) {
             flash('danger', 'Select at least one output: Vendor Work Orders or Accounts Requisition Form.');
@@ -257,9 +258,9 @@ final class QuoteProposalController extends BaseController
      */
     public static function submitPublicApprove(): void
     {
-        $token    = trim((string)($_POST['token'] ?? ''));
-        $pdo      = self::db();
-        $prop     = QuoteProposalModel::findByToken($pdo, $token);
+        $token = trim((string)($_POST['token'] ?? ''));
+        $pdo   = self::db();
+        $prop  = QuoteProposalModel::findByToken($pdo, $token);
 
         if (!$prop) {
             http_response_code(404);
