@@ -108,6 +108,15 @@ final class AssignmentApiController extends BaseApiController
                 ->execute([$newStatus, $condition, $assetId]);
 
             $pdo->commit();
+
+            if (function_exists('audit')) {
+                audit('api_return_asset', 'asset', $assetId, [
+                    'api_key_id'    => $key['id'],
+                    'assignment_id' => $assignId,
+                    'condition_in'  => $condition,
+                ]);
+            }
+
             self::ok(['asset_id' => $assetId, 'assignment_id' => $assignId, 'new_status' => $newStatus]);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {

@@ -98,21 +98,25 @@ final class EmployeeApiController extends BaseApiController
 
     public static function store(): never
     {
-        self::requireAccess('employees:write', ['Super Admin', 'IT Administrator']);
-        $in = self::jsonBody();
+        $key = self::requireAccess('employees:write', ['Super Admin', 'IT Administrator']);
+        $in  = self::jsonBody();
 
         if (trim((string)($in['name'] ?? '')) === '') {
             ApiResponse::error('Employee name is required.', 422, 'VALIDATION_ERROR');
         }
 
         $created = OrganizationModel::createEmployee(self::db(), $in);
+        if (function_exists('audit')) {
+            audit('api_create_employee', 'employee', (int)($created['id'] ?? 0), ['api_key_id' => $key['id']]);
+        }
+
         self::ok($created, 201);
     }
 
     public static function branches(): never
     {
         self::requireAccess('employees:read');
-        $rows = self::db()->query('SELECT id, code, name, country, city, address, is_active FROM branches ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
+        $rows = self::db()->query('SELECT id, code, name, country, city, currency_code, address, is_active FROM branches ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
         self::ok($rows);
     }
 

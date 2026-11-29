@@ -23,7 +23,8 @@ final class ApiKeyService
             'assignments:write' => 'Assign & Return Assets',
             'employees:read'    => 'Read Employee, Branch & Department Directory',
             'employees:write'   => 'Create & Update Employees',
-            'procurement:read'  => 'Read Purchase Orders & Vendors',
+            'procurement:read'  => 'Read Purchase Orders, Quote Comparisons, Work Orders, Requisitions & Expenses',
+            'procurement:write' => 'Create Purchase Orders, Work Orders, Requisitions & Expense Claims',
             'reports:read'      => 'Read Executive Dashboard KPIs & Valuation Summaries',
         ];
     }

@@ -42,7 +42,16 @@ final class ApiRouter
                     'service' => 'NSG IT Asset Management REST API',
                     'version' => 'v1',
                     'status'  => 'operational',
+                    'spec'    => '/api/v1/openapi.json',
                 ]);
+            }
+
+            if ($method === 'GET' && $route === '/v1/openapi.json') {
+                ApiResponse::sendCorsHeaders();
+                http_response_code(200);
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(self::openApiSpec(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+                exit;
             }
 
             // Assets
@@ -90,9 +99,36 @@ final class ApiRouter
                 EmployeeApiController::departments();
             }
 
-            // Procurement, Vendors & Categories
+            // Procurement, Quote Comparisons, Work Orders, Requisitions & Expenses
             if ($route === '/v1/purchases' && $method === 'GET') {
                 ProcurementApiController::purchases();
+            }
+            if ($route === '/v1/purchases' && $method === 'POST') {
+                ProcurementApiController::storePurchase();
+            }
+            if ($route === '/v1/quote-proposals' && $method === 'GET') {
+                ProcurementApiController::quoteProposals();
+            }
+            if (preg_match('#^/v1/quote-proposals/(\d+)$#', $route, $m) && $method === 'GET') {
+                ProcurementApiController::showQuoteProposal((int)$m[1]);
+            }
+            if ($route === '/v1/work-orders' && $method === 'GET') {
+                ProcurementApiController::workOrders();
+            }
+            if (preg_match('#^/v1/work-orders/(\d+)$#', $route, $m) && $method === 'GET') {
+                ProcurementApiController::showWorkOrder((int)$m[1]);
+            }
+            if ($route === '/v1/requisitions' && $method === 'GET') {
+                ProcurementApiController::requisitions();
+            }
+            if (preg_match('#^/v1/requisitions/(\d+)$#', $route, $m) && $method === 'GET') {
+                ProcurementApiController::showRequisition((int)$m[1]);
+            }
+            if ($route === '/v1/expenses' && $method === 'GET') {
+                ProcurementApiController::expenses();
+            }
+            if (preg_match('#^/v1/expenses/(\d+)$#', $route, $m) && $method === 'GET') {
+                ProcurementApiController::showExpense((int)$m[1]);
             }
             if ($route === '/v1/vendors' && $method === 'GET') {
                 ProcurementApiController::vendors();
@@ -127,5 +163,50 @@ final class ApiRouter
         }
 
         return '/v1';
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function openApiSpec(): array
+    {
+        return [
+            'openapi' => '3.1.0',
+            'info'    => [
+                'title'   => 'NSG IT Asset Management REST API',
+                'version' => '1.1.0',
+            ],
+            'components' => [
+                'securitySchemes' => [
+                    'BearerAuth' => ['type' => 'http', 'scheme' => 'bearer'],
+                    'ApiKeyAuth' => ['type' => 'apiKey', 'in' => 'header', 'name' => 'X-API-Key'],
+                ],
+            ],
+            'security' => [['BearerAuth' => []], ['ApiKeyAuth' => []]],
+            'paths'    => [
+                '/v1/health'               => ['get' => ['summary' => 'Health check', 'security' => []]],
+                '/v1/assets'               => ['get' => ['summary' => 'List assets'], 'post' => ['summary' => 'Register asset']],
+                '/v1/assets/{idOrTag}'     => ['get' => ['summary' => 'Get asset details'], 'patch' => ['summary' => 'Update asset']],
+                '/v1/assignments'          => ['get' => ['summary' => 'List custody assignments']],
+                '/v1/assignments/assign'   => ['post' => ['summary' => 'Assign assets to employee']],
+                '/v1/assignments/return'   => ['post' => ['summary' => 'Return assigned asset']],
+                '/v1/employees'            => ['get' => ['summary' => 'List employees'], 'post' => ['summary' => 'Create employee']],
+                '/v1/employees/{idOrCode}' => ['get' => ['summary' => 'Get employee & assigned hardware']],
+                '/v1/branches'             => ['get' => ['summary' => 'List branches with ISO currency codes']],
+                '/v1/departments'          => ['get' => ['summary' => 'List departments']],
+                '/v1/purchases'            => ['get' => ['summary' => 'List purchase orders'], 'post' => ['summary' => 'Create purchase order']],
+                '/v1/quote-proposals'      => ['get' => ['summary' => 'List vendor quote comparisons']],
+                '/v1/quote-proposals/{id}' => ['get' => ['summary' => 'Get quote comparison matrix & line items']],
+                '/v1/work-orders'          => ['get' => ['summary' => 'List vendor work orders']],
+                '/v1/work-orders/{id}'     => ['get' => ['summary' => 'Get work order & line items']],
+                '/v1/requisitions'         => ['get' => ['summary' => 'List accounts requisitions']],
+                '/v1/requisitions/{id}'    => ['get' => ['summary' => 'Get requisition & items']],
+                '/v1/expenses'             => ['get' => ['summary' => 'List expense claims']],
+                '/v1/expenses/{id}'        => ['get' => ['summary' => 'Get expense claim & items']],
+                '/v1/vendors'              => ['get' => ['summary' => 'List vendors']],
+                '/v1/categories'           => ['get' => ['summary' => 'List asset categories']],
+                '/v1/reports/summary'      => ['get' => ['summary' => 'Executive fleet & valuation KPIs']],
+            ],
+        ];
     }
 }

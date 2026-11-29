@@ -6,12 +6,40 @@ namespace App\Api;
 
 final class ApiResponse
 {
+    private static string $requestId = '';
+
+    /** @var array<string, string> */
+    private static array $extraHeaders = [];
+
+    public static function initRequestId(): string
+    {
+        if (self::$requestId === '') {
+            $incoming        = trim((string)($_SERVER['HTTP_X_REQUEST_ID'] ?? ''));
+            self::$requestId = ($incoming !== '' && preg_match('/^[A-Za-z0-9._-]{8,64}$/', $incoming))
+                ? $incoming
+                : ('req_' . bin2hex(random_bytes(12)));
+        }
+        return self::$requestId;
+    }
+
+    public static function setHeader(string $name, string $value): void
+    {
+        self::$extraHeaders[$name] = $value;
+    }
+
     public static function sendCorsHeaders(): void
     {
+        $reqId = self::initRequestId();
         header('Access-Control-Allow-Origin: *');
         header('Access-Control-Allow-Methods: GET, POST, PATCH, PUT, DELETE, OPTIONS');
-        header('Access-Control-Allow-Headers: Authorization, Content-Type, Accept, X-API-Key');
+        header('Access-Control-Allow-Headers: Authorization, Content-Type, Accept, X-API-Key, X-Request-Id');
+        header('Access-Control-Expose-Headers: X-Request-Id, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After');
         header('Access-Control-Max-Age: 86400');
+        header('X-Request-Id: ' . $reqId);
+
+        foreach (self::$extraHeaders as $k => $v) {
+            header("{$k}: {$v}");
+        }
     }
 
     /**
@@ -26,9 +54,10 @@ final class ApiResponse
         header('Cache-Control: no-store, no-cache, must-revalidate');
 
         $payload = [
-            'success'   => true,
-            'timestamp' => gmdate('c'),
-            'data'      => $data,
+            'success'    => true,
+            'request_id' => self::initRequestId(),
+            'timestamp'  => gmdate('c'),
+            'data'       => $data,
         ];
         if (!empty($meta)) {
             $payload['meta'] = $meta;
@@ -57,9 +86,10 @@ final class ApiResponse
         }
 
         echo json_encode([
-            'success'   => false,
-            'timestamp' => gmdate('c'),
-            'error'     => $error,
+            'success'    => false,
+            'request_id' => self::initRequestId(),
+            'timestamp'  => gmdate('c'),
+            'error'      => $error,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }

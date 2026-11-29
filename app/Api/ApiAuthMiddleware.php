@@ -18,6 +18,7 @@ final class ApiAuthMiddleware
     public static function beginRequest(): void
     {
         self::$startTime = microtime(true);
+        ApiResponse::initRequestId();
     }
 
     /**
@@ -62,7 +63,6 @@ final class ApiAuthMiddleware
 
         $clientIp = self::clientIp();
 
-        // Optional IP Allowlist check (comma-separated IPs)
         if (!empty($keyRow['allowed_ips'])) {
             $allowedList = array_filter(array_map('trim', explode(',', (string)$keyRow['allowed_ips'])));
             if (!empty($allowedList) && !in_array($clientIp, $allowedList, true)) {
@@ -70,14 +70,21 @@ final class ApiAuthMiddleware
             }
         }
 
-        // Per-minute sliding window rate limit
+        // Per-minute sliding window rate limit + standard headers
         $rateLimit = max(10, (int)($keyRow['rate_limit_per_min'] ?? 120));
         $rateStmt  = $pdo->prepare('
             SELECT COUNT(*) FROM api_request_logs
             WHERE api_key_id = ? AND created_at >= (NOW() - INTERVAL 1 MINUTE)
         ');
         $rateStmt->execute([$keyId]);
-        if ((int)$rateStmt->fetchColumn() >= $rateLimit) {
+        $usedInWindow = (int)$rateStmt->fetchColumn();
+        $remaining    = max(0, $rateLimit - $usedInWindow - 1);
+
+        ApiResponse::setHeader('X-RateLimit-Limit', (string)$rateLimit);
+        ApiResponse::setHeader('X-RateLimit-Remaining', (string)$remaining);
+
+        if ($usedInWindow >= $rateLimit) {
+            ApiResponse::setHeader('Retry-After', '60');
             self::logAndAbort($keyId, "Rate limit exceeded ({$rateLimit} requests/minute).", 429, 'RATE_LIMITED');
         }
 
@@ -87,7 +94,7 @@ final class ApiAuthMiddleware
             self::logAndAbort($keyId, "RBAC Role '{$roleName}' is not permitted to access this endpoint.", 403, 'ROLE_FORBIDDEN');
         }
 
-        // RBAC Granular Scope Check (Super Admin bypasses scope restriction unless explicitly absent)
+        // RBAC Granular Scope Check
         $scopes = json_decode((string)($keyRow['scopes'] ?? '[]'), true);
         if (!is_array($scopes)) {
             $scopes = [];
@@ -98,7 +105,6 @@ final class ApiAuthMiddleware
             self::logAndAbort($keyId, "Missing required API scope: {$requiredScope}.", 403, 'INSUFFICIENT_SCOPE');
         }
 
-        // Update usage telemetry
         $pdo->prepare('UPDATE api_keys SET last_used_at = NOW(), last_used_ip = ?, request_count = request_count + 1 WHERE id = ?')
             ->execute([$clientIp, $keyId]);
 
