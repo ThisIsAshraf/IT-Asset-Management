@@ -6,6 +6,7 @@ $pLocalCurr  = strtoupper((string)($prop['local_currency'] ?? 'BDT'));
 $pTargetCurr = strtoupper((string)($prop['target_currency'] ?? 'USD'));
 $pSameCurr   = ($pLocalCurr === $pTargetCurr);
 $grouped     = $prop['grouped_items'] ?? [];
+$extraCols   = $prop['custom_spec_columns'] ?? [];
 $isLocked    = (int)($prop['approval_locked'] ?? 0) === 1;
 $historyLogs = $prop['approval_history'] ?? [];
 ?>
@@ -21,7 +22,7 @@ $historyLogs = $prop['approval_history'] ?? [];
 </head>
 
 <body class="bg-light">
-    <div class="container py-4 py-md-5" style="max-width: 1060px;">
+    <div class="container-fluid py-4 py-md-5 px-3 px-lg-5" style="max-width: 1440px;">
         <div class="card shadow-sm border-0">
             <div class="card-header bg-dark text-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div>
@@ -36,7 +37,7 @@ $historyLogs = $prop['approval_history'] ?? [];
                 </div>
             </div>
 
-            <div class="card-body p-4">
+            <div class="card-body p-3 p-md-4">
                 <?php if ($msg = flash('success')): ?>
                     <div class="alert alert-success"><?= e($msg) ?></div>
                 <?php endif; ?>
@@ -82,28 +83,49 @@ $historyLogs = $prop['approval_history'] ?? [];
                     <?php endif; ?>
 
                     <?php foreach ($grouped as $groupName => $rows): ?>
+                        <?php $isLaptopGroup = (stripos((string)$groupName, 'laptop') !== false); ?>
                         <div class="mb-4">
-                            <div class="px-3 py-2 rounded-top fw-bold text-dark" style="background: <?= e((string)setting('quote_prop_group_bg', '#f8d7da')) ?>; border: 1px solid #cbd5e1; border-bottom: none;">
-                                <?= e($groupName) ?>
+                            <div class="px-3 py-2 rounded-top fw-bold text-dark d-flex justify-content-between align-items-center"
+                                style="background: <?= e((string)setting('quote_prop_group_bg', '#f8d7da')) ?>; border: 1px solid #cbd5e1; border-bottom: none;">
+                                <span><i class="bi bi-box-seam me-1"></i> <?= e($groupName) ?></span>
+                                <span class="small fw-normal text-secondary"><?= count($rows) ?> Vendor Option(s)</span>
                             </div>
                             <div class="table-responsive">
-                                <table class="table table-bordered table-hover align-middle mb-0 bg-white">
+                                <table class="table table-bordered table-hover table-sm align-middle mb-0 bg-white">
                                     <thead class="table-light small">
                                         <tr>
-                                            <th class="text-center" style="width: 82px;"><?= $isLocked ? 'Decision' : 'Select' ?></th>
-                                            <th style="width: 170px;">Vendor</th>
-                                            <th>Model / Product Link</th>
-                                            <th>Specifications</th>
-                                            <th class="text-center" style="width: 60px;">Qty</th>
-                                            <th class="text-end" style="width: 120px;">Total (<?= e($pLocalCurr) ?>)</th>
+                                            <th class="text-center" style="width: 72px;"><?= $isLocked ? 'Decision' : 'Select' ?></th>
+                                            <th style="min-width: 155px;">Vendor</th>
+                                            <th style="min-width: 220px;">Model / Product Link</th>
+                                            <?php if ($isLaptopGroup): ?>
+                                                <th style="min-width: 115px;">CPU</th>
+                                                <th style="min-width: 105px;">RAM</th>
+                                                <th style="min-width: 100px;">Storage</th>
+                                                <th style="min-width: 90px;">Display</th>
+                                                <th class="text-center" style="width: 72px;">LAN Port</th>
+                                            <?php else: ?>
+                                                <th style="min-width: 190px;">Specifications</th>
+                                            <?php endif; ?>
+                                            <?php foreach ($extraCols as $cName): ?>
+                                                <th style="min-width: 95px;"><?= e($cName) ?></th>
+                                            <?php endforeach; ?>
+                                            <th class="text-center" style="width: 54px;">Qty</th>
+                                            <th class="text-end" style="min-width: 105px;">Unit (<?= e($pLocalCurr) ?>)</th>
                                             <?php if (!$pSameCurr): ?>
-                                                <th class="text-end" style="width: 115px;">Total (<?= e($pTargetCurr) ?>)</th>
+                                                <th class="text-end" style="min-width: 98px;">Unit (<?= e($pTargetCurr) ?>)</th>
+                                            <?php endif; ?>
+                                            <th class="text-end" style="min-width: 112px;">Total (<?= e($pLocalCurr) ?>)</th>
+                                            <?php if (!$pSameCurr): ?>
+                                                <th class="text-end" style="min-width: 105px;">Total (<?= e($pTargetCurr) ?>)</th>
                                             <?php endif; ?>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         <?php foreach ($rows as $r): ?>
-                                            <?php $chk = (int)$r['is_approved'] === 1; ?>
+                                            <?php
+                                            $chk = (int)$r['is_approved'] === 1;
+                                            $sd  = $r['spec_details'] ?? [];
+                                            ?>
                                             <tr class="<?= $chk ? 'table-success' : '' ?>">
                                                 <td class="text-center">
                                                     <?php if ($isLocked): ?>
@@ -113,12 +135,12 @@ $historyLogs = $prop['approval_history'] ?? [];
                                                             <span class="text-secondary small">—</span>
                                                         <?php endif; ?>
                                                     <?php else: ?>
-                                                        <input type="checkbox" class="form-check-input" style="transform: scale(1.25);"
+                                                        <input type="checkbox" class="form-check-input" style="transform: scale(1.2);"
                                                             name="approved_item_ids[]" value="<?= (int)$r['id'] ?>" <?= $chk ? 'checked' : '' ?>>
                                                     <?php endif; ?>
                                                 </td>
                                                 <td>
-                                                    <div class="fw-bold"><?= e($r['vendor_name']) ?></div>
+                                                    <div class="fw-bold small"><?= e($r['vendor_name']) ?></div>
                                                     <?php if (!empty($r['is_lowest'])): ?>
                                                         <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle" style="font-size: 0.65rem;">Lowest Price</span>
                                                     <?php endif; ?>
@@ -128,18 +150,40 @@ $historyLogs = $prop['approval_history'] ?? [];
                                                 </td>
                                                 <td>
                                                     <?php if (!empty($r['product_url'])): ?>
-                                                        <a href="<?= e($r['product_url']) ?>" target="_blank" rel="noopener" class="fw-semibold text-decoration-none">
+                                                        <a href="<?= e($r['product_url']) ?>" target="_blank" rel="noopener" class="fw-semibold small text-decoration-none">
                                                             <?= e($r['model_name']) ?> <i class="bi bi-box-arrow-up-right small"></i>
                                                         </a>
                                                     <?php else: ?>
-                                                        <span class="fw-semibold"><?= e($r['model_name']) ?></span>
+                                                        <span class="fw-semibold small"><?= e($r['model_name']) ?></span>
                                                     <?php endif; ?>
                                                 </td>
-                                                <td class="small text-secondary"><?= e($r['specs_summary'] ?? '—') ?></td>
-                                                <td class="text-center font-monospace"><?= rtrim(rtrim(number_format((float)$r['quantity'], 2), '0'), '.') ?></td>
-                                                <td class="text-end font-monospace fw-bold"><?= number_format((float)$r['total_local'], 2) ?></td>
+                                                <?php if ($isLaptopGroup): ?>
+                                                    <td class="small"><?= e(($sd['cpu'] ?? '') !== '' ? $sd['cpu'] : '—') ?></td>
+                                                    <td class="small"><?= e(($sd['ram'] ?? '') !== '' ? $sd['ram'] : '—') ?></td>
+                                                    <td class="small"><?= e(($sd['storage'] ?? '') !== '' ? $sd['storage'] : '—') ?></td>
+                                                    <td class="small"><?= e(($sd['display'] ?? '') !== '' ? $sd['display'] : '—') ?></td>
+                                                    <td class="text-center small">
+                                                        <?php $lan = trim((string)($sd['lan'] ?? '')); ?>
+                                                        <?php if ($lan !== ''): ?>
+                                                            <span class="badge <?= strcasecmp($lan, 'Yes') === 0 ? 'text-bg-success' : 'text-bg-secondary' ?>"><?= e($lan) ?></span>
+                                                        <?php else: ?>
+                                                            —
+                                                        <?php endif; ?>
+                                                    </td>
+                                                <?php else: ?>
+                                                    <td class="small text-secondary"><?= e(($sd['general'] ?? '') !== '' ? $sd['general'] : ($r['specs_summary'] ?? '—')) ?></td>
+                                                <?php endif; ?>
+                                                <?php foreach ($extraCols as $cName): ?>
+                                                    <td class="small"><?= e($sd['extra'][$cName] ?? '—') ?></td>
+                                                <?php endforeach; ?>
+                                                <td class="text-center font-monospace small"><?= rtrim(rtrim(number_format((float)$r['quantity'], 2), '0'), '.') ?></td>
+                                                <td class="text-end font-monospace small"><?= number_format((float)$r['unit_price_local'], 2) ?></td>
                                                 <?php if (!$pSameCurr): ?>
-                                                    <td class="text-end font-monospace text-primary fw-semibold"><?= number_format((float)$r['total_hq'], 2) ?></td>
+                                                    <td class="text-end font-monospace small text-secondary"><?= number_format((float)$r['unit_price_hq'], 2) ?></td>
+                                                <?php endif; ?>
+                                                <td class="text-end font-monospace small fw-bold"><?= number_format((float)$r['total_local'], 2) ?></td>
+                                                <?php if (!$pSameCurr): ?>
+                                                    <td class="text-end font-monospace small text-primary fw-semibold"><?= number_format((float)$r['total_hq'], 2) ?></td>
                                                 <?php endif; ?>
                                             </tr>
                                         <?php endforeach; ?>
