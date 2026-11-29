@@ -48,8 +48,9 @@ final class NotificationController extends BaseController
             NotificationService::markRead(self::userId(), $id);
         }
         redirect(url('notifications', [
-            'filter' => (string)($_POST['filter'] ?? 'all'),
-            'p'      => max(1, (int)($_POST['p'] ?? 1)),
+            'filter'   => (string)($_POST['filter'] ?? 'all'),
+            'per_page' => max(10, (int)($_POST['per_page'] ?? 20)),
+            'p'        => max(1, (int)($_POST['p'] ?? 1)),
         ]));
     }
 
@@ -61,11 +62,33 @@ final class NotificationController extends BaseController
         redirect(url('notifications'));
     }
 
+    public static function delete(): void
+    {
+        self::requireAuth();
+        $id = (int)($_POST['id'] ?? 0);
+        if ($id > 0 && NotificationService::deleteById(self::userId(), $id)) {
+            flash('success', 'Notification deleted.');
+        }
+        redirect(url('notifications', [
+            'filter'   => (string)($_POST['filter'] ?? 'all'),
+            'per_page' => max(10, (int)($_POST['per_page'] ?? 20)),
+            'p'        => max(1, (int)($_POST['p'] ?? 1)),
+        ]));
+    }
+
     public static function clearRead(): void
     {
         self::requireAuth();
         $deleted = NotificationService::clearRead(self::userId());
-        flash('success', "Cleared {$deleted} read notification(s).");
+        flash('success', "Deleted {$deleted} read notification(s).");
+        redirect(url('notifications'));
+    }
+
+    public static function clearAll(): void
+    {
+        self::requireAuth();
+        $deleted = NotificationService::clearAll(self::userId());
+        flash('success', "Deleted all {$deleted} notification(s) from your inbox.");
         redirect(url('notifications'));
     }
 
@@ -75,14 +98,21 @@ final class NotificationController extends BaseController
         $userId    = self::userId();
         $orgPrefix = SettingsController::getIdPrefix();
         $alerts    = NotificationService::getActiveAlerts();
+        $inserted  = 0;
 
         foreach ($alerts as $al) {
             $title = '[' . $orgPrefix . ' ' . ($al['category'] ?? 'Alert') . '] ' . (string)($al['title'] ?? '');
             $msg   = strip_tags((string)($al['message'] ?? ''));
-            NotificationService::pushToUser($userId, $title, $msg);
+            if (NotificationService::pushToUser($userId, $title, $msg, true)) {
+                $inserted++;
+            }
         }
 
-        flash('success', 'Synced ' . count($alerts) . ' live system alert(s) to your notification inbox.');
+        if ($inserted > 0) {
+            flash('success', "Added {$inserted} new watchlist alert(s) to your notification inbox.");
+        } else {
+            flash('info', 'All live watchlist alerts are already in your unread inbox.');
+        }
         redirect(url('notifications'));
     }
 }

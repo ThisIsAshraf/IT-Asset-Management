@@ -78,7 +78,7 @@ final class ScannerApiController extends BaseController
     }
 
     /**
-     * JSON endpoint returning active alert counts, unread inbox count, and items (?page=api-alerts).
+     * JSON endpoint returning unread inbox count and live system watchlist alerts (?page=api-alerts).
      */
     public static function apiAlerts(): never
     {
@@ -90,7 +90,7 @@ final class ScannerApiController extends BaseController
 
         header('Content-Type: application/json');
         echo json_encode([
-            'count'        => count($liveAlerts) + $unreadInbox,
+            'count'        => $unreadInbox,
             'unread_inbox' => $unreadInbox,
             'live_count'   => count($liveAlerts),
             'alerts'       => $liveAlerts,

@@ -100,20 +100,38 @@ final class NotificationService
     /**
      * Insert a persistent notification into `notifications` for a single user.
      */
-    public static function pushToUser(int $userId, string $title, string $message): void
+    public static function pushToUser(int $userId, string $title, string $message, bool $deduplicate = false): bool
     {
-        if ($userId <= 0 || trim($title) === '') {
-            return;
+        $cleanTitle = mb_substr(trim($title), 0, 190);
+        $cleanMsg   = trim($message);
+
+        if ($userId <= 0 || $cleanTitle === '') {
+            return false;
         }
 
         try {
-            $pdo  = Database::pdo();
+            $pdo = Database::pdo();
+
+            if ($deduplicate) {
+                $chk = $pdo->prepare('
+                    SELECT id FROM notifications
+                    WHERE user_id = ? AND title = ? AND is_read = 0
+                    LIMIT 1
+                ');
+                $chk->execute([$userId, $cleanTitle]);
+                if ($chk->fetchColumn()) {
+                    return false;
+                }
+            }
+
             $stmt = $pdo->prepare('
                 INSERT INTO notifications (user_id, title, message, is_read, created_at)
                 VALUES (?, ?, ?, 0, UTC_TIMESTAMP())
             ');
-            $stmt->execute([$userId, mb_substr(trim($title), 0, 190), trim($message)]);
+            $stmt->execute([$userId, $cleanTitle, $cleanMsg]);
+            return true;
         } catch (Throwable) {
+            return false;
         }
     }
 
@@ -251,12 +269,32 @@ final class NotificationService
         $stmt->execute([$userId]);
     }
 
+    public static function deleteById(int $userId, int $notificationId): bool
+    {
+        if ($userId <= 0 || $notificationId <= 0) {
+            return false;
+        }
+        $stmt = Database::pdo()->prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?');
+        $stmt->execute([$notificationId, $userId]);
+        return $stmt->rowCount() > 0;
+    }
+
     public static function clearRead(int $userId): int
     {
         if ($userId <= 0) {
             return 0;
         }
         $stmt = Database::pdo()->prepare('DELETE FROM notifications WHERE user_id = ? AND is_read = 1');
+        $stmt->execute([$userId]);
+        return $stmt->rowCount();
+    }
+
+    public static function clearAll(int $userId): int
+    {
+        if ($userId <= 0) {
+            return 0;
+        }
+        $stmt = Database::pdo()->prepare('DELETE FROM notifications WHERE user_id = ?');
         $stmt->execute([$userId]);
         return $stmt->rowCount();
     }

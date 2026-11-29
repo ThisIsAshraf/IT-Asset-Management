@@ -212,11 +212,7 @@
 
 <body>
     <?php if ($isLoggedIn): ?>
-        <?php
-        $unreadNotifs  = \App\Services\NotificationService::countUnreadForUser((int)($user['id'] ?? 0));
-        $liveAlertCnt  = \App\Services\NotificationService::countPendingAlerts();
-        $totalBadgeCnt = $unreadNotifs + $liveAlertCnt;
-        ?>
+        <?php $unreadNotifs = \App\Services\NotificationService::countUnreadForUser((int)($user['id'] ?? 0)); ?>
         <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
         <div class="app-wrapper">
             <!-- Vertical Left Sidebar / Mobile Drawer -->
@@ -248,8 +244,8 @@
                     </a>
                     <a href="<?= url('notifications') ?>" class="menu-item d-flex justify-content-between align-items-center <?= $activePage === 'notifications' ? 'active' : '' ?>">
                         <span><i class="bi bi-bell"></i> Notifications</span>
-                        <?php if ($totalBadgeCnt > 0): ?>
-                            <span class="badge rounded-pill bg-danger" style="font-size: 0.68rem;"><?= $totalBadgeCnt ?></span>
+                        <?php if ($unreadNotifs > 0): ?>
+                            <span class="badge rounded-pill bg-danger" style="font-size: 0.68rem;"><?= $unreadNotifs ?></span>
                         <?php endif; ?>
                     </a>
 
@@ -399,11 +395,11 @@
                                 <input type="text" name="q" class="form-control bg-light border-start-0" placeholder="Quick search assets...">
                             </div>
                         </form>
-                        <a href="<?= url('notifications') ?>" class="btn btn-sm btn-outline-secondary position-relative" title="Notifications &amp; Live Watchlist">
+                        <a href="<?= url('notifications') ?>" class="btn btn-sm btn-outline-secondary position-relative" title="Unread Notifications">
                             <i class="bi bi-bell"></i>
-                            <?php if ($totalBadgeCnt > 0): ?>
+                            <?php if ($unreadNotifs > 0): ?>
                                 <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size: 0.65rem;">
-                                    <?= $totalBadgeCnt ?>
+                                    <?= $unreadNotifs ?>
                                 </span>
                             <?php endif; ?>
                         </a>

@@ -130,7 +130,9 @@ final class Router
         // Notification Center
         'notifications-mark-read'        => [NotificationController::class, 'markRead'],
         'notifications-mark-all-read'    => [NotificationController::class, 'markAllRead'],
+        'notifications-delete'           => [NotificationController::class, 'delete'],
         'notifications-clear-read'       => [NotificationController::class, 'clearRead'],
+        'notifications-clear-all'        => [NotificationController::class, 'clearAll'],
         'notifications-sync-alerts'      => [NotificationController::class, 'syncLiveAlerts'],
 
         // Users & RBAC

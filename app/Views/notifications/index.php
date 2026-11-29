@@ -44,12 +44,20 @@ $orgPrefix   = (string)($orgPrefix ?? 'NSG');
                 </button>
             </form>
         <?php endif; ?>
-        <form method="post" action="<?= e(url('notifications-clear-read')) ?>" class="d-inline" onsubmit="return confirm('Delete all read notifications from your inbox?');">
-            <?= csrf_field() ?>
-            <button type="submit" class="btn btn-sm btn-outline-danger">
-                <i class="bi bi-trash3 me-1"></i> Clear Read
-            </button>
-        </form>
+        <?php if ($total > 0): ?>
+            <form method="post" action="<?= e(url('notifications-clear-read')) ?>" class="d-inline" onsubmit="return confirm('Delete all read notifications from your inbox?');">
+                <?= csrf_field() ?>
+                <button type="submit" class="btn btn-sm btn-outline-secondary">
+                    <i class="bi bi-eraser me-1"></i> Clear Read
+                </button>
+            </form>
+            <form method="post" action="<?= e(url('notifications-clear-all')) ?>" class="d-inline" onsubmit="return confirm('Permanently delete ALL notifications (both read and unread) from your inbox?');">
+                <?= csrf_field() ?>
+                <button type="submit" class="btn btn-sm btn-outline-danger">
+                    <i class="bi bi-trash3 me-1"></i> Delete All
+                </button>
+            </form>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -82,7 +90,10 @@ $orgPrefix   = (string)($orgPrefix ?? 'NSG');
                     </div>
                 <?php else: ?>
                     <?php foreach ($items as $n): ?>
-                        <?php $isUnread = (int)$n['is_read'] === 0; ?>
+                        <?php
+                        $nid      = (int)$n['id'];
+                        $isUnread = (int)$n['is_read'] === 0;
+                        ?>
                         <div class="list-group-item py-3 <?= $isUnread ? 'bg-primary-subtle bg-opacity-10' : '' ?>">
                             <div class="d-flex justify-content-between align-items-start gap-3">
                                 <div>
@@ -99,17 +110,30 @@ $orgPrefix   = (string)($orgPrefix ?? 'NSG');
                                         <i class="bi bi-clock me-1"></i><?= e(format_dt((string)$n['created_at'])) ?>
                                     </div>
                                 </div>
-                                <?php if ($isUnread): ?>
-                                    <form method="post" action="<?= e(url('notifications-mark-read')) ?>" class="flex-shrink-0">
+                                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                    <?php if ($isUnread): ?>
+                                        <form method="post" action="<?= e(url('notifications-mark-read')) ?>" class="d-inline">
+                                            <?= csrf_field() ?>
+                                            <input type="hidden" name="id" value="<?= $nid ?>">
+                                            <input type="hidden" name="filter" value="<?= e($filter) ?>">
+                                            <input type="hidden" name="per_page" value="<?= $perPage ?>">
+                                            <input type="hidden" name="p" value="<?= $page ?>">
+                                            <button type="submit" class="btn btn-sm btn-outline-success" title="Mark as Read">
+                                                <i class="bi bi-check2"></i>
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                    <form method="post" action="<?= e(url('notifications-delete')) ?>" class="d-inline" onsubmit="return confirm('Delete this notification?');">
                                         <?= csrf_field() ?>
-                                        <input type="hidden" name="id" value="<?= (int)$n['id'] ?>">
+                                        <input type="hidden" name="id" value="<?= $nid ?>">
                                         <input type="hidden" name="filter" value="<?= e($filter) ?>">
+                                        <input type="hidden" name="per_page" value="<?= $perPage ?>">
                                         <input type="hidden" name="p" value="<?= $page ?>">
-                                        <button type="submit" class="btn btn-sm btn-outline-secondary" title="Mark as Read">
-                                            <i class="bi bi-check2"></i>
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Notification">
+                                            <i class="bi bi-trash"></i>
                                         </button>
                                     </form>
-                                <?php endif; ?>
+                                </div>
                             </div>
                         </div>
                     <?php endforeach; ?>
