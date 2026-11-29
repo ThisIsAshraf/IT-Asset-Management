@@ -588,9 +588,8 @@ final class WorkOrderService
             $attachedCount++;
         }
 
-        $mail->isHTML(false);
         $mail->Subject = $subject !== '' ? $subject : ('Work Order: ' . $wo['wo_number'] . ' — ' . $wo['subject']);
-        $mail->Body    = $bodyText;
+        EmailSignatureService::applyToMailer($mail, $bodyText);
 
         $mail->send();
 

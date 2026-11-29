@@ -224,6 +224,15 @@ final class SettingsController extends BaseController
             'report_sub_maintenance'      => 'MAINTENANCE, REPAIR & MISSING WATCHLIST',
             'report_sub_decommission'     => 'DECOMMISSIONED & RETIRED ASSETS',
             'report_sub_employees'        => 'CORPORATE EMPLOYEE & REPORTING MANAGER DIRECTORY',
+            'email_sig_enabled'           => '1',
+            'email_sig_closing'           => 'Should you have any questions, please let me know.',
+            'email_sig_name'              => 'Ashraful Alam Shihab',
+            'email_sig_title'             => 'Senior Desktop and Product Support Specialist',
+            'email_sig_company'           => 'NOOR INC',
+            'email_sig_company_color'     => '#cc0000',
+            'email_sig_email'             => 'ashihab@noorstaffing.com',
+            'email_sig_phone'             => '+8801982401992',
+            'email_sig_extra'             => '',
         ];
 
         $ins = $pdo->prepare("INSERT IGNORE INTO system_settings (`key`, `value`) VALUES (?, ?)");
@@ -579,7 +588,7 @@ final class SettingsController extends BaseController
             }
         }
 
-        // Section 4B: Label & Sticker Style Defaults
+        // Section 5A: Label & Sticker Style Defaults
         if ($section === 'labels' || $section === 'all') {
             $allowedStyles = ['classic', 'hybrid', 'square_qr', 'industrial', 'minimal_logo', 'double_border'];
             $style = trim((string)($_POST['default_label_style'] ?? 'hybrid'));
@@ -594,7 +603,7 @@ final class SettingsController extends BaseController
             }
         }
 
-        // Section 4C: Exported PDF Reports Header, Title & Subtitles
+        // Section 5B: Exported PDF Reports Header, Title & Subtitles
         if ($section === 'reports_pdf' || $section === 'all') {
             $stmt->execute(['report_show_logo', !empty($_POST['report_show_logo']) ? '1' : '0']);
             $reportPdfKeys = [
@@ -621,7 +630,7 @@ final class SettingsController extends BaseController
             }
         }
 
-        // Section 5: Outgoing SMTP Configuration
+        // Section 6A: Outgoing SMTP Configuration
         if ($section === 'smtp' || $section === 'all') {
             $smtpKeys = [
                 'smtp_host',
@@ -644,7 +653,34 @@ final class SettingsController extends BaseController
             }
         }
 
-        // Section 6: Google & Microsoft OAuth Sign-In
+        // Section 6B: Global Outgoing Email Signature
+        if ($section === 'email_signature' || $section === 'all') {
+            $stmt->execute(['email_sig_enabled', !empty($_POST['email_sig_enabled']) ? '1' : '0']);
+            $sigColor = trim((string)($_POST['email_sig_company_color'] ?? '#cc0000'));
+            if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $sigColor)) {
+                $sigColor = '#cc0000';
+            }
+            $stmt->execute(['email_sig_company_color', $sigColor]);
+
+            $sigKeys = [
+                'email_sig_closing',
+                'email_sig_name',
+                'email_sig_title',
+                'email_sig_company',
+                'email_sig_email',
+                'email_sig_phone',
+                'email_sig_extra',
+            ];
+            foreach ($sigKeys as $k) {
+                $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
+            }
+            if ($section === 'email_signature') {
+                $tab = 'smtp';
+                flash('success', 'Global outgoing email signature saved.');
+            }
+        }
+
+        // Section 7: Google & Microsoft OAuth Sign-In
         if ($section === 'sso' || $section === 'all') {
             $stmt->execute(['sso_google_enabled', ($_POST['sso_google_enabled'] ?? '0') === '1' ? '1' : '0']);
             $stmt->execute(['sso_google_client_id', trim((string)($_POST['sso_google_client_id'] ?? ''))]);
@@ -759,11 +795,12 @@ final class SettingsController extends BaseController
 
             $mail->isHTML(false);
             $mail->Subject = 'Test Message - ' . setting('app_name', 'NSG IT Assets');
-            $mail->Body    = "Hello,\r\n\r\n"
-                . "This is a confirmed test message sent from the NSG IT Asset Management System.\r\n"
-                . "Your outgoing SMTP mail configuration is fully functional!\r\n\r\n"
-                . "Host: {$host}:{$port}\r\n"
-                . "Timestamp: " . date('Y-m-d H:i:s') . " UTC\r\n";
+            $testBody      = "Hello,\n\n"
+                . "This is a confirmed test message sent from the NSG IT Asset Management System.\n"
+                . "Your outgoing SMTP mail configuration is fully functional!\n\n"
+                . "Host: {$host}:{$port}\n"
+                . "Timestamp: " . date('Y-m-d H:i:s') . " UTC";
+            \App\Services\EmailSignatureService::applyToMailer($mail, $testBody);
 
             $mail->send();
             flash('success', "Test email sent successfully to {$to}! Check your inbox and spam folder.");

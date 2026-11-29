@@ -270,9 +270,8 @@ final class RequisitionExpenseService
             $attachedCount++;
         }
 
-        $mail->isHTML(false);
         $mail->Subject = $subject !== '' ? $subject : $refNumber;
-        $mail->Body    = $bodyText;
+        EmailSignatureService::applyToMailer($mail, $bodyText);
 
         $mail->send();
         return $attachedCount;

@@ -103,9 +103,8 @@ final class QuoteProposalService
             $finalBody .= "\n\nReview & Approve Vendor Quotes Online:\n{$approvalUrl}\n";
         }
 
-        $mail->isHTML(false);
         $mail->Subject = $subject !== '' ? $subject : ('Vendor Quote Comparison: ' . $proposal['title']);
-        $mail->Body    = $finalBody;
+        EmailSignatureService::applyToMailer($mail, $finalBody);
         $mail->send();
     }
 }

@@ -257,9 +257,8 @@ final class AllocationFormService
 
         $mail->setFrom($from ?: $user, $fromName);
         $mail->addAddress($recipientEmail, $empName);
-        $mail->isHTML(false);
         $mail->Subject = $subject;
-        $mail->Body    = $body;
+        EmailSignatureService::applyToMailer($mail, $body);
         $mail->addStringAttachment($pdfBytes, $filename, 'base64', 'application/pdf');
         $mail->send();
     }
