@@ -15,6 +15,7 @@ use App\Controllers\ImportController;
 use App\Controllers\InventoryAuditController;
 use App\Controllers\LabelController;
 use App\Controllers\MaintenanceController;
+use App\Controllers\NotificationController;
 use App\Controllers\OrganizationController;
 use App\Controllers\QuoteProposalController;
 use App\Controllers\RequisitionExpenseController;
@@ -59,6 +60,7 @@ final class Router
 
         // Internal Application Views
         'dashboard'                 => [DashboardReportController::class, 'dashboard'],
+        'notifications'             => [NotificationController::class, 'index'],
         'assets'                    => [AssetController::class, 'index'],
         'asset'                     => [AssetController::class, 'show'],
         'asset-create'              => [AssetController::class, 'createForm'],
@@ -124,6 +126,12 @@ final class Router
         'sign-allocation-submit'         => [AllocationController::class, 'submitPublicSign'],
         'allocation-save'                => [AllocationController::class, 'saveAndAction'],
         'approve-quotes-submit'          => [QuoteProposalController::class, 'submitPublicApprove'],
+
+        // Notification Center
+        'notifications-mark-read'        => [NotificationController::class, 'markRead'],
+        'notifications-mark-all-read'    => [NotificationController::class, 'markAllRead'],
+        'notifications-clear-read'       => [NotificationController::class, 'clearRead'],
+        'notifications-sync-alerts'      => [NotificationController::class, 'syncLiveAlerts'],
 
         // Users & RBAC
         'user-create'                    => [OrganizationController::class, 'createUser'],

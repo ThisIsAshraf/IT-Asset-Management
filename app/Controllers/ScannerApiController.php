@@ -9,12 +9,12 @@ use PDO;
 
 /**
  * ScannerApiController
- * 
+ *
  * Handles live barcode/QR scanning and JSON AJAX endpoints:
  * - Camera & manual lookup scanner UI (`scanner`)
  * - Category dynamic specification lookup (`apiCategorySpecs`)
  * - Asset tag / serial number lookup (`apiLookupTag`)
- * - Pending alert notification feed (`apiAlerts`)
+ * - Pending alert & persistent notification feed (`apiAlerts`)
  */
 final class ScannerApiController extends BaseController
 {
@@ -78,16 +78,22 @@ final class ScannerApiController extends BaseController
     }
 
     /**
-     * JSON endpoint returning active alert counts and items (?page=api-alerts).
+     * JSON endpoint returning active alert counts, unread inbox count, and items (?page=api-alerts).
      */
     public static function apiAlerts(): never
     {
         self::requireAuth();
 
+        $userId      = self::userId();
+        $liveAlerts  = NotificationService::getActiveAlerts();
+        $unreadInbox = NotificationService::countUnreadForUser($userId);
+
         header('Content-Type: application/json');
         echo json_encode([
-            'count'  => NotificationService::countPendingAlerts(),
-            'alerts' => NotificationService::getActiveAlerts(),
+            'count'        => count($liveAlerts) + $unreadInbox,
+            'unread_inbox' => $unreadInbox,
+            'live_count'   => count($liveAlerts),
+            'alerts'       => $liveAlerts,
         ]);
         exit;
     }

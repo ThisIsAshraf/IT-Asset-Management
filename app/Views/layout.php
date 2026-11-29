@@ -212,6 +212,11 @@
 
 <body>
     <?php if ($isLoggedIn): ?>
+        <?php
+        $unreadNotifs  = \App\Services\NotificationService::countUnreadForUser((int)($user['id'] ?? 0));
+        $liveAlertCnt  = \App\Services\NotificationService::countPendingAlerts();
+        $totalBadgeCnt = $unreadNotifs + $liveAlertCnt;
+        ?>
         <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
         <div class="app-wrapper">
             <!-- Vertical Left Sidebar / Mobile Drawer -->
@@ -240,6 +245,12 @@
                     <div class="menu-header">Overview</div>
                     <a href="<?= url('dashboard') ?>" class="menu-item <?= $activePage === 'dashboard' ? 'active' : '' ?>">
                         <i class="bi bi-speedometer2"></i> Dashboard
+                    </a>
+                    <a href="<?= url('notifications') ?>" class="menu-item d-flex justify-content-between align-items-center <?= $activePage === 'notifications' ? 'active' : '' ?>">
+                        <span><i class="bi bi-bell"></i> Notifications</span>
+                        <?php if ($totalBadgeCnt > 0): ?>
+                            <span class="badge rounded-pill bg-danger" style="font-size: 0.68rem;"><?= $totalBadgeCnt ?></span>
+                        <?php endif; ?>
                     </a>
 
                     <div class="menu-header">Asset Operations</div>
@@ -388,6 +399,14 @@
                                 <input type="text" name="q" class="form-control bg-light border-start-0" placeholder="Quick search assets...">
                             </div>
                         </form>
+                        <a href="<?= url('notifications') ?>" class="btn btn-sm btn-outline-secondary position-relative" title="Notifications &amp; Live Watchlist">
+                            <i class="bi bi-bell"></i>
+                            <?php if ($totalBadgeCnt > 0): ?>
+                                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size: 0.65rem;">
+                                    <?= $totalBadgeCnt ?>
+                                </span>
+                            <?php endif; ?>
+                        </a>
                         <span class="badge bg-light text-dark border px-2 py-1 d-none d-sm-inline-flex align-items-center">
                             <i class="bi bi-person-circle me-1"></i> <?= e($user['name']) ?> (<?= e($user['role_name'] ?? 'Admin') ?>)
                         </span>
