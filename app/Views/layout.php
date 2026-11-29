@@ -74,7 +74,7 @@
         }
 
         .sidebar-menu {
-            padding: 0.4rem 0;
+            padding: 0.5rem 0;
             overflow-y: auto;
             scrollbar-width: none;
             -ms-overflow-style: none;
@@ -97,7 +97,7 @@
         .menu-item {
             display: flex;
             align-items: center;
-            padding: 0.38rem 1.25rem;
+            padding: 0.44rem 1.25rem;
             color: var(--sb-text);
             text-decoration: none;
             font-size: 0.84rem;
@@ -128,10 +128,33 @@
             opacity: 1;
         }
 
-        #settingsSubmenu .menu-item {
-            padding-top: 0.28rem;
-            padding-bottom: 0.28rem;
+        .menu-group-toggle {
+            margin-top: 0.25rem;
+            font-weight: 600;
+        }
+
+        .menu-group-toggle.group-open {
+            color: #ffffff;
+            background-color: rgba(255, 255, 255, 0.05);
+        }
+
+        .menu-group-toggle .menu-chevron {
+            width: auto;
+            margin-right: 0;
+            font-size: 0.75rem;
+            transition: transform 0.2s ease;
+        }
+
+        .menu-group-toggle[aria-expanded="true"] .menu-chevron {
+            transform: rotate(180deg);
+        }
+
+        .sidebar-submenu .menu-item {
+            padding-top: 0.3rem;
+            padding-bottom: 0.3rem;
             font-size: 0.8rem;
+            border-radius: 0.25rem;
+            margin-right: 0.5rem;
         }
 
         .app-main {
@@ -212,7 +235,15 @@
 
 <body>
     <?php if ($isLoggedIn): ?>
-        <?php $unreadNotifs = \App\Services\NotificationService::countUnreadForUser((int)($user['id'] ?? 0)); ?>
+        <?php
+        $unreadNotifs   = \App\Services\NotificationService::countUnreadForUser((int)($user['id'] ?? 0));
+        $isAssetOps     = in_array($activePage, ['assets', 'asset', 'asset-create', 'assignments', 'allocation-forms', 'clearance', 'transfers', 'scan', 'custom-labels'], true);
+        $isProcurement  = in_array($activePage, ['quote-proposals', 'work-orders', 'purchases', 'requisitions-expenses', 'warranties', 'maintenance', 'inventory'], true);
+        $isDirectory    = in_array($activePage, ['employees', 'employee', 'branches', 'departments', 'categories', 'category-fields', 'vendors'], true);
+        $isDataAdmin    = in_array($activePage, ['reports', 'import', 'audit-logs', 'users'], true);
+        $isSettingsPage = ($activePage === 'settings');
+        $currentTab     = $_GET['tab'] ?? 'branding';
+        ?>
         <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
         <div class="app-wrapper">
             <!-- Vertical Left Sidebar / Mobile Drawer -->
@@ -249,127 +280,180 @@
                         <?php endif; ?>
                     </a>
 
-                    <div class="menu-header">Asset Operations</div>
-                    <a href="<?= url('assets') ?>" class="menu-item <?= $activePage === 'assets' ? 'active' : '' ?>">
-                        <i class="bi bi-laptop"></i> All Assets
-                    </a>
-                    <a href="<?= url('asset-create') ?>" class="menu-item <?= $activePage === 'asset-create' ? 'active' : '' ?>">
-                        <i class="bi bi-plus-circle"></i> Register Asset
-                    </a>
-                    <a href="<?= url('assignments') ?>" class="menu-item <?= $activePage === 'assignments' ? 'active' : '' ?>">
-                        <i class="bi bi-arrow-left-right"></i> Custody / Assignments
-                    </a>
-                    <a href="<?= url('allocation-forms') ?>" class="menu-item <?= $activePage === 'allocation-forms' ? 'active' : '' ?>">
-                        <i class="bi bi-file-earmark-check"></i> Allocation Forms
-                    </a>
-                    <a href="<?= url('clearance') ?>" class="menu-item <?= $activePage === 'clearance' ? 'active' : '' ?>">
-                        <i class="bi bi-person-check"></i> IT Clearance
-                    </a>
-                    <a href="<?= url('transfers') ?>" class="menu-item <?= $activePage === 'transfers' ? 'active' : '' ?>">
-                        <i class="bi bi-truck"></i> Branch Transfers
-                    </a>
-                    <a href="<?= url('scan') ?>" class="menu-item <?= $activePage === 'scan' ? 'active' : '' ?>">
-                        <i class="bi bi-upc-scan"></i> Scan Barcode
-                    </a>
-                    <a href="<?= url('custom-labels') ?>" class="menu-item <?= $activePage === 'custom-labels' ? 'active' : '' ?>">
-                        <i class="bi bi-printer"></i> Custom Label Studio
-                    </a>
+                    <div class="menu-header">Modules</div>
 
-                    <div class="menu-header">Procurement &amp; Care</div>
-                    <a href="<?= url('quote-proposals') ?>" class="menu-item <?= $activePage === 'quote-proposals' ? 'active' : '' ?>">
-                        <i class="bi bi-kanban"></i> Quote Comparisons
+                    <!-- Asset Operations Dropdown -->
+                    <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isAssetOps ? 'group-open' : '' ?>"
+                        data-bs-toggle="collapse"
+                        href="#assetOpsSubmenu"
+                        role="button"
+                        aria-expanded="<?= $isAssetOps ? 'true' : 'false' ?>"
+                        aria-controls="assetOpsSubmenu">
+                        <span><i class="bi bi-laptop"></i> Asset Operations</span>
+                        <i class="bi bi-chevron-down menu-chevron"></i>
                     </a>
-                    <a href="<?= url('work-orders') ?>" class="menu-item <?= $activePage === 'work-orders' ? 'active' : '' ?>">
-                        <i class="bi bi-file-earmark-richtext"></i> Vendor Work Orders
-                    </a>
-                    <a href="<?= url('purchases') ?>" class="menu-item <?= $activePage === 'purchases' ? 'active' : '' ?>">
-                        <i class="bi bi-cart3"></i> Procurement &amp; POs
-                    </a>
-                    <a href="<?= url('requisitions-expenses') ?>" class="menu-item <?= $activePage === 'requisitions-expenses' ? 'active' : '' ?>">
-                        <i class="bi bi-receipt-cutoff"></i> Requisitions &amp; Expenses
-                    </a>
-                    <a href="<?= url('warranties') ?>" class="menu-item <?= $activePage === 'warranties' ? 'active' : '' ?>">
-                        <i class="bi bi-shield-check"></i> Warranties
-                    </a>
-                    <a href="<?= url('maintenance') ?>" class="menu-item <?= $activePage === 'maintenance' ? 'active' : '' ?>">
-                        <i class="bi bi-tools"></i> Maintenance &amp; Repairs
-                    </a>
-                    <a href="<?= url('inventory') ?>" class="menu-item <?= $activePage === 'inventory' ? 'active' : '' ?>">
-                        <i class="bi bi-clipboard-check"></i> Audit Sessions
-                    </a>
+                    <div class="collapse sidebar-submenu <?= $isAssetOps ? 'show' : '' ?>" id="assetOpsSubmenu">
+                        <div class="ps-3 py-1 d-flex flex-column gap-1">
+                            <a href="<?= url('assets') ?>" class="menu-item <?= in_array($activePage, ['assets', 'asset'], true) ? 'active' : '' ?>">
+                                <i class="bi bi-laptop"></i> All Assets
+                            </a>
+                            <a href="<?= url('asset-create') ?>" class="menu-item <?= $activePage === 'asset-create' ? 'active' : '' ?>">
+                                <i class="bi bi-plus-circle"></i> Register Asset
+                            </a>
+                            <a href="<?= url('assignments') ?>" class="menu-item <?= $activePage === 'assignments' ? 'active' : '' ?>">
+                                <i class="bi bi-arrow-left-right"></i> Custody / Assignments
+                            </a>
+                            <a href="<?= url('allocation-forms') ?>" class="menu-item <?= $activePage === 'allocation-forms' ? 'active' : '' ?>">
+                                <i class="bi bi-file-earmark-check"></i> Allocation Forms
+                            </a>
+                            <a href="<?= url('clearance') ?>" class="menu-item <?= $activePage === 'clearance' ? 'active' : '' ?>">
+                                <i class="bi bi-person-check"></i> IT Clearance
+                            </a>
+                            <a href="<?= url('transfers') ?>" class="menu-item <?= $activePage === 'transfers' ? 'active' : '' ?>">
+                                <i class="bi bi-truck"></i> Branch Transfers
+                            </a>
+                            <a href="<?= url('scan') ?>" class="menu-item <?= $activePage === 'scan' ? 'active' : '' ?>">
+                                <i class="bi bi-upc-scan"></i> Scan Barcode
+                            </a>
+                            <a href="<?= url('custom-labels') ?>" class="menu-item <?= $activePage === 'custom-labels' ? 'active' : '' ?>">
+                                <i class="bi bi-printer"></i> Custom Label Studio
+                            </a>
+                        </div>
+                    </div>
 
-                    <div class="menu-header">Directory &amp; Fleet</div>
-                    <a href="<?= url('employees') ?>" class="menu-item <?= $activePage === 'employees' ? 'active' : '' ?>">
-                        <i class="bi bi-people"></i> Employees
+                    <!-- Procurement & Care Dropdown -->
+                    <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isProcurement ? 'group-open' : '' ?>"
+                        data-bs-toggle="collapse"
+                        href="#procurementSubmenu"
+                        role="button"
+                        aria-expanded="<?= $isProcurement ? 'true' : 'false' ?>"
+                        aria-controls="procurementSubmenu">
+                        <span><i class="bi bi-cart3"></i> Procurement &amp; Care</span>
+                        <i class="bi bi-chevron-down menu-chevron"></i>
                     </a>
-                    <a href="<?= url('branches') ?>" class="menu-item <?= $activePage === 'branches' ? 'active' : '' ?>">
-                        <i class="bi bi-building"></i> Branches
-                    </a>
-                    <a href="<?= url('departments') ?>" class="menu-item <?= $activePage === 'departments' ? 'active' : '' ?>">
-                        <i class="bi bi-diagram-3"></i> Departments
-                    </a>
-                    <a href="<?= url('categories') ?>" class="menu-item <?= $activePage === 'categories' ? 'active' : '' ?>">
-                        <i class="bi bi-tags"></i> Categories &amp; Specs
-                    </a>
-                    <a href="<?= url('vendors') ?>" class="menu-item <?= $activePage === 'vendors' ? 'active' : '' ?>">
-                        <i class="bi bi-shop"></i> Vendors
-                    </a>
+                    <div class="collapse sidebar-submenu <?= $isProcurement ? 'show' : '' ?>" id="procurementSubmenu">
+                        <div class="ps-3 py-1 d-flex flex-column gap-1">
+                            <a href="<?= url('quote-proposals') ?>" class="menu-item <?= $activePage === 'quote-proposals' ? 'active' : '' ?>">
+                                <i class="bi bi-kanban"></i> Quote Comparisons
+                            </a>
+                            <a href="<?= url('work-orders') ?>" class="menu-item <?= $activePage === 'work-orders' ? 'active' : '' ?>">
+                                <i class="bi bi-file-earmark-richtext"></i> Vendor Work Orders
+                            </a>
+                            <a href="<?= url('purchases') ?>" class="menu-item <?= $activePage === 'purchases' ? 'active' : '' ?>">
+                                <i class="bi bi-cart3"></i> Procurement &amp; POs
+                            </a>
+                            <a href="<?= url('requisitions-expenses') ?>" class="menu-item <?= $activePage === 'requisitions-expenses' ? 'active' : '' ?>">
+                                <i class="bi bi-receipt-cutoff"></i> Requisitions &amp; Expenses
+                            </a>
+                            <a href="<?= url('warranties') ?>" class="menu-item <?= $activePage === 'warranties' ? 'active' : '' ?>">
+                                <i class="bi bi-shield-check"></i> Warranties
+                            </a>
+                            <a href="<?= url('maintenance') ?>" class="menu-item <?= $activePage === 'maintenance' ? 'active' : '' ?>">
+                                <i class="bi bi-tools"></i> Maintenance &amp; Repairs
+                            </a>
+                            <a href="<?= url('inventory') ?>" class="menu-item <?= $activePage === 'inventory' ? 'active' : '' ?>">
+                                <i class="bi bi-clipboard-check"></i> Audit Sessions
+                            </a>
+                        </div>
+                    </div>
 
-                    <div class="menu-header">Data &amp; Admin</div>
-                    <a href="<?= url('reports') ?>" class="menu-item <?= $activePage === 'reports' ? 'active' : '' ?>">
-                        <i class="bi bi-file-earmark-bar-graph"></i> Reports &amp; Labels
+                    <!-- Directory & Fleet Dropdown -->
+                    <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isDirectory ? 'group-open' : '' ?>"
+                        data-bs-toggle="collapse"
+                        href="#directorySubmenu"
+                        role="button"
+                        aria-expanded="<?= $isDirectory ? 'true' : 'false' ?>"
+                        aria-controls="directorySubmenu">
+                        <span><i class="bi bi-building"></i> Directory &amp; Fleet</span>
+                        <i class="bi bi-chevron-down menu-chevron"></i>
                     </a>
-                    <a href="<?= url('import') ?>" class="menu-item <?= $activePage === 'import' ? 'active' : '' ?>">
-                        <i class="bi bi-file-earmark-spreadsheet"></i> Bulk Excel Import
+                    <div class="collapse sidebar-submenu <?= $isDirectory ? 'show' : '' ?>" id="directorySubmenu">
+                        <div class="ps-3 py-1 d-flex flex-column gap-1">
+                            <a href="<?= url('employees') ?>" class="menu-item <?= in_array($activePage, ['employees', 'employee'], true) ? 'active' : '' ?>">
+                                <i class="bi bi-people"></i> Employees
+                            </a>
+                            <a href="<?= url('branches') ?>" class="menu-item <?= $activePage === 'branches' ? 'active' : '' ?>">
+                                <i class="bi bi-building"></i> Branches
+                            </a>
+                            <a href="<?= url('departments') ?>" class="menu-item <?= $activePage === 'departments' ? 'active' : '' ?>">
+                                <i class="bi bi-diagram-3"></i> Departments
+                            </a>
+                            <a href="<?= url('categories') ?>" class="menu-item <?= in_array($activePage, ['categories', 'category-fields'], true) ? 'active' : '' ?>">
+                                <i class="bi bi-tags"></i> Categories &amp; Specs
+                            </a>
+                            <a href="<?= url('vendors') ?>" class="menu-item <?= $activePage === 'vendors' ? 'active' : '' ?>">
+                                <i class="bi bi-shop"></i> Vendors
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Data & Admin Dropdown -->
+                    <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isDataAdmin ? 'group-open' : '' ?>"
+                        data-bs-toggle="collapse"
+                        href="#dataAdminSubmenu"
+                        role="button"
+                        aria-expanded="<?= $isDataAdmin ? 'true' : 'false' ?>"
+                        aria-controls="dataAdminSubmenu">
+                        <span><i class="bi bi-file-earmark-bar-graph"></i> Data &amp; Admin</span>
+                        <i class="bi bi-chevron-down menu-chevron"></i>
                     </a>
-                    <a href="<?= url('audit-logs') ?>" class="menu-item <?= $activePage === 'audit-logs' ? 'active' : '' ?>">
-                        <i class="bi bi-clock-history"></i> Audit Trail
-                    </a>
+                    <div class="collapse sidebar-submenu <?= $isDataAdmin ? 'show' : '' ?>" id="dataAdminSubmenu">
+                        <div class="ps-3 py-1 d-flex flex-column gap-1">
+                            <a href="<?= url('reports') ?>" class="menu-item <?= $activePage === 'reports' ? 'active' : '' ?>">
+                                <i class="bi bi-file-earmark-bar-graph"></i> Reports &amp; Labels
+                            </a>
+                            <a href="<?= url('import') ?>" class="menu-item <?= $activePage === 'import' ? 'active' : '' ?>">
+                                <i class="bi bi-file-earmark-spreadsheet"></i> Bulk Excel Import
+                            </a>
+                            <a href="<?= url('audit-logs') ?>" class="menu-item <?= $activePage === 'audit-logs' ? 'active' : '' ?>">
+                                <i class="bi bi-clock-history"></i> Audit Trail
+                            </a>
+                            <?php if (($user['role'] ?? '') === 'Super Admin'): ?>
+                                <a href="<?= url('users') ?>" class="menu-item <?= $activePage === 'users' ? 'active' : '' ?>">
+                                    <i class="bi bi-person-lock"></i> User Accounts
+                                </a>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
                     <?php if (($user['role'] ?? '') === 'Super Admin'): ?>
-                        <a href="<?= url('users') ?>" class="menu-item <?= $activePage === 'users' ? 'active' : '' ?>">
-                            <i class="bi bi-person-lock"></i> User Accounts
-                        </a>
-
-                        <?php
-                        $isSettingsPage = ($activePage === 'settings');
-                        $currentTab     = $_GET['tab'] ?? 'branding';
-                        ?>
-                        <a class="menu-item d-flex justify-content-between align-items-center <?= $isSettingsPage ? 'active' : '' ?>"
+                        <!-- Site Settings Dropdown -->
+                        <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isSettingsPage ? 'active' : '' ?>"
                             data-bs-toggle="collapse"
                             href="#settingsSubmenu"
                             role="button"
                             aria-expanded="<?= $isSettingsPage ? 'true' : 'false' ?>"
                             aria-controls="settingsSubmenu">
                             <span><i class="bi bi-sliders"></i> Site Settings</span>
-                            <i class="bi bi-chevron-down small"></i>
+                            <i class="bi bi-chevron-down menu-chevron"></i>
                         </a>
-                        <div class="collapse <?= $isSettingsPage ? 'show' : '' ?>" id="settingsSubmenu">
+                        <div class="collapse sidebar-submenu <?= $isSettingsPage ? 'show' : '' ?>" id="settingsSubmenu">
                             <div class="ps-3 py-1 d-flex flex-column gap-1">
-                                <a href="<?= url('settings', ['tab' => 'branding']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'branding') ? 'active' : '' ?>">
+                                <a href="<?= url('settings', ['tab' => 'branding']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'branding') ? 'active' : '' ?>">
                                     <i class="bi bi-palette"></i> Branding &amp; Theme
                                 </a>
-                                <a href="<?= url('settings', ['tab' => 'datetime']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'datetime') ? 'active' : '' ?>">
+                                <a href="<?= url('settings', ['tab' => 'datetime']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'datetime') ? 'active' : '' ?>">
                                     <i class="bi bi-clock"></i> Date &amp; Timezone
                                 </a>
-                                <a href="<?= url('settings', ['tab' => 'currency']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'currency') ? 'active' : '' ?>">
+                                <a href="<?= url('settings', ['tab' => 'currency']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'currency') ? 'active' : '' ?>">
                                     <i class="bi bi-currency-exchange"></i> Currency &amp; Rates
                                 </a>
-                                <a href="<?= url('settings', ['tab' => 'templates']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'templates') ? 'active' : '' ?>">
+                                <a href="<?= url('settings', ['tab' => 'templates']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'templates') ? 'active' : '' ?>">
                                     <i class="bi bi-file-earmark-check"></i> Forms &amp; Certificates
                                 </a>
-                                <a href="<?= url('settings', ['tab' => 'labels']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'labels') ? 'active' : '' ?>">
+                                <a href="<?= url('settings', ['tab' => 'labels']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'labels') ? 'active' : '' ?>">
                                     <i class="bi bi-upc-scan"></i> Sticker &amp; Label Style
                                 </a>
-                                <a href="<?= url('settings', ['tab' => 'smtp']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'smtp') ? 'active' : '' ?>">
+                                <a href="<?= url('settings', ['tab' => 'smtp']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'smtp') ? 'active' : '' ?>">
                                     <i class="bi bi-envelope-at"></i> Outgoing SMTP Mail
                                 </a>
-                                <a href="<?= url('settings', ['tab' => 'sso']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'sso') ? 'active' : '' ?>">
+                                <a href="<?= url('settings', ['tab' => 'sso']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'sso') ? 'active' : '' ?>">
                                     <i class="bi bi-shield-lock"></i> Google &amp; Microsoft SSO
                                 </a>
-                                <a href="<?= url('settings', ['tab' => 'api']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'api') ? 'active' : '' ?>">
+                                <a href="<?= url('settings', ['tab' => 'api']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'api') ? 'active' : '' ?>">
                                     <i class="bi bi-key"></i> API Keys &amp; RBAC
                                 </a>
-                                <a href="<?= url('settings', ['tab' => 'backup']) ?>" class="menu-item py-1 small <?= ($isSettingsPage && $currentTab === 'backup') ? 'active' : '' ?>">
+                                <a href="<?= url('settings', ['tab' => 'backup']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'backup') ? 'active' : '' ?>">
                                     <i class="bi bi-database-down"></i> Backup &amp; Recovery
                                 </a>
                             </div>
