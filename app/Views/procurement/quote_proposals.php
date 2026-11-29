@@ -4,11 +4,15 @@
 /** @var array<string, mixed>|null $activeProposal */
 /** @var array<string, mixed>|null $editingProposal */
 /** @var array<int, array<string, mixed>> $branches */
+/** @var array<int, array<string, mixed>> $departments */
 /** @var array<int, array<string, mixed>> $vendors */
+/** @var array<int, array<string, mixed>> $employees */
 /** @var array<int, string> $categories */
 /** @var string $targetCurrency */
 /** @var array<string, float> $ratesPerTarget */
 /** @var string $defaultUserName */
+/** @var int $defaultBranchId */
+/** @var string $defaultDepartment */
 /** @var string $nextProposalNo */
 
 $targetCurrency = strtoupper(trim((string)($targetCurrency ?? 'USD'))) ?: 'USD';
@@ -18,9 +22,9 @@ $openComposer   = ($editingProposal !== null || empty($proposals));
 $formId       = (int)($editingProposal['id'] ?? 0);
 $formNo       = $editingProposal['proposal_number'] ?? $nextProposalNo;
 $formTitle    = $editingProposal['title'] ?? '';
-$formBranchId = (int)($editingProposal['branch_id'] ?? (!empty($branches) ? (int)$branches[0]['id'] : 0));
+$formBranchId = (int)($editingProposal['branch_id'] ?? ($defaultBranchId ?? 0));
 $formReqBy    = $editingProposal['requested_by'] ?? $defaultUserName;
-$formDept     = $editingProposal['department_name'] ?? 'IT Operations';
+$formDept     = $editingProposal['department_name'] ?? ($defaultDepartment ?? 'IT Operations');
 $formNotes    = $editingProposal['notes'] ?? '';
 
 $branchCurrMap = [0 => $targetCurrency];
@@ -52,7 +56,7 @@ $activeApproveUrl = $activeProposal
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div class="small text-secondary">
         <i class="bi bi-table text-primary me-1"></i>
-        Compare vendor quotes side-by-side, share with Management for item-level approval, and convert approved items into <strong>Work Orders</strong> &amp; <strong>Accounts Requisitions</strong> in one click.
+        Compare vendor quotes side-by-side, share with Management for item-level approval, and convert approved items into <strong>Work Orders</strong> &amp; <strong>Accounts Forms</strong> in one click.
     </div>
     <div class="d-flex gap-2">
         <span class="badge bg-light text-dark border px-2.5 py-1.5 small">
@@ -72,7 +76,7 @@ $activeApproveUrl = $activeProposal
                 <i class="bi bi-kanban me-1"></i>
                 <?= $editingProposal ? 'Edit Quote Comparison: ' . e($formNo) : 'New Vendor Quote Comparison Matrix' ?>
             </h6>
-            <small class="text-secondary">Group vendor options by hardware category (e.g. Laptop, Online UPS, Monitor), include product links &amp; specs, and mark recommended picks.</small>
+            <small class="text-secondary">Group vendor options by hardware category (e.g. Laptop, Online UPS, Monitor), pick from registered vendors, include product URLs &amp; specs, and mark recommended picks.</small>
         </div>
         <div>
             <?php if ($editingProposal): ?>
@@ -118,11 +122,24 @@ $activeApproveUrl = $activeProposal
                 </div>
                 <div class="col-6 col-md-2">
                     <label class="form-label fw-semibold small">Requested By *</label>
-                    <input class="form-control form-control-sm" name="requested_by" value="<?= e($formReqBy) ?>" required>
+                    <input class="form-control form-control-sm" name="requested_by" list="qpEmpList" value="<?= e($formReqBy) ?>" required>
                 </div>
                 <div class="col-12 col-md-3">
                     <label class="form-label fw-semibold small">Department</label>
-                    <input class="form-control form-control-sm" name="department_name" value="<?= e($formDept) ?>">
+                    <select class="form-select form-select-sm" name="department_name">
+                        <option value="">-- Select Department --</option>
+                        <?php
+                        $deptNames = array_column($departments, 'name');
+                        if ($formDept !== '' && !in_array($formDept, $deptNames, true)):
+                        ?>
+                            <option value="<?= e($formDept) ?>" selected><?= e($formDept) ?></option>
+                        <?php endif; ?>
+                        <?php foreach ($departments as $d): ?>
+                            <option value="<?= e($d['name']) ?>" <?= strcasecmp((string)$d['name'], (string)$formDept) === 0 ? 'selected' : '' ?>>
+                                <?= e($d['name']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
                 <div class="col-12 col-md-9">
                     <label class="form-label fw-semibold small">Summary / Management Notes (Optional)</label>
@@ -141,30 +158,51 @@ $activeApproveUrl = $activeProposal
                 <table class="table table-bordered table-sm align-middle mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th style="width: 135px;">Category / Group *</th>
-                            <th style="width: 175px;">Vendor *</th>
+                            <th style="width: 140px;">Category / Group *</th>
+                            <th style="width: 195px;">Registered Vendor *</th>
                             <th>Model / Item Title *</th>
                             <th style="width: 170px;">Key Specs</th>
-                            <th style="width: 145px;">Product URL</th>
+                            <th style="width: 140px;">Product URL</th>
                             <th style="width: 65px;">Qty</th>
                             <th style="width: 115px;">Unit (<span class="qp-local-lbl"><?= e($formLocalCurr) ?></span>)</th>
                             <th style="width: 95px;" class="text-end qp-hq-col <?= $formSameCurr ? 'd-none' : '' ?>">Unit (<?= e($targetCurrency) ?>)</th>
-                            <th class="text-center" style="width: 58px;" title="Highlight as IT Recommended">Rec.</th>
-                            <th class="text-center" style="width: 58px;" title="Pre-mark as Approved">Appr.</th>
+                            <th class="text-center" style="width: 54px;" title="Highlight as IT Recommended">Rec.</th>
+                            <th class="text-center" style="width: 54px;" title="Pre-mark as Approved">Appr.</th>
                             <th style="width: 38px;"></th>
                         </tr>
                     </thead>
                     <tbody id="qpOptionsBody">
                         <?php foreach ($formItems as $idx => $it): ?>
+                            <?php
+                            $selVid   = (int)($it['vendor_id'] ?? 0);
+                            $selVName = trim((string)($it['vendor_name'] ?? ''));
+                            if ($selVid === 0 && $selVName !== '') {
+                                foreach ($vendors as $vRow) {
+                                    if (strcasecmp((string)$vRow['name'], $selVName) === 0) {
+                                        $selVid = (int)$vRow['id'];
+                                        break;
+                                    }
+                                }
+                            }
+                            $isCustomVendor = ($selVid === 0 && $selVName !== '');
+                            ?>
                             <tr class="qp-opt-row">
                                 <td>
                                     <input class="form-control form-control-sm fw-semibold qp-group-inp" name="item_group[]" list="qpCategoryList"
                                         value="<?= e($it['item_group'] ?? 'Laptop') ?>" placeholder="e.g. Laptop" required>
                                 </td>
                                 <td>
-                                    <input type="hidden" name="item_vendor_id[]" value="<?= e((string)($it['vendor_id'] ?? '')) ?>">
-                                    <input class="form-control form-control-sm" name="item_vendor_name[]" list="qpVendorList"
-                                        value="<?= e($it['vendor_name'] ?? '') ?>" placeholder="Vendor name" required>
+                                    <select class="form-select form-select-sm qp-vendor-sel" name="item_vendor_id[]" onchange="onQpVendorSelect(this)" required>
+                                        <option value="">Select Vendor...</option>
+                                        <?php foreach ($vendors as $v): ?>
+                                            <option value="<?= (int)$v['id'] ?>" data-name="<?= e($v['name']) ?>" <?= $selVid === (int)$v['id'] ? 'selected' : '' ?>>
+                                                <?= e($v['name']) ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                        <option value="0" <?= $isCustomVendor ? 'selected' : '' ?>>+ Other / Website Vendor...</option>
+                                    </select>
+                                    <input class="form-control form-control-sm mt-1 qp-vendor-custom <?= $isCustomVendor ? '' : 'd-none' ?>"
+                                        name="item_vendor_name[]" value="<?= e($selVName) ?>" placeholder="Enter vendor name...">
                                 </td>
                                 <td>
                                     <input class="form-control form-control-sm" name="item_model[]"
@@ -222,10 +260,10 @@ $activeApproveUrl = $activeProposal
         <option value="Android Phone">
 </datalist>
 
-<datalist id="qpVendorList">
-    <?php foreach ($vendors as $v): ?>
-        <option value="<?= e($v['name']) ?>">
-        <?php endforeach; ?>
+<datalist id="qpEmpList">
+    <?php foreach ($employees as $emp): ?>
+        <option value="<?= e($emp['name']) ?>"><?= e($emp['department_name'] ?? '') ?></option>
+    <?php endforeach; ?>
 </datalist>
 
 <!-- Main Workspace: Saved Proposals List (Left) + Active Comparison & Approval Matrix (Right) -->
@@ -281,10 +319,10 @@ $activeApproveUrl = $activeProposal
             </div>
         <?php else: ?>
             <?php
-            $pLocalCurr = strtoupper((string)($activeProposal['local_currency'] ?? 'BDT'));
-            $pTargetCurr = strtoupper((string)($activeProposal['target_currency'] ?? 'USD'));
-            $pSameCurr = ($pLocalCurr === $pTargetCurr);
-            $grouped = $activeProposal['grouped_items'] ?? [];
+            $pLocalCurr    = strtoupper((string)($activeProposal['local_currency'] ?? 'BDT'));
+            $pTargetCurr   = strtoupper((string)($activeProposal['target_currency'] ?? 'USD'));
+            $pSameCurr     = ($pLocalCurr === $pTargetCurr);
+            $grouped       = $activeProposal['grouped_items'] ?? [];
             $approvedCount = count($activeProposal['approved_items'] ?? []);
             ?>
             <div class="card shadow-sm mb-3">
@@ -449,10 +487,10 @@ $activeApproveUrl = $activeProposal
                     </div>
                 </form>
 
-                <!-- 1-Click Automatic Conversion Panel (Generates Vendor Work Orders + Accounts Requisition) -->
+                <!-- 1-Click Automatic Conversion Panel (Generates Vendor Work Orders + Accounts Requisition / Expense Form) -->
                 <div class="card-footer bg-white py-3 border-top">
                     <form method="post" action="<?= url('quote-proposal-convert') ?>"
-                        onsubmit="return confirm('Generate Vendor Work Orders (grouped by winning vendor) and/or Accounts Requisition from the approved items?');">
+                        onsubmit="return confirm('Generate the selected Vendor Work Orders and Accounts Form(s) from the approved items?');">
                         <?= csrf_field() ?>
                         <input type="hidden" name="proposal_id" value="<?= (int)$activeProposal['id'] ?>">
 
@@ -462,7 +500,7 @@ $activeApproveUrl = $activeProposal
                                     <i class="bi bi-magic me-1"></i> 1-Click Procurement Automation
                                 </div>
                                 <div class="small text-secondary">
-                                    Automatically groups approved items by winning vendor into separate <strong>Vendor Work Orders</strong> and creates an <strong>Accounts Requisition Form</strong>.
+                                    Automatically groups approved items by winning vendor into separate <strong>Vendor Work Orders</strong> and creates Accounts forms.
                                     <?php if (!empty($activeProposal['generated_req_number'])): ?>
                                         <span class="badge text-bg-success ms-1">Requisition: <?= e($activeProposal['generated_req_number']) ?></span>
                                     <?php endif; ?>
@@ -472,12 +510,16 @@ $activeApproveUrl = $activeProposal
                             <div class="d-flex flex-wrap align-items-center gap-3">
                                 <div class="form-check mb-0">
                                     <input class="form-check-input" type="checkbox" name="create_work_orders" value="1" id="chkConvWo" checked>
-                                    <label class="form-check-label small fw-semibold" for="chkConvWo">Generate Vendor Work Orders</label>
+                                    <label class="form-check-label small fw-semibold" for="chkConvWo">Vendor Work Orders</label>
                                 </div>
                                 <div class="form-check mb-0">
                                     <input class="form-check-input" type="checkbox" name="create_requisition" value="1" id="chkConvReq"
                                         <?= empty($activeProposal['generated_requisition_id']) ? 'checked' : '' ?>>
-                                    <label class="form-check-label small fw-semibold" for="chkConvReq">Generate Accounts Requisition</label>
+                                    <label class="form-check-label small fw-semibold" for="chkConvReq">Accounts Requisition</label>
+                                </div>
+                                <div class="form-check mb-0">
+                                    <input class="form-check-input" type="checkbox" name="create_expense_claim" value="1" id="chkConvExp">
+                                    <label class="form-check-label small fw-semibold" for="chkConvExp">Expense Claim Form</label>
                                 </div>
                                 <button type="submit" class="btn btn-sm btn-dark fw-semibold px-3" <?= $approvedCount === 0 ? 'disabled' : '' ?>>
                                     <i class="bi bi-lightning-charge-fill text-warning me-1"></i> Convert Approved Items
@@ -540,6 +582,7 @@ $activeApproveUrl = $activeProposal
     const qpTargetCurrency = <?= json_encode($targetCurrency) ?>;
     const qpRatesPerTarget = <?= json_encode($ratesPerTarget, JSON_UNESCAPED_UNICODE) ?>;
     const bossApprovalLink = <?= json_encode($activeApproveUrl) ?>;
+    const registeredVendorsList = <?= json_encode($vendors, JSON_UNESCAPED_UNICODE) ?>;
 
     function toggleQuoteBuilder(show) {
         const card = document.getElementById('quoteComposerCard');
@@ -549,6 +592,27 @@ $activeApproveUrl = $activeProposal
             behavior: 'smooth',
             block: 'start'
         });
+    }
+
+    function onQpVendorSelect(sel) {
+        const td = sel.closest('td');
+        if (!td) return;
+        const customInp = td.querySelector('.qp-vendor-custom');
+        const opt = sel.options[sel.selectedIndex];
+        if (sel.value === '0') {
+            if (customInp) {
+                customInp.classList.remove('d-none');
+                customInp.value = '';
+                customInp.required = true;
+                customInp.focus();
+            }
+        } else {
+            if (customInp) {
+                customInp.classList.add('d-none');
+                customInp.required = false;
+                customInp.value = (opt && opt.dataset && opt.dataset.name) ? opt.dataset.name : '';
+            }
+        }
     }
 
     function onQpBranchChange() {
@@ -580,11 +644,22 @@ $activeApproveUrl = $activeProposal
         const localCurr = ((opt && opt.dataset && opt.dataset.curr) ? opt.dataset.curr : qpTargetCurrency).toUpperCase();
         const isSame = (localCurr === qpTargetCurrency);
 
+        const vendorOpts = registeredVendorsList.map(v =>
+            `<option value="${v.id}" data-name="${escapeHtml(v.name)}">${escapeHtml(v.name)}</option>`
+        ).join('');
+
         const tr = document.createElement('tr');
         tr.className = 'qp-opt-row';
         tr.innerHTML = `
             <td><input class="form-control form-control-sm fw-semibold qp-group-inp" name="item_group[]" list="qpCategoryList" value="${escapeHtml(lastGroup)}" required></td>
-            <td><input type="hidden" name="item_vendor_id[]" value=""><input class="form-control form-control-sm" name="item_vendor_name[]" list="qpVendorList" placeholder="Vendor name" required></td>
+            <td>
+                <select class="form-select form-select-sm qp-vendor-sel" name="item_vendor_id[]" onchange="onQpVendorSelect(this)" required>
+                    <option value="">Select Vendor...</option>
+                    ${vendorOpts}
+                    <option value="0">+ Other / Website Vendor...</option>
+                </select>
+                <input class="form-control form-control-sm mt-1 qp-vendor-custom d-none" name="item_vendor_name[]" value="" placeholder="Enter vendor name...">
+            </td>
             <td><input class="form-control form-control-sm" name="item_model[]" placeholder="Model / Item title" required></td>
             <td><input class="form-control form-control-sm" name="item_specs[]" placeholder="Specs summary"></td>
             <td><input type="url" class="form-control form-control-sm" name="item_url[]" placeholder="https://..."></td>

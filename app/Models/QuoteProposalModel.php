@@ -39,13 +39,36 @@ final class QuoteProposalModel
             ORDER BY p.id DESC
         ')->fetchAll(PDO::FETCH_ASSOC);
 
-        $branches = $pdo->query('SELECT id, code, name, currency_code FROM branches WHERE is_active = 1 ORDER BY name ASC')->fetchAll(PDO::FETCH_ASSOC);
-        $vendors  = $pdo->query('SELECT id, name, contact_name, email, phone, address, branch_id FROM vendors ORDER BY name ASC')->fetchAll(PDO::FETCH_ASSOC);
-        $cats     = $pdo->query('SELECT name FROM asset_categories WHERE is_active = 1 ORDER BY code ASC')->fetchAll(PDO::FETCH_COLUMN);
+        $branches    = $pdo->query('SELECT id, code, name, currency_code FROM branches WHERE is_active = 1 ORDER BY name ASC')->fetchAll(PDO::FETCH_ASSOC);
+        $departments = $pdo->query('SELECT id, name FROM departments WHERE is_active = 1 ORDER BY name ASC')->fetchAll(PDO::FETCH_ASSOC);
+        $vendors     = $pdo->query('SELECT id, name, contact_name, email, phone, address, branch_id FROM vendors WHERE is_active = 1 ORDER BY name ASC')->fetchAll(PDO::FETCH_ASSOC);
+        $cats        = $pdo->query('SELECT name FROM asset_categories WHERE is_active = 1 ORDER BY code ASC')->fetchAll(PDO::FETCH_COLUMN);
+        $employees   = $pdo->query("
+            SELECT e.id, e.name, e.email, e.branch_id, d.name AS department_name
+            FROM employees e
+            LEFT JOIN departments d ON d.id = e.department_id
+            WHERE e.status = 'active'
+            ORDER BY e.name ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
 
-        $uStmt = $pdo->prepare('SELECT name FROM users WHERE id = ? LIMIT 1');
+        $uStmt = $pdo->prepare('SELECT name, email FROM users WHERE id = ? LIMIT 1');
         $uStmt->execute([$currentUserId]);
-        $userName = (string)($uStmt->fetchColumn() ?: 'IT Administrator');
+        $userRow  = $uStmt->fetch(PDO::FETCH_ASSOC) ?: ['name' => 'IT Administrator', 'email' => ''];
+        $userName = (string)($userRow['name'] ?: 'IT Administrator');
+
+        $defaultBranchId = !empty($branches) ? (int)$branches[0]['id'] : 0;
+        $defaultDept     = !empty($departments) ? (string)$departments[0]['name'] : 'IT Operations';
+        foreach ($employees as $emp) {
+            if (!empty($userRow['email']) && strcasecmp((string)$emp['email'], (string)$userRow['email']) === 0) {
+                if (!empty($emp['branch_id'])) {
+                    $defaultBranchId = (int)$emp['branch_id'];
+                }
+                if (!empty($emp['department_name'])) {
+                    $defaultDept = (string)$emp['department_name'];
+                }
+                break;
+            }
+        }
 
         $selectedId = ($activeId !== null && $activeId > 0)
             ? $activeId
@@ -55,16 +78,20 @@ final class QuoteProposalModel
         $editingProposal = ($editId !== null && $editId > 0) ? self::findProposalWithItems($pdo, $editId) : null;
 
         return [
-            'proposals'       => $proposals,
-            'activeProposal'  => $activeProposal,
-            'editingProposal' => $editingProposal,
-            'branches'        => $branches,
-            'vendors'         => $vendors,
-            'categories'      => $cats,
-            'targetCurrency'  => $targetCurrency,
-            'ratesPerTarget'  => $ratesPerTarget,
-            'defaultUserName' => $userName,
-            'nextProposalNo'  => QuoteProposalService::nextProposalNumber($pdo, date('Y-m-d')),
+            'proposals'         => $proposals,
+            'activeProposal'    => $activeProposal,
+            'editingProposal'   => $editingProposal,
+            'branches'          => $branches,
+            'departments'       => $departments,
+            'vendors'           => $vendors,
+            'employees'         => $employees,
+            'categories'        => $cats,
+            'targetCurrency'    => $targetCurrency,
+            'ratesPerTarget'    => $ratesPerTarget,
+            'defaultUserName'   => $userName,
+            'defaultBranchId'   => $defaultBranchId,
+            'defaultDepartment' => $defaultDept,
+            'nextProposalNo'    => QuoteProposalService::nextProposalNumber($pdo, date('Y-m-d')),
         ];
     }
 
@@ -101,7 +128,7 @@ final class QuoteProposalModel
 
         $groupMinPrice = [];
         foreach ($items as $it) {
-            $grp = trim((string)($it['item_group'] ?? 'Hardware')) ?: 'Hardware';
+            $grp    = trim((string)($it['item_group'] ?? 'Hardware')) ?: 'Hardware';
             $uPrice = (float)$it['unit_price_local'];
             if ($uPrice > 0) {
                 if (!isset($groupMinPrice[$grp]) || $uPrice < $groupMinPrice[$grp]) {
@@ -116,7 +143,7 @@ final class QuoteProposalModel
         $approvedHq   = 0.0;
 
         foreach ($items as &$it) {
-            $grp = trim((string)($it['item_group'] ?? 'Hardware')) ?: 'Hardware';
+            $grp    = trim((string)($it['item_group'] ?? 'Hardware')) ?: 'Hardware';
             $uPrice = (float)$it['unit_price_local'];
             $it['is_lowest'] = ($uPrice > 0 && isset($groupMinPrice[$grp]) && abs($uPrice - $groupMinPrice[$grp]) < 0.01);
             $grouped[$grp][] = $it;
@@ -178,6 +205,11 @@ final class QuoteProposalModel
             throw new RuntimeException('Proposal Title and Requested By are required.');
         }
 
+        $vendorMap = [];
+        foreach ($pdo->query('SELECT id, name FROM vendors')->fetchAll(PDO::FETCH_ASSOC) as $vr) {
+            $vendorMap[(int)$vr['id']] = (string)$vr['name'];
+        }
+
         $ratesMap    = RequisitionExpenseService::getRatesPerTarget($targetCurrency);
         $defaultRate = (float)($ratesMap[$localCurrency] ?? 1.0);
         $isSameCurr  = ($localCurrency === $targetCurrency);
@@ -196,13 +228,17 @@ final class QuoteProposalModel
 
         $cleanItems = [];
         foreach ($models as $idx => $rawModel) {
-            $model = trim((string)$rawModel);
-            $vName = trim((string)($vNames[$idx] ?? ''));
+            $model  = trim((string)$rawModel);
+            $vidRaw = (int)($vIds[$idx] ?? 0);
+            $vid    = $vidRaw > 0 ? $vidRaw : null;
+            $vName  = $vid !== null && isset($vendorMap[$vid])
+                ? $vendorMap[$vid]
+                : trim((string)($vNames[$idx] ?? ''));
+
             if ($model === '' && $vName === '') {
                 continue;
             }
             $grp        = trim((string)($groups[$idx] ?? 'Hardware')) ?: 'Hardware';
-            $vid        = (int)($vIds[$idx] ?? 0) ?: null;
             $url        = trim((string)($urls[$idx] ?? ''));
             $spec       = trim((string)($specs[$idx] ?? ''));
             $qty        = max(0.01, (float)($qtys[$idx] ?? 1));
@@ -372,15 +408,17 @@ final class QuoteProposalModel
     /**
      * Automatically convert all approved items in a Quote Proposal into:
      * 1) Separate Vendor Work Orders (grouped 1 per winning vendor), AND/OR
-     * 2) A single Accounts Requisition Form combining all approved items across vendors.
+     * 2) An Accounts Requisition Form, AND/OR
+     * 3) An Expense Reimbursement Claim for Accounts.
      *
-     * @return array{work_orders: array<int, string>, req_number: ?string}
+     * @return array{work_orders: array<int, string>, req_number: ?string, claim_number: ?string}
      */
     public static function convertApprovedItems(
         PDO $pdo,
         int $proposalId,
         bool $createWorkOrders,
         bool $createRequisition,
+        bool $createExpenseClaim,
         int $userId
     ): array {
         $prop = self::findProposalWithItems($pdo, $proposalId);
@@ -399,6 +437,7 @@ final class QuoteProposalModel
         $rate       = max(0.0001, (float)($prop['conversion_rate'] ?? 1.0));
         $createdWos = [];
         $reqNumber  = null;
+        $claimNo    = null;
 
         $pdo->beginTransaction();
         try {
@@ -409,7 +448,9 @@ final class QuoteProposalModel
                     if (!empty($it['generated_wo_id'])) {
                         continue;
                     }
-                    $vKey = strtolower(trim((string)$it['vendor_name']));
+                    $vKey = !empty($it['vendor_id'])
+                        ? ('id_' . (int)$it['vendor_id'])
+                        : ('name_' . strtolower(trim((string)$it['vendor_name'])));
                     $byVendor[$vKey]['vendor_id']   = !empty($it['vendor_id']) ? (int)$it['vendor_id'] : null;
                     $byVendor[$vKey]['vendor_name'] = trim((string)$it['vendor_name']);
                     $byVendor[$vKey]['items'][]     = $it;
@@ -430,22 +471,23 @@ final class QuoteProposalModel
                     $vPhone   = '';
                     $vAddr    = '';
 
-                    if ($vId === null && $vName !== '') {
-                        $vLookup = $pdo->prepare('SELECT * FROM vendors WHERE LOWER(name) = LOWER(?) LIMIT 1');
-                        $vLookup->execute([$vName]);
+                    if ($vId !== null) {
+                        $vLookup = $pdo->prepare('SELECT * FROM vendors WHERE id = ? LIMIT 1');
+                        $vLookup->execute([$vId]);
                         $vRow = $vLookup->fetch(PDO::FETCH_ASSOC);
                         if ($vRow) {
-                            $vId      = (int)$vRow['id'];
+                            $vName    = (string)$vRow['name'];
                             $vContact = (string)($vRow['contact_name'] ?? '');
                             $vEmail   = (string)($vRow['email'] ?? '');
                             $vPhone   = (string)($vRow['phone'] ?? '');
                             $vAddr    = (string)($vRow['address'] ?? '');
                         }
-                    } elseif ($vId !== null) {
-                        $vLookup = $pdo->prepare('SELECT * FROM vendors WHERE id = ? LIMIT 1');
-                        $vLookup->execute([$vId]);
+                    } elseif ($vName !== '') {
+                        $vLookup = $pdo->prepare('SELECT * FROM vendors WHERE LOWER(name) = LOWER(?) LIMIT 1');
+                        $vLookup->execute([$vName]);
                         $vRow = $vLookup->fetch(PDO::FETCH_ASSOC);
                         if ($vRow) {
+                            $vId      = (int)$vRow['id'];
                             $vContact = (string)($vRow['contact_name'] ?? '');
                             $vEmail   = (string)($vRow['email'] ?? '');
                             $vPhone   = (string)($vRow['phone'] ?? '');
@@ -579,12 +621,69 @@ final class QuoteProposalModel
                     ->execute([$reqId, $proposalId]);
             }
 
+            // 3. Optionally Generate Expense Reimbursement Claim for Accounts
+            if ($createExpenseClaim) {
+                $claimNo  = RequisitionExpenseService::nextExpenseNumber($pdo, $today);
+                $subLocal = (float)$prop['approved_total_local'];
+                $subHq    = (float)$prop['approved_total_hq'];
+
+                $expIns = $pdo->prepare('
+                    INSERT INTO expense_claims (
+                        claim_number, branch_id, local_currency, target_currency,
+                        employee_name, manager_name, department_name,
+                        business_purpose, period_from, period_to, submitted_date,
+                        conversion_rate, subtotal_bdt, subtotal_usd,
+                        cash_advance_bdt, cash_advance_usd, total_due_bdt, total_due_usd, status, created_by, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, "approved", ?, NOW())
+                ');
+                $expIns->execute([
+                    $claimNo,
+                    $branchId,
+                    $localCurr,
+                    $targetCurr,
+                    $prop['requested_by'],
+                    $prop['approved_by_name'] ?? null,
+                    $prop['department_name'] ?? null,
+                    $prop['title'] . ' (' . $prop['proposal_number'] . ')',
+                    $today,
+                    $today,
+                    $today,
+                    $rate,
+                    round($subLocal, 2),
+                    round($subHq, 2),
+                    round($subLocal, 2),
+                    round($subHq, 2),
+                    $userId,
+                ]);
+                $claimId = (int)$pdo->lastInsertId();
+
+                $expItemIns = $pdo->prepare('
+                    INSERT INTO expense_items(expense_claim_id, sort_order, expense_date, description, category, quantity, unit_price, currency, total_bdt, total_usd)
+                    VALUES (?, ?, ?, ?, "IT Equipment & Supplies", ?, ?, ?, ?, ?)
+                ');
+                foreach ($approvedItems as $idx => $ait) {
+                    $label = '[' . $ait['item_group'] . '] ' . $ait['model_name'] . ' (' . $ait['vendor_name'] . ')';
+                    $expItemIns->execute([
+                        $claimId,
+                        $idx + 1,
+                        $today,
+                        $label,
+                        (float)$ait['quantity'],
+                        (float)$ait['unit_price_local'],
+                        $localCurr,
+                        (float)$ait['total_local'],
+                        (float)$ait['total_hq'],
+                    ]);
+                }
+            }
+
             $pdo->prepare('UPDATE quote_proposals SET status = "converted" WHERE id = ?')->execute([$proposalId]);
             $pdo->commit();
 
             return [
-                'work_orders' => $createdWos,
-                'req_number'  => $reqNumber,
+                'work_orders'  => $createdWos,
+                'req_number'   => $reqNumber,
+                'claim_number' => $claimNo,
             ];
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {

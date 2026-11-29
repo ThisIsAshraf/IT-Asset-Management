@@ -15,13 +15,10 @@ use Throwable;
  * QuoteProposalController
  *
  * Manages Vendor Quote Comparison matrices, internal & public Boss/Management approval links,
- * A4 printable/PDF comparison sheets, and 1-click conversion into Vendor Work Orders & Accounts Requisitions.
+ * A4 printable/PDF comparison sheets, and 1-click conversion into Vendor Work Orders & Accounts Forms.
  */
 final class QuoteProposalController extends BaseController
 {
-    /**
-     * Render the Vendor Quote Comparison & Management Approval workspace (?page=quote-proposals).
-     */
     public static function index(): void
     {
         self::requireAuth();
@@ -34,9 +31,6 @@ final class QuoteProposalController extends BaseController
         self::view('procurement/quote_proposals', $data, 'Vendor Quote Comparisons & Approvals');
     }
 
-    /**
-     * Create or update a Vendor Quote Comparison Proposal (?page=quote-proposal-save).
-     */
     public static function save(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
@@ -52,9 +46,6 @@ final class QuoteProposalController extends BaseController
         }
     }
 
-    /**
-     * Record internal management approval on selected vendor options (?page=quote-proposal-approve).
-     */
     public static function approveInternal(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
@@ -78,7 +69,7 @@ final class QuoteProposalController extends BaseController
                 $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'
             );
             audit('approve_quote_proposal', 'quote_proposal', $id, ['approved_by' => $approver, 'items' => count($itemIds)]);
-            flash('success', 'Selected vendor options approved! You can now convert them into Vendor Work Orders & Accounts Requisition.');
+            flash('success', 'Selected vendor options approved! You can now convert them into Vendor Work Orders & Accounts Forms.');
         } catch (Throwable $e) {
             flash('danger', $e->getMessage());
         }
@@ -86,9 +77,6 @@ final class QuoteProposalController extends BaseController
         redirect(url('quote-proposals', ['id' => $id]));
     }
 
-    /**
-     * Convert approved vendor options into Vendor Work Orders (1 per vendor) and/or Accounts Requisition (?page=quote-proposal-convert).
-     */
     public static function convert(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
@@ -96,21 +84,25 @@ final class QuoteProposalController extends BaseController
         $id      = (int)($_POST['proposal_id'] ?? 0);
         $makeWo  = !empty($_POST['create_work_orders']);
         $makeReq = !empty($_POST['create_requisition']);
+        $makeExp = !empty($_POST['create_expense_claim']);
 
-        if (!$makeWo && !$makeReq) {
-            flash('danger', 'Select at least one output: Vendor Work Orders or Accounts Requisition Form.');
+        if (!$makeWo && !$makeReq && !$makeExp) {
+            flash('danger', 'Select at least one output: Vendor Work Orders, Accounts Requisition Form, or Expense Reimbursement Form.');
             redirect(url('quote-proposals', ['id' => $id]));
             return;
         }
 
         try {
-            $res   = QuoteProposalModel::convertApprovedItems(self::db(), $id, $makeWo, $makeReq, self::userId());
+            $res   = QuoteProposalModel::convertApprovedItems(self::db(), $id, $makeWo, $makeReq, $makeExp, self::userId());
             $parts = [];
             if (!empty($res['work_orders'])) {
                 $parts[] = 'Work Order(s) created: ' . implode(', ', $res['work_orders']);
             }
             if (!empty($res['req_number'])) {
                 $parts[] = 'Accounts Requisition created: ' . $res['req_number'];
+            }
+            if (!empty($res['claim_number'])) {
+                $parts[] = 'Expense Reimbursement created: ' . $res['claim_number'];
             }
             if (empty($parts)) {
                 $parts[] = 'All approved items were already converted.';
@@ -125,9 +117,6 @@ final class QuoteProposalController extends BaseController
         redirect(url('quote-proposals', ['id' => $id]));
     }
 
-    /**
-     * Email the Quote Comparison & Approval Link to Boss / Management (?page=quote-proposal-send-email).
-     */
     public static function sendEmail(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
@@ -167,9 +156,6 @@ final class QuoteProposalController extends BaseController
         redirect(url('quote-proposals', ['id' => $id]));
     }
 
-    /**
-     * Delete a Quote Comparison Proposal (?page=quote-proposal-delete).
-     */
     public static function delete(): void
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
@@ -183,9 +169,6 @@ final class QuoteProposalController extends BaseController
         redirect(url('quote-proposals'));
     }
 
-    /**
-     * Printable A4 view of the Quote Comparison Matrix (?page=quote-proposal-print&id=X).
-     */
     public static function printView(): void
     {
         self::requireAuth();
@@ -201,9 +184,6 @@ final class QuoteProposalController extends BaseController
         require ROOT_PATH . '/app/Views/procurement/quote_proposal_print.php';
     }
 
-    /**
-     * Download A4 PDF of the Quote Comparison Matrix (?page=quote-proposal-pdf&id=X).
-     */
     public static function downloadPdf(): never
     {
         self::requireAuth();
@@ -235,9 +215,6 @@ final class QuoteProposalController extends BaseController
         exit;
     }
 
-    /**
-     * Public Boss / Management Quote Selection & Approval Portal (?page=approve-quotes&token=XYZ).
-     */
     public static function publicApproveView(): void
     {
         $token = trim((string)($_GET['token'] ?? ''));
@@ -253,9 +230,6 @@ final class QuoteProposalController extends BaseController
         require ROOT_PATH . '/app/Views/procurement/public_quote_approve.php';
     }
 
-    /**
-     * Process public Boss / Management approval submission (?page=approve-quotes-submit).
-     */
     public static function submitPublicApprove(): void
     {
         $token = trim((string)($_POST['token'] ?? ''));
