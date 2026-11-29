@@ -12,8 +12,8 @@ use Throwable;
  *
  * Manages global system configuration, white-label branding, organization ID prefix,
  * selectable base currency & dynamic exchange rates, Requisition/Expense reporting currency,
- * Allocation Form styling/templates, Offboarding Clearance Certificate, Gate Pass, Vendor Work Order,
- * Requisition & Expense Claim template styling, and outgoing SMTP mail dispatch.
+ * Allocation Form, Clearance Certificate, Gate Pass, Vendor Work Order, Requisition/Expense,
+ * and Vendor Quote Comparison Form styling/templates, plus outgoing SMTP mail dispatch.
  */
 final class SettingsController extends BaseController
 {
@@ -182,6 +182,14 @@ final class SettingsController extends BaseController
             'req_exp_sig2_label'          => 'Manager Approval & Date',
             'req_exp_sig3_label'          => 'Accounts Verification & Date',
             'req_exp_footer_note'         => 'Receipts & quotes required for all requisitions and expense claims',
+            'quote_prop_show_logo'        => '1',
+            'quote_prop_logo_height'      => '52',
+            'quote_prop_accent_color'     => '#1e293b',
+            'quote_prop_group_bg'         => '#f8d7da',
+            'quote_prop_title'            => 'VENDOR QUOTE COMPARISON & APPROVAL SHEET',
+            'quote_prop_sig_left'         => 'Prepared By (IT Procurement)',
+            'quote_prop_sig_right'        => 'Approved By (Management / Director)',
+            'quote_prop_footer_note'      => 'Approved items authorize Work Order issuance and Accounts Requisition processing.',
             'app_timezone'                => 'Asia/Dhaka',
             'app_date_format'             => 'Y-m-d',
             'app_time_format'             => 'h:i:s A',
@@ -548,6 +556,29 @@ final class SettingsController extends BaseController
             }
         }
 
+        // Section 4G: Vendor Quote Comparison & Approval Sheet Styling
+        if ($section === 'quote_prop' || $section === 'all') {
+            $stmt->execute(['quote_prop_show_logo', !empty($_POST['quote_prop_show_logo']) ? '1' : '0']);
+            $qpLogoH = max(24, min(120, (int)($_POST['quote_prop_logo_height'] ?? 52)));
+            $stmt->execute(['quote_prop_logo_height', (string)$qpLogoH]);
+
+            $qpKeys = [
+                'quote_prop_accent_color',
+                'quote_prop_group_bg',
+                'quote_prop_title',
+                'quote_prop_sig_left',
+                'quote_prop_sig_right',
+                'quote_prop_footer_note',
+            ];
+            foreach ($qpKeys as $k) {
+                $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
+            }
+            if ($section === 'quote_prop') {
+                $tab = 'templates';
+                flash('success', 'Vendor Quote Comparison & Approval Sheet styling saved.');
+            }
+        }
+
         // Section 4B: Label & Sticker Style Defaults
         if ($section === 'labels' || $section === 'all') {
             $allowedStyles = ['classic', 'hybrid', 'square_qr', 'industrial', 'minimal_logo', 'double_border'];
@@ -660,7 +691,7 @@ final class SettingsController extends BaseController
         }
 
         $redirectParams = ['tab' => $tab];
-        if ($tab === 'templates' && in_array($section, ['reports_pdf', 'allocation', 'clearance', 'gatepass', 'workorder', 'req_exp'], true)) {
+        if ($tab === 'templates' && in_array($section, ['reports_pdf', 'allocation', 'clearance', 'gatepass', 'workorder', 'req_exp', 'quote_prop'], true)) {
             $redirectParams['form'] = $section;
         }
         redirect(url('settings', $redirectParams));

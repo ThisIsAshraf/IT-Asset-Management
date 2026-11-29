@@ -16,6 +16,7 @@ use App\Controllers\InventoryAuditController;
 use App\Controllers\LabelController;
 use App\Controllers\MaintenanceController;
 use App\Controllers\OrganizationController;
+use App\Controllers\QuoteProposalController;
 use App\Controllers\RequisitionExpenseController;
 use App\Controllers\ScannerApiController;
 use App\Controllers\SettingsController;
@@ -38,6 +39,7 @@ final class Router
         'oauth-callback'            => [AuthController::class, 'oauthCallback'],
         'sign-allocation'           => [AllocationController::class, 'publicSignView'],
         'sign-allocation-pdf'       => [AllocationController::class, 'publicDownloadSignedPdf'],
+        'approve-quotes'            => [QuoteProposalController::class, 'publicApproveView'],
 
         // Session Actions
         'logout'                    => [AuthController::class, 'logout'],
@@ -69,6 +71,9 @@ final class Router
         'warranties-export-csv'     => [AssetOperationController::class, 'exportWarrantiesCsv'],
         'warranties-template'       => [AssetOperationController::class, 'downloadWarrantyCsvTemplate'],
         'scan'                      => [ScannerApiController::class, 'scanner'],
+        'quote-proposals'           => [QuoteProposalController::class, 'index'],
+        'quote-proposal-print'      => [QuoteProposalController::class, 'printView'],
+        'quote-proposal-pdf'        => [QuoteProposalController::class, 'downloadPdf'],
         'work-orders'               => [WorkOrderController::class, 'index'],
         'work-order-print'          => [WorkOrderController::class, 'printView'],
         'work-order-pdf'            => [WorkOrderController::class, 'downloadPdf'],
@@ -113,10 +118,11 @@ final class Router
      * @var array<string, array{0: class-string, 1: string}>
      */
     private const POST_ROUTES = [
-        // Auth & Public Signature
+        // Auth & Public Signature / Quote Approval
         'login'                          => [AuthController::class, 'login'],
         'sign-allocation-submit'         => [AllocationController::class, 'submitPublicSign'],
         'allocation-save'                => [AllocationController::class, 'saveAndAction'],
+        'approve-quotes-submit'          => [QuoteProposalController::class, 'submitPublicApprove'],
 
         // Users & RBAC
         'user-create'                    => [OrganizationController::class, 'createUser'],
@@ -134,12 +140,17 @@ final class Router
         'employee-status'                => [OrganizationController::class, 'updateEmployeeStatus'],
         'employees-import'               => [OrganizationController::class, 'importEmployeesCsv'],
 
-        // Catalog, Procurement, Work Orders, Requisitions & Expenses
+        // Catalog, Quote Proposals, Procurement, Work Orders, Requisitions & Expenses
         'vendor-create'                  => [CatalogProcurementController::class, 'createVendor'],
         'vendor-update'                  => [CatalogProcurementController::class, 'updateVendor'],
         'vendor-toggle'                  => [CatalogProcurementController::class, 'toggleVendor'],
         'vendor-merge'                   => [CatalogProcurementController::class, 'mergeVendor'],
         'vendor-delete'                  => [CatalogProcurementController::class, 'deleteVendor'],
+        'quote-proposal-save'            => [QuoteProposalController::class, 'save'],
+        'quote-proposal-approve'         => [QuoteProposalController::class, 'approveInternal'],
+        'quote-proposal-convert'         => [QuoteProposalController::class, 'convert'],
+        'quote-proposal-send-email'      => [QuoteProposalController::class, 'sendEmail'],
+        'quote-proposal-delete'          => [QuoteProposalController::class, 'delete'],
         'work-order-save'                => [WorkOrderController::class, 'save'],
         'work-order-send-email'          => [WorkOrderController::class, 'sendEmail'],
         'work-order-status'              => [WorkOrderController::class, 'updateStatus'],

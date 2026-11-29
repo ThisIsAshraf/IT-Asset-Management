@@ -269,6 +269,9 @@
                     </a>
 
                     <div class="menu-header">Procurement &amp; Care</div>
+                    <a href="<?= url('quote-proposals') ?>" class="menu-item <?= $activePage === 'quote-proposals' ? 'active' : '' ?>">
+                        <i class="bi bi-kanban"></i> Quote Comparisons
+                    </a>
                     <a href="<?= url('work-orders') ?>" class="menu-item <?= $activePage === 'work-orders' ? 'active' : '' ?>">
                         <i class="bi bi-file-earmark-richtext"></i> Vendor Work Orders
                     </a>
