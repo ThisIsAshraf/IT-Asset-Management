@@ -1,4 +1,4 @@
-# Noor Staffing Group — Global IT Asset Management
+# Global IT Asset Management
 
 A Core PHP 8.1+ & MySQL/MariaDB enterprise IT asset lifecycle platform built on a PSR-4 compliant MVC + Service layer architecture (`app/Controllers/`, `app/Services/`, `app/Views/`), featuring atomic branch/category asset tag generation, legacy tag migration, multi-currency valuation, employee custody assignments, single-page PDF IT Equipment Allocation Forms with tokenized e-signatures, bulk Excel/CSV import, barcode/QR label printing, camera scanning, physical inventory verification, maintenance tracking, depreciation, audit trails, and white-label system settings.
 
