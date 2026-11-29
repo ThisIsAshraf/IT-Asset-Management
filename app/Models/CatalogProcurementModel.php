@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Controllers\SettingsController;
 use App\Services\DepreciationService;
 use App\Services\UploadService;
 use PDO;
@@ -12,9 +13,24 @@ use Throwable;
 
 final class CatalogProcurementModel
 {
-    /**
-     * Ensure extended supplier & branch columns exist on `vendors` without breaking older schemas.
-     */
+    public static function nextPoNumber(PDO $pdo, string $dateYmd): string
+    {
+        $prefix = SettingsController::getIdPrefix();
+        $year   = date('Y', strtotime($dateYmd) ?: time());
+        $base   = "{$prefix}-PO-{$year}-";
+
+        $stmt = $pdo->prepare('SELECT po_number FROM purchases WHERE po_number LIKE ? ORDER BY id DESC');
+        $stmt->execute([$base . '%']);
+        $maxSeq = 0;
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $num) {
+            $tail = substr((string)$num, strlen($base));
+            if (ctype_digit($tail)) {
+                $maxSeq = max($maxSeq, (int)$tail);
+            }
+        }
+        return $base . str_pad((string)($maxSeq + 1), 4, '0', STR_PAD_LEFT);
+    }
+
     public static function ensureVendorColumns(PDO $pdo): void
     {
         $cols = $pdo->query('SHOW COLUMNS FROM vendors')->fetchAll(PDO::FETCH_COLUMN);
@@ -128,9 +144,6 @@ final class CatalogProcurementModel
     }
 
     /**
-     * Fetch all vendors along with branch info, PO count, Work Order count, Repair Ticket count,
-     * cumulative PO spend, and unconverted active Work Order value.
-     *
      * @return array<int, array<string, mixed>>
      */
     public static function getAllVendors(PDO $pdo): array
@@ -150,9 +163,6 @@ final class CatalogProcurementModel
     }
 
     /**
-     * Fetch recent Work Orders, Purchase Orders, and Maintenance tickets grouped by vendor ID
-     * for the Vendor 360 Activity modal.
-     *
      * @return array<int, array{work_orders: array<int, array<string, mixed>>, purchases: array<int, array<string, mixed>>, repairs: array<int, array<string, mixed>>}>
      */
     public static function getVendorActivityMap(PDO $pdo): array
@@ -298,10 +308,6 @@ final class CatalogProcurementModel
         $pdo->prepare('UPDATE vendors SET is_active = IF(is_active = 1, 0, 1) WHERE id = ?')->execute([$id]);
     }
 
-    /**
-     * Merge a duplicate vendor into a target primary vendor, reassigning all POs,
-     * Work Orders, and Maintenance Tickets atomically before deleting the duplicate.
-     */
     public static function mergeVendors(PDO $pdo, int $sourceVendorId, int $targetVendorId): void
     {
         if ($sourceVendorId <= 0 || $targetVendorId <= 0 || $sourceVendorId === $targetVendorId) {
@@ -322,9 +328,6 @@ final class CatalogProcurementModel
         }
     }
 
-    /**
-     * Delete a vendor only if it has no linked POs, Work Orders, or Maintenance records.
-     */
     public static function deleteVendor(PDO $pdo, int $id): void
     {
         $poCnt  = (int)$pdo->query("SELECT COUNT(*) FROM purchases WHERE vendor_id = {$id}")->fetchColumn();
@@ -339,7 +342,7 @@ final class CatalogProcurementModel
     }
 
     /**
-     * @return array{purchases: array<int, array<string, mixed>>, vendors: array<int, array<string, mixed>>, branches: array<int, array<string, mixed>>}
+     * @return array{purchases: array<int, array<string, mixed>>, vendors: array<int, array<string, mixed>>, branches: array<int, array<string, mixed>>, nextPoNumber: string}
      */
     public static function getPurchasesAndVendors(PDO $pdo): array
     {
@@ -357,9 +360,10 @@ final class CatalogProcurementModel
         ')->fetchAll();
 
         return [
-            'purchases' => $purchases,
-            'vendors'   => $vendors,
-            'branches'  => $branches,
+            'purchases'    => $purchases,
+            'vendors'      => $vendors,
+            'branches'     => $branches,
+            'nextPoNumber' => self::nextPoNumber($pdo, date('Y-m-d')),
         ];
     }
 
@@ -370,10 +374,13 @@ final class CatalogProcurementModel
     public static function createPurchase(PDO $pdo, array $input, ?array $invoiceFile, int $userId): int
     {
         $defaultCurr  = \function_exists('base_currency') ? \base_currency() : 'BDT';
+        $purchaseDate = !empty($input['purchase_date']) ? (string)$input['purchase_date'] : date('Y-m-d');
         $poNumber     = trim((string)($input['po_number'] ?? ''));
+        if ($poNumber === '') {
+            $poNumber = self::nextPoNumber($pdo, $purchaseDate);
+        }
         $branchId     = (int)($input['branch_id'] ?? 0) ?: null;
         $vendorId     = (int)($input['vendor_id'] ?? 0) ?: null;
-        $purchaseDate = !empty($input['purchase_date']) ? (string)$input['purchase_date'] : date('Y-m-d');
         $totalAmount  = is_numeric($input['total_amount'] ?? null) ? (float)$input['total_amount'] : null;
         $currency     = strtoupper(trim((string)($input['currency'] ?? $defaultCurr))) ?: $defaultCurr;
         $notes        = trim((string)($input['notes'] ?? ''));
@@ -383,7 +390,7 @@ final class CatalogProcurementModel
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
         ');
         $stmt->execute([
-            $poNumber !== '' ? $poNumber : null,
+            $poNumber,
             $branchId,
             $vendorId,
             $purchaseDate,
@@ -402,8 +409,6 @@ final class CatalogProcurementModel
     }
 
     /**
-     * Update an existing purchase order and optionally attach/replace its invoice file.
-     *
      * @param array<string, mixed> $input
      * @param array<string, mixed>|null $invoiceFile
      */

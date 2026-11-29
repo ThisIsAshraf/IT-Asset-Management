@@ -1,5 +1,6 @@
 <?php
 $currPrefix = strtoupper(trim((string)($settings['org_id_prefix'] ?? 'NSG'))) ?: 'NSG';
+$currYear   = date('Y');
 ?>
 <div class="row g-4">
     <div class="col-12 col-lg-8">
@@ -16,15 +17,22 @@ $currPrefix = strtoupper(trim((string)($settings['org_id_prefix'] ?? 'NSG'))) ?:
                 </div>
                 <div class="card-body">
                     <div class="row g-3 mb-3">
-                        <div class="col-12 col-md-7">
+                        <div class="col-12 col-md-6">
                             <label class="form-label fw-semibold">Application Title</label>
                             <input class="form-control" name="app_name" value="<?= e($settings['app_name'] ?? 'NSG IT Assets') ?>" required>
                         </div>
-                        <div class="col-12 col-md-5">
-                            <label class="form-label fw-semibold">Global Asset &amp; Employee ID Prefix</label>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold">Global Organization ID &amp; Document Prefix</label>
                             <input class="form-control font-monospace text-uppercase" id="orgIdPrefixInput" name="org_id_prefix" maxlength="12" pattern="[A-Za-z0-9]+" value="<?= e($currPrefix) ?>" oninput="updateIdPrefixPreview(this.value)" required>
-                            <div class="form-text">
-                                Preview: <code id="assetTagPreview"><?= e($currPrefix) ?>-DHK-100001</code> &middot; <code id="empIdPreview"><?= e($currPrefix) ?>-HQ-GEN-001</code>
+                            <div class="form-text lh-base">
+                                Applies globally across Assets, Employees &amp; Procurement:<br>
+                                <code class="org-pfx-prev" data-tpl="{P}-DHK-100001"><?= e($currPrefix) ?>-DHK-100001</code> &middot;
+                                <code class="org-pfx-prev" data-tpl="{P}-HQ-GEN-001"><?= e($currPrefix) ?>-HQ-GEN-001</code> &middot;
+                                <code class="org-pfx-prev" data-tpl="{P}-RFQ-<?= $currYear ?>-0001"><?= e($currPrefix) ?>-RFQ-<?= $currYear ?>-0001</code> &middot;
+                                <code class="org-pfx-prev" data-tpl="{P}-WO-<?= $currYear ?>-0001"><?= e($currPrefix) ?>-WO-<?= $currYear ?>-0001</code> &middot;
+                                <code class="org-pfx-prev" data-tpl="{P}-PO-<?= $currYear ?>-0001"><?= e($currPrefix) ?>-PO-<?= $currYear ?>-0001</code> &middot;
+                                <code class="org-pfx-prev" data-tpl="{P}-REQ-<?= $currYear ?>-0001"><?= e($currPrefix) ?>-REQ-<?= $currYear ?>-0001</code> &middot;
+                                <code class="org-pfx-prev" data-tpl="{P}-EXP-<?= $currYear ?>-0001"><?= e($currPrefix) ?>-EXP-<?= $currYear ?>-0001</code>
                             </div>
                         </div>
                     </div>
@@ -134,7 +142,8 @@ $currPrefix = strtoupper(trim((string)($settings['org_id_prefix'] ?? 'NSG'))) ?:
 <script>
     function updateIdPrefixPreview(val) {
         const clean = (val || '').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'NSG';
-        document.getElementById('assetTagPreview').textContent = clean + '-DHK-100001';
-        document.getElementById('empIdPreview').textContent = clean + '-HQ-GEN-001';
+        document.querySelectorAll('.org-pfx-prev').forEach(el => {
+            el.textContent = (el.dataset.tpl || '').replace('{P}', clean);
+        });
     }
 </script>

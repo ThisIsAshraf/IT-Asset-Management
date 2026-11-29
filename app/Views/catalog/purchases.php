@@ -3,11 +3,13 @@
 /** @var array<int, array<string, mixed>> $purchases */
 /** @var array<int, array<string, mixed>> $vendors */
 /** @var array<int, array<string, mixed>> $branches */
-$purchases  = $purchases ?? [];
-$vendors    = $vendors ?? [];
-$branches   = $branches ?? [];
-$baseCurr   = function_exists('base_currency') ? base_currency() : 'BDT';
-$currencies = function_exists('currency_rates') ? array_keys(currency_rates()) : [$baseCurr];
+/** @var string $nextPoNumber */
+$purchases    = $purchases ?? [];
+$vendors      = $vendors ?? [];
+$branches     = $branches ?? [];
+$nextPoNumber = $nextPoNumber ?? (\App\Controllers\SettingsController::getIdPrefix() . '-PO-' . date('Y') . '-0001');
+$baseCurr     = function_exists('base_currency') ? base_currency() : 'BDT';
+$currencies   = function_exists('currency_rates') ? array_keys(currency_rates()) : [$baseCurr];
 foreach ($branches as $br) {
     $bIso = strtoupper(trim((string)($br['currency_code'] ?? '')));
     if ($bIso !== '' && !in_array($bIso, $currencies, true)) {
@@ -27,7 +29,7 @@ if (!in_array($baseCurr, $currencies, true)) {
                     <?= csrf_field() ?>
                     <div class="mb-3">
                         <label class="form-label">PO / Invoice Number</label>
-                        <input class="form-control font-monospace" name="po_number" placeholder="e.g. PO-2026-089">
+                        <input class="form-control font-monospace fw-bold" name="po_number" value="<?= e($nextPoNumber) ?>" placeholder="<?= e($nextPoNumber) ?>">
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Office / Branch</label>
