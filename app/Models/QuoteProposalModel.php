@@ -16,6 +16,7 @@ final class QuoteProposalModel
 {
     /**
      * Gather workspace data for Vendor Quote Comparisons.
+     * Only loads $activeProposal when explicitly requested via ?id=X so the directory stays compact.
      *
      * @return array<string, mixed>
      */
@@ -70,19 +71,7 @@ final class QuoteProposalModel
             }
         }
 
-        // Default selection prioritizes active (draft/sent) proposals; completed/approved ones stay folded unless explicitly opened
-        $selectedId = 0;
-        if ($activeId !== null && $activeId > 0) {
-            $selectedId = $activeId;
-        } else {
-            foreach ($proposals as $pr) {
-                if (in_array((string)$pr['status'], ['draft', 'sent'], true)) {
-                    $selectedId = (int)$pr['id'];
-                    break;
-                }
-            }
-        }
-
+        $selectedId      = ($activeId !== null && $activeId > 0) ? $activeId : 0;
         $activeProposal  = $selectedId > 0 ? self::findProposalWithItems($pdo, $selectedId) : null;
         $editingProposal = ($editId !== null && $editId > 0) ? self::findProposalWithItems($pdo, $editId) : null;
 
@@ -290,15 +279,15 @@ final class QuoteProposalModel
             if ($model === '' && $vName === '') {
                 continue;
             }
-            $grp       = trim((string)($groups[$idx] ?? 'Laptop')) ?: 'Laptop';
-            $isLaptop  = (stripos($grp, 'laptop') !== false);
-            $url       = trim((string)($urls[$idx] ?? ''));
-            $cpu       = trim((string)($cpus[$idx] ?? ''));
-            $ram       = trim((string)($rams[$idx] ?? ''));
-            $storage   = trim((string)($storages[$idx] ?? ''));
-            $display   = trim((string)($displays[$idx] ?? ''));
-            $lan       = trim((string)($lanPorts[$idx] ?? ''));
-            $genSpec   = trim((string)($specsGen[$idx] ?? ''));
+            $grp      = trim((string)($groups[$idx] ?? 'Laptop')) ?: 'Laptop';
+            $isLaptop = (stripos($grp, 'laptop') !== false);
+            $url      = trim((string)($urls[$idx] ?? ''));
+            $cpu      = trim((string)($cpus[$idx] ?? ''));
+            $ram      = trim((string)($rams[$idx] ?? ''));
+            $storage  = trim((string)($storages[$idx] ?? ''));
+            $display  = trim((string)($displays[$idx] ?? ''));
+            $lan      = trim((string)($lanPorts[$idx] ?? ''));
+            $genSpec  = trim((string)($specsGen[$idx] ?? ''));
 
             $rowExtras = [];
             foreach ($cleanExtraHeaders as $cIdx => $colTitle) {
@@ -340,20 +329,20 @@ final class QuoteProposalModel
             $totalHq    = $isSameCurr ? $totalLocal : round($totalLocal / $rate, 2);
 
             $cleanItems[] = [
-                'item_group'       => $grp,
-                'vendor_id'        => $vid,
-                'vendor_name'      => $vName !== '' ? $vName : 'Vendor',
-                'model_name'       => $model !== '' ? $model : 'Item Option',
-                'product_url'      => $url !== '' ? $url : null,
-                'specs_summary'    => $specSummary !== '' ? $specSummary : null,
+                'item_group'        => $grp,
+                'vendor_id'         => $vid,
+                'vendor_name'       => $vName !== '' ? $vName : 'Vendor',
+                'model_name'        => $model !== '' ? $model : 'Item Option',
+                'product_url'       => $url !== '' ? $url : null,
+                'specs_summary'     => $specSummary !== '' ? $specSummary : null,
                 'spec_details_json' => json_encode($specDetails, JSON_UNESCAPED_UNICODE),
-                'quantity'         => $qty,
-                'unit_price_local' => $unitLocal,
-                'unit_price_hq'    => $unitHq,
-                'total_local'      => $totalLocal,
-                'total_hq'         => $totalHq,
-                'is_recommended'   => !empty($recs[$idx]) ? 1 : 0,
-                'is_approved'      => !empty($apps[$idx]) ? 1 : 0,
+                'quantity'          => $qty,
+                'unit_price_local'  => $unitLocal,
+                'unit_price_hq'     => $unitHq,
+                'total_local'       => $totalLocal,
+                'total_hq'          => $totalHq,
+                'is_recommended'    => !empty($recs[$idx]) ? 1 : 0,
+                'is_approved'       => !empty($apps[$idx]) ? 1 : 0,
             ];
         }
 
