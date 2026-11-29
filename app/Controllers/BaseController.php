@@ -8,7 +8,7 @@ use PDO;
 
 /**
  * BaseController
- * 
+ *
  * Core foundation class for all domain controllers in NSG IT Asset Management.
  * Centralizes database access, authentication guards, view rendering, and JSON API responses
  * to eliminate repetitive boilerplate across modular controllers.
@@ -42,7 +42,7 @@ abstract class BaseController
 
     /**
      * Enforce role-based access control (RBAC) for restricted actions.
-     * 
+     *
      * @param array<string> $roles Allowed role names (e.g., ['Super Admin', 'IT Administrator'])
      */
     protected static function requireRoles(array $roles): void
@@ -51,12 +51,17 @@ abstract class BaseController
     }
 
     /**
-     * Render a view template wrapped inside the main application layout (`app/Views/layout.php`).
-     * 
-     * @param string $viewPath Relative path inside app/Views/ without .php (e.g., 'assets/detail')
-     * @param array $data Associative array of variables extracted into the view scope
-     * @param string $pageTitle Browser/Header title for the layout
+     * Enforce granular permission check backed by `permissions` & `role_permissions`.
      */
+    protected static function requirePermission(string $permissionKey): void
+    {
+        Auth::requireLogin();
+        if (!Auth::can($permissionKey)) {
+            http_response_code(403);
+            exit('Access denied: missing permission [' . htmlspecialchars($permissionKey) . ']');
+        }
+    }
+
     /**
      * Render a view template wrapped inside the main application layout (`app/Views/layout.php`).
      *

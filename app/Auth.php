@@ -2,6 +2,8 @@
 
 namespace App;
 
+use App\Services\PermissionService;
+
 final class Auth
 {
     public static function start(): void
@@ -40,6 +42,33 @@ final class Auth
         }
     }
 
+    public static function can(string $permissionKey): bool
+    {
+        $u = self::user();
+        if (!$u) {
+            return false;
+        }
+
+        $roleName = (string)($u['role'] ?? '');
+        if ($roleName === 'Super Admin') {
+            return true;
+        }
+
+        $pdo    = Database::pdo();
+        $roleId = (int)($u['role_id'] ?? 0);
+
+        if ($roleId <= 0 && !empty($u['id'])) {
+            $stmt = $pdo->prepare('SELECT role_id FROM users WHERE id = ? LIMIT 1');
+            $stmt->execute([(int)$u['id']]);
+            $roleId = (int)$stmt->fetchColumn();
+            if ($roleId > 0) {
+                $_SESSION['user']['role_id'] = $roleId;
+            }
+        }
+
+        return PermissionService::roleHasPermission($pdo, $roleId, $roleName, $permissionKey);
+    }
+
     public static function login(string $email, string $password): bool
     {
         $s = Database::pdo()->prepare('SELECT u.*, r.name AS role FROM users u JOIN roles r ON r.id = u.role_id WHERE u.email = ? AND u.is_active = 1 LIMIT 1');
@@ -49,7 +78,13 @@ final class Auth
             return false;
         }
         session_regenerate_id(true);
-        $_SESSION['user'] = ['id' => $u['id'], 'name' => $u['name'], 'email' => $u['email'], 'role' => $u['role']];
+        $_SESSION['user'] = [
+            'id'      => $u['id'],
+            'name'    => $u['name'],
+            'email'   => $u['email'],
+            'role_id' => (int)$u['role_id'],
+            'role'    => $u['role'],
+        ];
         return true;
     }
 
@@ -76,10 +111,11 @@ final class Auth
 
         session_regenerate_id(true);
         $_SESSION['user'] = [
-            'id'    => $u['id'],
-            'name'  => $u['name'],
-            'email' => $u['email'],
-            'role'  => $u['role'],
+            'id'      => $u['id'],
+            'name'    => $u['name'],
+            'email'   => $u['email'],
+            'role_id' => (int)$u['role_id'],
+            'role'    => $u['role'],
         ];
         return $_SESSION['user'];
     }

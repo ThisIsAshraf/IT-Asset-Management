@@ -139,6 +139,10 @@ final class Router
         'user-create'                    => [OrganizationController::class, 'createUser'],
         'user-toggle'                    => [OrganizationController::class, 'toggleUser'],
         'user-reset-password'            => [OrganizationController::class, 'resetUserPassword'],
+        'user-role-create'               => [OrganizationController::class, 'createRole'],
+        'user-role-rename'               => [OrganizationController::class, 'renameRole'],
+        'user-role-delete'               => [OrganizationController::class, 'deleteRole'],
+        'user-role-permissions-save'     => [OrganizationController::class, 'saveRolePermissions'],
 
         // Organization & Directory
         'branch-create'                  => [OrganizationController::class, 'createBranch'],

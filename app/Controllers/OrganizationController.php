@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Models\OrganizationModel;
 use App\Router;
+use App\Services\PermissionService;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use Throwable;
@@ -491,6 +492,95 @@ final class OrganizationController extends BaseController
     }
 
     /**
+     * Create a new custom RBAC role (?page=user-role-create).
+     */
+    public static function createRole(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $roleName  = trim((string)($_POST['role_name'] ?? ''));
+        $presetKey = trim((string)($_POST['preset'] ?? 'readonly'));
+
+        try {
+            $newRoleId = PermissionService::createRole(self::db(), $roleName, $presetKey);
+            audit('create_role', 'role', $newRoleId, ['name' => $roleName, 'preset' => $presetKey]);
+            flash('success', "Custom role [{$roleName}] created. Fine-tune its permissions below.");
+            redirect(url('users', ['role_tab' => $newRoleId]) . '#rolePermissionsCard');
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to create role: ' . $e->getMessage());
+            redirect(url('users') . '#rolePermissionsCard');
+        }
+    }
+
+    /**
+     * Rename a custom RBAC role (?page=user-role-rename).
+     */
+    public static function renameRole(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $roleId  = (int)($_POST['role_id'] ?? 0);
+        $newName = trim((string)($_POST['role_name'] ?? ''));
+
+        try {
+            PermissionService::renameRole(self::db(), $roleId, $newName);
+            audit('rename_role', 'role', $roleId, ['name' => $newName]);
+            flash('success', "Role renamed to [{$newName}].");
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to rename role: ' . $e->getMessage());
+        }
+
+        redirect(url('users', ['role_tab' => $roleId]) . '#rolePermissionsCard');
+    }
+
+    /**
+     * Delete a custom RBAC role (?page=user-role-delete).
+     */
+    public static function deleteRole(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $roleId = (int)($_POST['role_id'] ?? 0);
+
+        try {
+            $deletedName = PermissionService::deleteRole(self::db(), $roleId);
+            audit('delete_role', 'role', $roleId, ['name' => $deletedName]);
+            flash('success', "Custom role [{$deletedName}] deleted.");
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to delete role: ' . $e->getMessage());
+        }
+
+        redirect(url('users') . '#rolePermissionsCard');
+    }
+
+    /**
+     * Save granular permission matrix for a role (?page=user-role-permissions-save).
+     */
+    public static function saveRolePermissions(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $roleId  = (int)($_POST['role_id'] ?? 0);
+        $permIds = is_array($_POST['permission_ids'] ?? null) ? $_POST['permission_ids'] : [];
+
+        if ($roleId <= 0) {
+            flash('danger', 'Invalid role selected.');
+            redirect(url('users'));
+            return;
+        }
+
+        try {
+            PermissionService::saveRolePermissions(self::db(), $roleId, $permIds);
+            audit('update_role_permissions', 'role', $roleId, ['permission_ids' => array_map('intval', $permIds)]);
+            flash('success', 'Role permissions updated and saved.');
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to update role permissions: ' . $e->getMessage());
+        }
+
+        redirect(url('users', ['role_tab' => $roleId]) . '#rolePermissionsCard');
+    }
+
+    /**
      * Activate or deactivate a portal user account (?page=user-toggle).
      */
     public static function toggleUser(): void
@@ -775,15 +865,38 @@ final class OrganizationController extends BaseController
     }
 
     /**
-     * Render User & Access Management (?page=users).
+     * Render User & Access Management with paginated users and Role Permission Matrix (?page=users).
      */
     public static function usersView(): void
     {
         self::requireRoles(['Super Admin']);
+        $pdo = self::db();
 
-        $data        = OrganizationModel::getUsersAndRoles(self::db());
-        $data['uid'] = self::userId();
+        $data              = OrganizationModel::getUsersAndRoles($pdo);
+        $allUsers          = $data['users'];
+        $totalUsers        = count($allUsers);
+        $perPage           = max(10, min(100, (int)($_GET['per_page'] ?? 10)));
+        $totalPages        = max(1, (int)ceil($totalUsers / $perPage));
+        $currentPage       = max(1, min($totalPages, (int)($_GET['p'] ?? 1)));
+        $offset            = ($currentPage - 1) * $perPage;
+        $paginatedUsers    = array_slice($allUsers, $offset, $perPage);
+        $permissions       = PermissionService::allPermissions($pdo);
+        $rolePermissionMap = PermissionService::rolePermissionMap($pdo);
+        $rolePresets       = PermissionService::presets();
+        $activeRoleTab     = (int)($_GET['role_tab'] ?? ($data['roles'][1]['id'] ?? ($data['roles'][0]['id'] ?? 1)));
 
-        self::view('organization/users', $data, 'User & Access Management');
+        self::view('organization/users', [
+            'users'             => $paginatedUsers,
+            'totalUsers'        => $totalUsers,
+            'currentPage'       => $currentPage,
+            'perPage'           => $perPage,
+            'totalPages'        => $totalPages,
+            'roles'             => $data['roles'],
+            'permissions'       => $permissions,
+            'rolePermissionMap' => $rolePermissionMap,
+            'rolePresets'       => $rolePresets,
+            'activeRoleTab'     => $activeRoleTab,
+            'uid'               => self::userId(),
+        ], 'User & Access Management');
     }
 }
