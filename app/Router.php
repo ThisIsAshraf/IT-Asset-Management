@@ -108,6 +108,7 @@ final class Router
         'audit-logs'                => [DashboardReportController::class, 'auditLogsView'],
         'settings'                  => [SettingsController::class, 'index'],
         'settings-backup-download'  => [SettingsController::class, 'downloadBackup'],
+        'settings-api-logs-csv'     => [SettingsController::class, 'exportApiLogsCsv'],
         'allocation-forms'          => [AllocationController::class, 'index'],
         'allocation-pdf'            => [AllocationController::class, 'downloadPdf'],
     ];
@@ -209,6 +210,7 @@ final class Router
         'settings-api-toggle'            => [SettingsController::class, 'toggleApiKey'],
         'settings-api-update'            => [SettingsController::class, 'updateApiKey'],
         'settings-api-delete'            => [SettingsController::class, 'deleteApiKey'],
+        'settings-api-logs-clear'        => [SettingsController::class, 'clearApiLogs'],
         'audit-logs-clear'               => [DashboardReportController::class, 'clearAuditLogs'],
     ];
 

@@ -122,21 +122,68 @@ final class ApiKeyService
         ')->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    public static function countLogs(PDO $pdo): int
+    {
+        return (int)$pdo->query('SELECT COUNT(*) FROM api_request_logs')->fetchColumn();
+    }
+
     /**
      * @return array<int, array<string, mixed>>
      */
-    public static function recentLogs(PDO $pdo, int $limit = 40): array
+    public static function paginatedLogs(PDO $pdo, int $page = 1, int $perPage = 20): array
     {
+        $safePage    = max(1, $page);
+        $safePerPage = max(5, min(200, $perPage));
+        $offset      = ($safePage - 1) * $safePerPage;
+
         $stmt = $pdo->prepare('
             SELECT l.*, k.name AS key_name, k.key_prefix
             FROM api_request_logs l
             LEFT JOIN api_keys k ON k.id = l.api_key_id
             ORDER BY l.id DESC
-            LIMIT ?
+            LIMIT ? OFFSET ?
         ');
-        $stmt->bindValue(1, max(1, min(200, $limit)), PDO::PARAM_INT);
+        $stmt->bindValue(1, $safePerPage, PDO::PARAM_INT);
+        $stmt->bindValue(2, $offset, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function recentLogs(PDO $pdo, int $limit = 40): array
+    {
+        return self::paginatedLogs($pdo, 1, $limit);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function exportAllLogs(PDO $pdo): array
+    {
+        return $pdo->query('
+            SELECT l.id, l.api_key_id, k.name AS key_name, k.key_prefix,
+                   l.method, l.endpoint, l.status_code, l.ip_address,
+                   l.duration_ms, l.user_agent, l.created_at
+            FROM api_request_logs l
+            LEFT JOIN api_keys k ON k.id = l.api_key_id
+            ORDER BY l.id DESC
+        ')->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public static function clearLogs(PDO $pdo, int $olderThanDays = 0): int
+    {
+        if ($olderThanDays > 0) {
+            $stmt = $pdo->prepare('DELETE FROM api_request_logs WHERE created_at < (NOW() - INTERVAL ? DAY)');
+            $stmt->bindValue(1, $olderThanDays, PDO::PARAM_INT);
+            $stmt->execute();
+            return $stmt->rowCount();
+        }
+
+        $count = self::countLogs($pdo);
+        $pdo->exec('TRUNCATE TABLE api_request_logs');
+        return $count;
     }
 
     public static function toggleKey(PDO $pdo, int $id): void

@@ -249,29 +249,40 @@ final class SettingsController extends BaseController
         $baseCurrency  = self::getBaseCurrency();
         $currencyRates = self::getCurrencyRates();
 
-        $apiKeys   = [];
-        $apiLogs   = [];
-        $apiRoles  = [];
-        $apiScopes = \App\Api\ApiKeyService::availableScopes();
+        $apiKeys        = [];
+        $apiLogs        = [];
+        $apiLogsTotal   = 0;
+        $apiLogsPage    = max(1, (int)($_GET['log_page'] ?? 1));
+        $apiLogsPerPage = max(10, min(100, (int)($_GET['log_per_page'] ?? 20)));
+        $apiRoles       = [];
+        $apiScopes      = \App\Api\ApiKeyService::availableScopes();
 
         try {
-            $apiRoles  = $pdo->query('SELECT id, name FROM roles ORDER BY id ASC')->fetchAll(\PDO::FETCH_ASSOC);
-            $apiKeys   = \App\Api\ApiKeyService::listKeys($pdo);
-            $apiLogs   = \App\Api\ApiKeyService::recentLogs($pdo, 40);
+            $apiRoles     = $pdo->query('SELECT id, name FROM roles ORDER BY id ASC')->fetchAll(\PDO::FETCH_ASSOC);
+            $apiKeys      = \App\Api\ApiKeyService::listKeys($pdo);
+            $apiLogsTotal = \App\Api\ApiKeyService::countLogs($pdo);
+            $maxPages     = max(1, (int)ceil($apiLogsTotal / $apiLogsPerPage));
+            if ($apiLogsPage > $maxPages) {
+                $apiLogsPage = $maxPages;
+            }
+            $apiLogs = \App\Api\ApiKeyService::paginatedLogs($pdo, $apiLogsPage, $apiLogsPerPage);
         } catch (Throwable) {
         }
 
         self::view('settings/index', [
-            'settings'      => $settings,
-            'baseCurrency'  => $baseCurrency,
-            'currencyRates' => $currencyRates,
-            'activeTab'     => $activeTab,
-            'tabs'          => self::TABS,
-            'backups'       => \App\Services\BackupService::listBackups(),
-            'apiKeys'       => $apiKeys,
-            'apiRoles'      => $apiRoles,
-            'apiScopes'     => $apiScopes,
-            'apiLogs'       => $apiLogs,
+            'settings'       => $settings,
+            'baseCurrency'   => $baseCurrency,
+            'currencyRates'  => $currencyRates,
+            'activeTab'      => $activeTab,
+            'tabs'           => self::TABS,
+            'backups'        => \App\Services\BackupService::listBackups(),
+            'apiKeys'        => $apiKeys,
+            'apiRoles'       => $apiRoles,
+            'apiScopes'      => $apiScopes,
+            'apiLogs'        => $apiLogs,
+            'apiLogsTotal'   => $apiLogsTotal,
+            'apiLogsPage'    => $apiLogsPage,
+            'apiLogsPerPage' => $apiLogsPerPage,
         ], 'Settings: ' . self::TABS[$activeTab]['label']);
     }
 
@@ -975,8 +986,78 @@ final class SettingsController extends BaseController
             if (function_exists('audit')) {
                 audit('delete_api_key', 'system', $id, []);
             }
-            flash('success', 'API key permanently deleted.');
+            flash('success', 'API key permanently deleted. Historical telemetry logs remain preserved for audit compliance.');
         }
+        redirect(url('settings', ['tab' => 'api']));
+    }
+
+    public static function exportApiLogsCsv(): void
+    {
+        self::requireRoles(['Super Admin']);
+        $rows = \App\Api\ApiKeyService::exportAllLogs(self::db());
+
+        if (function_exists('audit')) {
+            audit('export_api_logs_csv', 'system', null, ['rows' => count($rows)]);
+        }
+
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="api_telemetry_logs_' . date('Y-m-d_His') . '.csv"');
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF");
+        fputcsv($out, [
+            'Log ID',
+            'Timestamp (UTC)',
+            'API Key Name',
+            'Key Prefix',
+            'Key ID',
+            'HTTP Method',
+            'Endpoint',
+            'Status Code',
+            'Client IP',
+            'Duration (ms)',
+            'User Agent',
+        ]);
+
+        foreach ($rows as $r) {
+            $keyLabel = !empty($r['key_name'])
+                ? (string)$r['key_name']
+                : (!empty($r['api_key_id']) ? 'Deleted Key (#' . (int)$r['api_key_id'] . ')' : 'Unauthenticated');
+
+            fputcsv($out, [
+                $r['id'],
+                $r['created_at'],
+                $keyLabel,
+                $r['key_prefix'] ?? '',
+                $r['api_key_id'] ?? '',
+                $r['method'],
+                $r['endpoint'],
+                $r['status_code'],
+                $r['ip_address'] ?? '',
+                $r['duration_ms'] ?? 0,
+                $r['user_agent'] ?? '',
+            ]);
+        }
+
+        fclose($out);
+        exit;
+    }
+
+    public static function clearApiLogs(): void
+    {
+        self::requireRoles(['Super Admin']);
+        $days    = max(0, (int)($_POST['older_than_days'] ?? 0));
+        $deleted = \App\Api\ApiKeyService::clearLogs(self::db(), $days);
+
+        if (function_exists('audit')) {
+            audit('clear_api_logs', 'system', null, ['older_than_days' => $days, 'deleted_rows' => $deleted]);
+        }
+
+        $msg = $days > 0
+            ? "Pruned {$deleted} API telemetry log(s) older than {$days} day(s)."
+            : "Cleared all {$deleted} API telemetry log(s).";
+        flash('success', $msg);
         redirect(url('settings', ['tab' => 'api']));
     }
 

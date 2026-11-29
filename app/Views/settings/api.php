@@ -4,11 +4,18 @@
 /** @var array<int, array<string, mixed>> $apiRoles */
 /** @var array<string, string> $apiScopes */
 /** @var array<int, array<string, mixed>> $apiLogs */
+/** @var int $apiLogsTotal */
+/** @var int $apiLogsPage */
+/** @var int $apiLogsPerPage */
 
-$apiKeys   = $apiKeys ?? [];
-$apiRoles  = $apiRoles ?? [];
-$apiScopes = $apiScopes ?? [];
-$apiLogs   = $apiLogs ?? [];
+$apiKeys        = $apiKeys ?? [];
+$apiRoles       = $apiRoles ?? [];
+$apiScopes      = $apiScopes ?? [];
+$apiLogs        = $apiLogs ?? [];
+$apiLogsTotal   = (int)($apiLogsTotal ?? count($apiLogs));
+$apiLogsPage    = max(1, (int)($apiLogsPage ?? 1));
+$apiLogsPerPage = max(10, (int)($apiLogsPerPage ?? 20));
+$apiLogsPages   = max(1, (int)ceil($apiLogsTotal / $apiLogsPerPage));
 
 $newPlainKey = $_SESSION['new_api_plain_key'] ?? null;
 $newKeyName  = $_SESSION['new_api_key_name'] ?? '';
@@ -133,7 +140,7 @@ $apiBaseUrl = "{$scheme}://{$host}{$scriptDir}/api/v1";
         </div>
     </div>
 
-    <!-- Right Column: Active API Keys & Recent Request Audit Log -->
+    <!-- Right Column: Active API Keys & Paginated Request Audit Log -->
     <div class="col-lg-7">
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
@@ -192,7 +199,7 @@ $apiBaseUrl = "{$scheme}://{$host}{$scriptDir}/api/v1";
                                                 <i class="bi <?= (int)$k['is_active'] === 1 ? 'bi-pause-circle' : 'bi-play-circle' ?>"></i>
                                             </button>
                                         </form>
-                                        <form method="post" action="<?= e(url('settings-api-delete')) ?>" class="d-inline" onsubmit="return confirm('Permanently delete API key <?= e($k['name']) ?>?');">
+                                        <form method="post" action="<?= e(url('settings-api-delete')) ?>" class="d-inline" onsubmit="return confirm('Permanently delete API key <?= e($k['name']) ?>? Historical telemetry logs will be preserved for audit compliance.');">
                                             <?= csrf_field() ?>
                                             <input type="hidden" name="id" value="<?= (int)$k['id'] ?>">
                                             <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Key">
@@ -208,13 +215,30 @@ $apiBaseUrl = "{$scheme}://{$host}{$scriptDir}/api/v1";
             </div>
         </div>
 
-        <!-- Recent API Telemetry Log -->
-        <div class="card shadow-sm">
-            <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-                <h6 class="mb-0 fw-bold"><i class="bi bi-activity text-primary me-1"></i> Recent API Request Telemetry</h6>
-                <span class="small text-secondary">Last <?= count($apiLogs) ?> calls</span>
+        <!-- Paginated API Request Telemetry Log + CSV Export & Retention Purge -->
+        <div class="card shadow-sm" id="apiTelemetryCard">
+            <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h6 class="mb-0 fw-bold"><i class="bi bi-activity text-primary me-1"></i> API Request Telemetry</h6>
+                    <div class="small text-secondary">
+                        <?= number_format($apiLogsTotal) ?> total logged call<?= $apiLogsTotal === 1 ? '' : 's' ?>
+                        <?php if ($apiLogsTotal > 0): ?>
+                            &bull; Page <?= $apiLogsPage ?> of <?= $apiLogsPages ?>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <?php if ($apiLogsTotal > 0): ?>
+                        <a href="<?= e(url('settings-api-logs-csv')) ?>" class="btn btn-sm btn-outline-success">
+                            <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export CSV
+                        </a>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#clearApiLogsModal">
+                            <i class="bi bi-trash3 me-1"></i> Clear Logs
+                        </button>
+                    <?php endif; ?>
+                </div>
             </div>
-            <div class="table-responsive" style="max-height: 300px;">
+            <div class="table-responsive">
                 <table class="table table-sm table-hover align-middle mb-0 small">
                     <thead class="table-light">
                         <tr>
@@ -228,15 +252,28 @@ $apiBaseUrl = "{$scheme}://{$host}{$scriptDir}/api/v1";
                     <tbody>
                         <?php if (empty($apiLogs)): ?>
                             <tr>
-                                <td colspan="5" class="text-center text-secondary py-3">No API requests logged yet.</td>
+                                <td colspan="5" class="text-center text-secondary py-4">No API requests logged yet.</td>
                             </tr>
                         <?php else: ?>
                             <?php foreach ($apiLogs as $lg): ?>
-                                <?php $sc = (int)$lg['status_code']; ?>
+                                <?php
+                                $sc    = (int)$lg['status_code'];
+                                $keyId = isset($lg['api_key_id']) && $lg['api_key_id'] !== null ? (int)$lg['api_key_id'] : 0;
+                                ?>
                                 <tr>
                                     <td class="text-nowrap text-secondary"><?= e(format_dt($lg['created_at'])) ?></td>
-                                    <td class="text-nowrap"><?= e((string)($lg['key_name'] ?? 'Unauthenticated')) ?></td>
-                                    <td class="font-monospace"><strong><?= e($lg['method']) ?></strong> <?= e($lg['endpoint']) ?></td>
+                                    <td class="text-nowrap">
+                                        <?php if (!empty($lg['key_name'])): ?>
+                                            <span class="fw-medium"><?= e((string)$lg['key_name']) ?></span>
+                                        <?php elseif ($keyId > 0): ?>
+                                            <span class="text-muted fst-italic" title="Historical log from deleted API key #<?= $keyId ?>">Deleted Key (#<?= $keyId ?>)</span>
+                                        <?php else: ?>
+                                            <span class="text-secondary">Unauthenticated</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td class="font-monospace" style="max-width: 260px; overflow-x: auto;">
+                                        <strong><?= e($lg['method']) ?></strong> <?= e($lg['endpoint']) ?>
+                                    </td>
                                     <td>
                                         <span class="badge <?= $sc < 300 ? 'bg-success' : ($sc < 500 ? 'bg-warning text-dark' : 'bg-danger') ?>"><?= $sc ?></span>
                                     </td>
@@ -247,6 +284,64 @@ $apiBaseUrl = "{$scheme}://{$host}{$scriptDir}/api/v1";
                     </tbody>
                 </table>
             </div>
+
+            <?php if ($apiLogsPages > 1): ?>
+                <div class="card-footer bg-white py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="small text-secondary">
+                        Showing <?= (($apiLogsPage - 1) * $apiLogsPerPage) + 1 ?>–<?= min($apiLogsTotal, $apiLogsPage * $apiLogsPerPage) ?> of <?= number_format($apiLogsTotal) ?>
+                    </div>
+                    <nav aria-label="API telemetry pagination">
+                        <ul class="pagination pagination-sm mb-0">
+                            <li class="page-item <?= $apiLogsPage <= 1 ? 'disabled' : '' ?>">
+                                <a class="page-link" href="<?= e(url('settings', ['tab' => 'api', 'log_page' => max(1, $apiLogsPage - 1)])) ?>#apiTelemetryCard">&laquo; Prev</a>
+                            </li>
+                            <?php
+                            $startP = max(1, $apiLogsPage - 2);
+                            $endP   = min($apiLogsPages, $apiLogsPage + 2);
+                            for ($p = $startP; $p <= $endP; $p++):
+                            ?>
+                                <li class="page-item <?= $p === $apiLogsPage ? 'active' : '' ?>">
+                                    <a class="page-link" href="<?= e(url('settings', ['tab' => 'api', 'log_page' => $p])) ?>#apiTelemetryCard"><?= $p ?></a>
+                                </li>
+                            <?php endfor; ?>
+                            <li class="page-item <?= $apiLogsPage >= $apiLogsPages ? 'disabled' : '' ?>">
+                                <a class="page-link" href="<?= e(url('settings', ['tab' => 'api', 'log_page' => min($apiLogsPages, $apiLogsPage + 1)])) ?>#apiTelemetryCard">Next &raquo;</a>
+                            </li>
+                        </ul>
+                    </nav>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<!-- Clear / Prune Telemetry Logs Modal -->
+<div class="modal fade api-rbac-modal" id="clearApiLogsModal" tabindex="-1" aria-labelledby="clearApiLogsLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bg-white shadow">
+            <form method="post" action="<?= e(url('settings-api-logs-clear')) ?>">
+                <?= csrf_field() ?>
+                <div class="modal-header">
+                    <h6 class="modal-title fw-bold" id="clearApiLogsLabel"><i class="bi bi-trash3 text-danger me-1"></i> Prune or Clear API Telemetry Logs</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-secondary mb-3">
+                        API telemetry logs are preserved even after keys are deleted so you maintain a complete audit trail. Tip: export a CSV backup before purging.
+                    </p>
+                    <label class="form-label small fw-semibold" for="logRetentionSelect">Retention Action</label>
+                    <select class="form-select" id="logRetentionSelect" name="older_than_days">
+                        <option value="90">Delete logs older than 90 days</option>
+                        <option value="30">Delete logs older than 30 days</option>
+                        <option value="7">Delete logs older than 7 days</option>
+                        <option value="0">Delete ALL telemetry logs (Reset table)</option>
+                    </select>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger">Confirm Purge</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
