@@ -148,6 +148,7 @@ final class Router
         'vendor-delete'                  => [CatalogProcurementController::class, 'deleteVendor'],
         'quote-proposal-save'            => [QuoteProposalController::class, 'save'],
         'quote-proposal-approve'         => [QuoteProposalController::class, 'approveInternal'],
+        'quote-proposal-reopen'          => [QuoteProposalController::class, 'reopen'],
         'quote-proposal-convert'         => [QuoteProposalController::class, 'convert'],
         'quote-proposal-send-email'      => [QuoteProposalController::class, 'sendEmail'],
         'quote-proposal-delete'          => [QuoteProposalController::class, 'delete'],
@@ -216,13 +217,11 @@ final class Router
         verify_csrf();
         $page = (string)($_GET['page'] ?? 'dashboard');
 
-        // 1. Handle POST submissions
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             self::handlePost($page);
             return;
         }
 
-        // 2. Handle direct service download endpoints
         if ($page === 'export-csv') {
             Auth::requireLogin();
             Exports::csv();
@@ -248,14 +247,12 @@ final class Router
             return;
         }
 
-        // 3. Dispatch mapped GET controller actions
         if (isset(self::GET_ROUTES[$page])) {
             [$controller, $method] = self::GET_ROUTES[$page];
             $controller::$method();
             return;
         }
 
-        // 4. Fallback 404 for unknown routes
         Auth::requireLogin();
         http_response_code(404);
         self::layout('Not Found', static fn() => print('<div class="alert alert-warning">The requested page does not exist.</div>'));

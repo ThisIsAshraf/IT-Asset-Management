@@ -11,12 +11,6 @@ use Dompdf\Dompdf;
 use Dompdf\Options;
 use Throwable;
 
-/**
- * QuoteProposalController
- *
- * Manages Vendor Quote Comparison matrices, internal & public Boss/Management approval links,
- * A4 printable/PDF comparison sheets, and 1-click conversion into Vendor Work Orders & Accounts Forms.
- */
 final class QuoteProposalController extends BaseController
 {
     public static function index(): void
@@ -66,12 +60,38 @@ final class QuoteProposalController extends BaseController
                 $itemIds,
                 $approver,
                 $remarks,
-                $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'
+                $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
+                'Internal Portal'
             );
             audit('approve_quote_proposal', 'quote_proposal', $id, ['approved_by' => $approver, 'items' => count($itemIds)]);
-            flash('success', 'Selected vendor options approved! You can now convert them into Vendor Work Orders & Accounts Forms.');
+            flash('success', 'Selected vendor options approved & locked! Convert them into Vendor Work Orders & Accounts Forms below.');
         } catch (Throwable $e) {
             flash('danger', $e->getMessage());
+        }
+
+        redirect(url('quote-proposals', ['id' => $id]));
+    }
+
+    public static function reopen(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $id        = (int)($_POST['proposal_id'] ?? 0);
+        $reason    = trim((string)($_POST['reopen_reason'] ?? ''));
+        $adminName = (string)(Auth::user()['name'] ?? 'IT Administrator');
+
+        try {
+            QuoteProposalModel::reopenForReapproval(
+                self::db(),
+                $id,
+                $adminName,
+                $reason,
+                $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'
+            );
+            audit('reopen_quote_proposal', 'quote_proposal', $id, ['reason' => $reason]);
+            flash('success', 'Approval link unlocked and a fresh security URL has been generated. You can now email the updated link.');
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to reopen approval link: ' . $e->getMessage());
         }
 
         redirect(url('quote-proposals', ['id' => $id]));
@@ -222,7 +242,7 @@ final class QuoteProposalController extends BaseController
 
         if (!$prop) {
             http_response_code(404);
-            echo '<div style="font-family:sans-serif;padding:40px;text-align:center;"><h3>Invalid or Expired Quote Approval Link</h3></div>';
+            echo '<div style="font-family:sans-serif;padding:40px;text-align:center;"><h3>Invalid or Expired Quote Approval Link</h3><p>If a new approval link was generated, please use the latest email link.</p></div>';
             return;
         }
 
@@ -238,7 +258,13 @@ final class QuoteProposalController extends BaseController
 
         if (!$prop) {
             http_response_code(404);
-            exit('Invalid proposal token.');
+            exit('Invalid or expired proposal token.');
+        }
+
+        if ((int)($prop['approval_locked'] ?? 0) === 1) {
+            flash('warning', 'This approval link has already been submitted and locked. Please request IT Procurement to resend a new approval URL to make changes.');
+            redirect(url('approve-quotes', ['token' => $token]));
+            return;
         }
 
         $itemIds  = is_array($_POST['approved_item_ids'] ?? null) ? $_POST['approved_item_ids'] : [];
@@ -258,7 +284,8 @@ final class QuoteProposalController extends BaseController
                 $itemIds,
                 $approver,
                 $remarks,
-                $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'
+                $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
+                'Public Approval Link'
             );
             if (function_exists('audit')) {
                 audit('public_approve_quote_proposal', 'quote_proposal', (int)$prop['id'], [
@@ -266,7 +293,7 @@ final class QuoteProposalController extends BaseController
                     'items'       => count($itemIds),
                 ]);
             }
-            flash('success', 'Thank you! Your approved vendor selections have been recorded.');
+            flash('success', 'Thank you! Your approved vendor selections have been recorded and locked.');
         } catch (Throwable $e) {
             flash('danger', $e->getMessage());
         }

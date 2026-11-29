@@ -70,9 +70,18 @@ final class QuoteProposalModel
             }
         }
 
-        $selectedId = ($activeId !== null && $activeId > 0)
-            ? $activeId
-            : (!empty($proposals) ? (int)$proposals[0]['id'] : 0);
+        // Default selection prioritizes active (draft/sent) proposals; completed/approved ones stay folded unless explicitly opened
+        $selectedId = 0;
+        if ($activeId !== null && $activeId > 0) {
+            $selectedId = $activeId;
+        } else {
+            foreach ($proposals as $pr) {
+                if (in_array((string)$pr['status'], ['draft', 'sent'], true)) {
+                    $selectedId = (int)$pr['id'];
+                    break;
+                }
+            }
+        }
 
         $activeProposal  = $selectedId > 0 ? self::findProposalWithItems($pdo, $selectedId) : null;
         $editingProposal = ($editId !== null && $editId > 0) ? self::findProposalWithItems($pdo, $editId) : null;
@@ -141,11 +150,29 @@ final class QuoteProposalModel
         $approvedList = [];
         $approvedLoc  = 0.0;
         $approvedHq   = 0.0;
+        $customCols   = [];
 
         foreach ($items as &$it) {
             $grp    = trim((string)($it['item_group'] ?? 'Hardware')) ?: 'Hardware';
             $uPrice = (float)$it['unit_price_local'];
             $it['is_lowest'] = ($uPrice > 0 && isset($groupMinPrice[$grp]) && abs($uPrice - $groupMinPrice[$grp]) < 0.01);
+
+            $details = [];
+            if (!empty($it['spec_details_json'])) {
+                $decoded = json_decode((string)$it['spec_details_json'], true);
+                if (is_array($decoded)) {
+                    $details = $decoded;
+                }
+            }
+            $it['spec_details'] = $details;
+            if (!empty($details['extra']) && is_array($details['extra'])) {
+                foreach (array_keys($details['extra']) as $colName) {
+                    if ($colName !== '' && !in_array($colName, $customCols, true)) {
+                        $customCols[] = $colName;
+                    }
+                }
+            }
+
             $grouped[$grp][] = $it;
 
             if ((int)$it['is_approved'] === 1) {
@@ -156,11 +183,21 @@ final class QuoteProposalModel
         }
         unset($it);
 
+        $history = [];
+        if (!empty($prop['approval_history_json'])) {
+            $decHist = json_decode((string)$prop['approval_history_json'], true);
+            if (is_array($decHist)) {
+                $history = $decHist;
+            }
+        }
+
         $prop['items']                = $items;
         $prop['grouped_items']        = $grouped;
         $prop['approved_items']       = $approvedList;
         $prop['approved_total_local'] = round($approvedLoc, 2);
         $prop['approved_total_hq']    = round($approvedHq, 2);
+        $prop['custom_spec_columns']  = $customCols;
+        $prop['approval_history']     = $history;
 
         return $prop;
     }
@@ -215,16 +252,31 @@ final class QuoteProposalModel
         $isSameCurr  = ($localCurrency === $targetCurrency);
         $rate        = $isSameCurr ? 1.0 : max(0.0001, (float)($post['conversion_rate'] ?? $defaultRate));
 
-        $groups  = is_array($post['item_group'] ?? null) ? $post['item_group'] : [];
-        $vIds    = is_array($post['item_vendor_id'] ?? null) ? $post['item_vendor_id'] : [];
-        $vNames  = is_array($post['item_vendor_name'] ?? null) ? $post['item_vendor_name'] : [];
-        $models  = is_array($post['item_model'] ?? null) ? $post['item_model'] : [];
-        $urls    = is_array($post['item_url'] ?? null) ? $post['item_url'] : [];
-        $specs   = is_array($post['item_specs'] ?? null) ? $post['item_specs'] : [];
-        $qtys    = is_array($post['item_qty'] ?? null) ? $post['item_qty'] : [];
-        $prices  = is_array($post['item_price'] ?? null) ? $post['item_price'] : [];
-        $recs    = is_array($post['item_recommended'] ?? null) ? $post['item_recommended'] : [];
-        $apps    = is_array($post['item_approved'] ?? null) ? $post['item_approved'] : [];
+        $groups    = is_array($post['item_group'] ?? null) ? $post['item_group'] : [];
+        $vIds      = is_array($post['item_vendor_id'] ?? null) ? $post['item_vendor_id'] : [];
+        $vNames    = is_array($post['item_vendor_name'] ?? null) ? $post['item_vendor_name'] : [];
+        $models    = is_array($post['item_model'] ?? null) ? $post['item_model'] : [];
+        $urls      = is_array($post['item_url'] ?? null) ? $post['item_url'] : [];
+        $specsGen  = is_array($post['item_specs'] ?? null) ? $post['item_specs'] : [];
+        $cpus      = is_array($post['item_cpu'] ?? null) ? $post['item_cpu'] : [];
+        $rams      = is_array($post['item_ram'] ?? null) ? $post['item_ram'] : [];
+        $storages  = is_array($post['item_storage'] ?? null) ? $post['item_storage'] : [];
+        $displays  = is_array($post['item_display'] ?? null) ? $post['item_display'] : [];
+        $lanPorts  = is_array($post['item_lan'] ?? null) ? $post['item_lan'] : [];
+        $extraCols = is_array($post['custom_spec_col'] ?? null) ? $post['custom_spec_col'] : [];
+        $extraVals = is_array($post['item_extra_spec'] ?? null) ? $post['item_extra_spec'] : [];
+        $qtys      = is_array($post['item_qty'] ?? null) ? $post['item_qty'] : [];
+        $prices    = is_array($post['item_price'] ?? null) ? $post['item_price'] : [];
+        $recs      = is_array($post['item_recommended'] ?? null) ? $post['item_recommended'] : [];
+        $apps      = is_array($post['item_approved'] ?? null) ? $post['item_approved'] : [];
+
+        $cleanExtraHeaders = [];
+        foreach ($extraCols as $cIdx => $cRaw) {
+            $cClean = trim((string)$cRaw);
+            if ($cClean !== '') {
+                $cleanExtraHeaders[$cIdx] = $cClean;
+            }
+        }
 
         $cleanItems = [];
         foreach ($models as $idx => $rawModel) {
@@ -238,9 +290,49 @@ final class QuoteProposalModel
             if ($model === '' && $vName === '') {
                 continue;
             }
-            $grp        = trim((string)($groups[$idx] ?? 'Hardware')) ?: 'Hardware';
-            $url        = trim((string)($urls[$idx] ?? ''));
-            $spec       = trim((string)($specs[$idx] ?? ''));
+            $grp       = trim((string)($groups[$idx] ?? 'Laptop')) ?: 'Laptop';
+            $isLaptop  = (stripos($grp, 'laptop') !== false);
+            $url       = trim((string)($urls[$idx] ?? ''));
+            $cpu       = trim((string)($cpus[$idx] ?? ''));
+            $ram       = trim((string)($rams[$idx] ?? ''));
+            $storage   = trim((string)($storages[$idx] ?? ''));
+            $display   = trim((string)($displays[$idx] ?? ''));
+            $lan       = trim((string)($lanPorts[$idx] ?? ''));
+            $genSpec   = trim((string)($specsGen[$idx] ?? ''));
+
+            $rowExtras = [];
+            foreach ($cleanExtraHeaders as $cIdx => $colTitle) {
+                $val = trim((string)($extraVals[$cIdx][$idx] ?? ''));
+                if ($val !== '') {
+                    $rowExtras[$colTitle] = $val;
+                }
+            }
+
+            $summaryParts = [];
+            if ($isLaptop) {
+                if ($cpu !== '') $summaryParts[] = 'CPU: ' . $cpu;
+                if ($ram !== '') $summaryParts[] = 'RAM: ' . $ram;
+                if ($storage !== '') $summaryParts[] = 'Storage: ' . $storage;
+                if ($display !== '') $summaryParts[] = 'Display: ' . $display;
+                if ($lan !== '') $summaryParts[] = 'LAN: ' . $lan;
+            } elseif ($genSpec !== '') {
+                $summaryParts[] = $genSpec;
+            }
+            foreach ($rowExtras as $k => $v) {
+                $summaryParts[] = "{$k}: {$v}";
+            }
+            $specSummary = implode(' | ', $summaryParts);
+
+            $specDetails = [
+                'cpu'     => $isLaptop ? $cpu : '',
+                'ram'     => $isLaptop ? $ram : '',
+                'storage' => $isLaptop ? $storage : '',
+                'display' => $isLaptop ? $display : '',
+                'lan'     => $isLaptop ? $lan : '',
+                'general' => !$isLaptop ? $genSpec : '',
+                'extra'   => $rowExtras,
+            ];
+
             $qty        = max(0.01, (float)($qtys[$idx] ?? 1));
             $unitLocal  = max(0.0, (float)($prices[$idx] ?? 0));
             $unitHq     = $isSameCurr ? $unitLocal : round($unitLocal / $rate, 2);
@@ -253,7 +345,8 @@ final class QuoteProposalModel
                 'vendor_name'      => $vName !== '' ? $vName : 'Vendor',
                 'model_name'       => $model !== '' ? $model : 'Item Option',
                 'product_url'      => $url !== '' ? $url : null,
-                'specs_summary'    => $spec !== '' ? $spec : null,
+                'specs_summary'    => $specSummary !== '' ? $specSummary : null,
+                'spec_details_json' => json_encode($specDetails, JSON_UNESCAPED_UNICODE),
                 'quantity'         => $qty,
                 'unit_price_local' => $unitLocal,
                 'unit_price_hq'    => $unitHq,
@@ -297,8 +390,8 @@ final class QuoteProposalModel
                     INSERT INTO quote_proposals (
                         proposal_number, title, branch_id, local_currency, target_currency,
                         conversion_rate, requested_by, department_name, notes, approval_token,
-                        status, created_by, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "draft", ?, NOW())
+                        status, approval_locked, created_by, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "draft", 0, ?, NOW())
                 ');
                 $ins->execute([
                     $proposalNo,
@@ -319,9 +412,9 @@ final class QuoteProposalModel
             $itemIns = $pdo->prepare('
                 INSERT INTO quote_proposal_items (
                     proposal_id, sort_order, item_group, vendor_id, vendor_name, model_name,
-                    product_url, specs_summary, quantity, unit_price_local, unit_price_hq,
+                    product_url, specs_summary, spec_details_json, quantity, unit_price_local, unit_price_hq,
                     total_local, total_hq, is_recommended, is_approved
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ');
             foreach ($cleanItems as $i => $it) {
                 $itemIns->execute([
@@ -333,6 +426,7 @@ final class QuoteProposalModel
                     $it['model_name'],
                     $it['product_url'],
                     $it['specs_summary'],
+                    $it['spec_details_json'],
                     $it['quantity'],
                     $it['unit_price_local'],
                     $it['unit_price_hq'],
@@ -354,7 +448,7 @@ final class QuoteProposalModel
     }
 
     /**
-     * Save Manager/Boss selection of approved items (either from internal portal or public approval link).
+     * Save Manager/Boss selection of approved items, lock the public link, and append to the approval audit log.
      *
      * @param array<int, int|string> $approvedItemIds
      */
@@ -364,12 +458,41 @@ final class QuoteProposalModel
         array $approvedItemIds,
         string $approverName,
         string $remarks,
-        string $ipAddress
+        string $ipAddress,
+        string $channel = 'Public Approval Link'
     ): void {
         $cleanIds = array_values(array_unique(array_filter(array_map('intval', $approvedItemIds), static fn($v) => $v > 0)));
         if (empty($cleanIds)) {
             throw new RuntimeException('Please select at least one vendor item option to approve.');
         }
+
+        $prop = self::findProposalWithItems($pdo, $proposalId);
+        if (!$prop) {
+            throw new RuntimeException('Quote proposal not found.');
+        }
+
+        if ($channel === 'Public Approval Link' && (int)($prop['approval_locked'] ?? 0) === 1) {
+            throw new RuntimeException('This approval link has already been submitted and locked. Request IT Procurement to regenerate and resend a new link if changes are needed.');
+        }
+
+        $selectedLabels = [];
+        foreach (($prop['items'] ?? []) as $it) {
+            if (in_array((int)$it['id'], $cleanIds, true)) {
+                $selectedLabels[] = $it['vendor_name'] . ': ' . $it['model_name'];
+            }
+        }
+
+        $history   = $prop['approval_history'] ?? [];
+        $actor     = trim($approverName) !== '' ? trim($approverName) : 'Management';
+        $history[] = [
+            'action'    => 'Approved & Locked',
+            'actor'     => $actor,
+            'channel'   => $channel,
+            'ip'        => $ipAddress,
+            'timestamp' => gmdate('Y-m-d H:i:s') . ' UTC',
+            'items'     => $selectedLabels,
+            'remarks'   => trim($remarks),
+        ];
 
         $pdo->beginTransaction();
         try {
@@ -383,16 +506,19 @@ final class QuoteProposalModel
             $updProp = $pdo->prepare('
                 UPDATE quote_proposals
                 SET status = "approved",
+                    approval_locked = 1,
                     approved_by_name = ?,
                     approved_at = NOW(),
                     approval_ip = ?,
-                    approval_remarks = ?
+                    approval_remarks = ?,
+                    approval_history_json = ?
                 WHERE id = ?
             ');
             $updProp->execute([
-                trim($approverName) !== '' ? trim($approverName) : 'Management',
+                $actor,
                 $ipAddress,
                 trim($remarks) !== '' ? trim($remarks) : null,
+                json_encode($history, JSON_UNESCAPED_UNICODE),
                 $proposalId,
             ]);
 
@@ -403,6 +529,46 @@ final class QuoteProposalModel
             }
             throw $e;
         }
+    }
+
+    /**
+     * Unlock a previously approved proposal, rotate its security token so old links cannot be reused,
+     * and log the reopen action in approval_history_json.
+     */
+    public static function reopenForReapproval(PDO $pdo, int $proposalId, string $adminName, string $reason, string $ipAddress): string
+    {
+        $prop = self::findProposalWithItems($pdo, $proposalId);
+        if (!$prop) {
+            throw new RuntimeException('Quote proposal not found.');
+        }
+
+        $newToken  = bin2hex(random_bytes(24));
+        $history   = $prop['approval_history'] ?? [];
+        $history[] = [
+            'action'    => 'Re-opened & New Link Generated',
+            'actor'     => $adminName !== '' ? $adminName : 'IT Administrator',
+            'channel'   => 'Internal Portal',
+            'ip'        => $ipAddress,
+            'timestamp' => gmdate('Y-m-d H:i:s') . ' UTC',
+            'items'     => [],
+            'remarks'   => trim($reason) !== '' ? trim($reason) : 'Unlocked for revised vendor selection',
+        ];
+
+        $upd = $pdo->prepare('
+            UPDATE quote_proposals
+            SET approval_token = ?,
+                approval_locked = 0,
+                status = "sent",
+                approval_history_json = ?
+            WHERE id = ?
+        ');
+        $upd->execute([
+            $newToken,
+            json_encode($history, JSON_UNESCAPED_UNICODE),
+            $proposalId,
+        ]);
+
+        return $newToken;
     }
 
     /**
@@ -441,7 +607,6 @@ final class QuoteProposalModel
 
         $pdo->beginTransaction();
         try {
-            // 1. Group approved items by Vendor and generate one Work Order per Vendor
             if ($createWorkOrders) {
                 $byVendor = [];
                 foreach ($approvedItems as $it) {
@@ -562,7 +727,6 @@ final class QuoteProposalModel
                 }
             }
 
-            // 2. Generate Accounts Requisition Form combining all approved items across vendors
             if ($createRequisition && empty($prop['generated_requisition_id'])) {
                 $reqNumber = RequisitionExpenseService::nextRequisitionNumber($pdo, $today);
                 $subLocal  = (float)$prop['approved_total_local'];
@@ -621,7 +785,6 @@ final class QuoteProposalModel
                     ->execute([$reqId, $proposalId]);
             }
 
-            // 3. Optionally Generate Expense Reimbursement Claim for Accounts
             if ($createExpenseClaim) {
                 $claimNo  = RequisitionExpenseService::nextExpenseNumber($pdo, $today);
                 $subLocal = (float)$prop['approved_total_local'];
