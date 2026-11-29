@@ -1,11 +1,12 @@
 # NSG IT Asset Management — REST API v1 Developer & Integration Guide
 
 **System:** Noor Staffing Group (NSG) IT Asset Management  
-**API Version:** `v1`  
-**Database Engine:** MariaDB (`nsg_asset_management`)  
+**API Version:** `v1` (`1.1.0`)  
+**Database Engine:** MariaDB (`nsg_asset_management`, 38 Tables)  
 **Environments:** Local Development (`Windows / XAMPP`) & Production (`AlmaLinux / Nginx / PHP-FPM`)  
-**Authentication:** Bearer API Key (`SHA-256` hashed, Role & Scope RBAC, Rate-Limited)  
-**Data Format:** JSON (`application/json`)
+**Authentication:** Bearer API Key (`SHA-256` hashed, Role & Scope RBAC, Sliding-Window Rate-Limited)  
+**Data Format:** JSON (`application/json`)  
+**OpenAPI Specification:** `GET /api/v1/openapi.json`
 
 ---
 
@@ -13,15 +14,15 @@
 
 1. [Architecture & Base URLs](#1-architecture--base-urls)
 2. [Authentication, RBAC & Security Controls](#2-authentication-rbac--security-controls)
-3. [Standard Response Envelopes & HTTP Status Codes](#3-standard-response-envelopes--http-status-codes)
+3. [Standard Response Envelopes, Headers & HTTP Status Codes](#3-standard-response-envelopes-headers--http-status-codes)
 4. [Pagination, Filtering & Date Formats](#4-pagination-filtering--date-formats)
 5. [Postman Environment & Collection Setup](#5-postman-environment--collection-setup)
 6. [Complete Endpoint Reference](#6-complete-endpoint-reference)
-   - [6.1 System Health](#61-system-health)
+   - [6.1 System Health & OpenAPI Spec](#61-system-health--openapi-spec)
    - [6.2 Assets (`/assets`)](#62-assets-assets)
    - [6.3 Assignments & Custody (`/assignments`)](#63-assignments--custody-assignments)
    - [6.4 Employees, Branches & Departments (`/employees`, `/branches`, `/departments`)](#64-employees-branches--departments-employees-branches-departments)
-   - [6.5 Procurement, Vendors & Categories (`/purchases`, `/vendors`, `/categories`)](#65-procurement-vendors--categories-purchases-vendors-categories)
+   - [6.5 Procurement, Quote Comparisons, Work Orders, Requisitions, Expenses & Categories](#65-procurement-quote-comparisons-work-orders-requisitions-expenses--categories)
    - [6.6 Executive Reports & KPIs (`/reports/summary`)](#66-executive-reports--kpis-reportssummary)
 7. [cURL Quick-Reference Examples](#7-curl-quick-reference-examples)
 8. [Server Routing & Troubleshooting](#8-server-routing--troubleshooting)
@@ -30,20 +31,21 @@
 
 ## 1. Architecture & Base URLs
 
-The REST API v1 module is isolated inside `app/Api/` and shares the core transactional service layer (`AssetService`, `AssignmentModel`, `AssetModel`, `OrganizationModel`, `CatalogProcurementModel`, `DashboardReportModel`) with the web application. Every write operation executes inside database transactions, enforces foreign key integrity, increments asset tag sequences atomically (`NSG-{BRANCH}-{CATEGORY}{SEQUENCE}`), and records audit trail entries.
+The REST API v1 module is isolated inside `app/Api/` and shares the core transactional model and service layer (`AssetService`, `AssignmentModel`, `AssetModel`, `OrganizationModel`, `CatalogProcurementModel`, `QuoteProposalModel`, `WorkOrderModel`, `RequisitionExpenseModel`, `DashboardReportModel`) with the web application. Every write operation executes inside ACID database transactions, enforces foreign key integrity, increments asset tag and document sequences atomically using the configured Global Prefix (`{PREFIX}-{BRANCH}-{CATEGORY}{SEQUENCE}`), and records immutable audit trail entries.
 
 | Environment           | Host / Stack                                    | Base API URL                               | Fallback Query URL                           |
 | :-------------------- | :---------------------------------------------- | :----------------------------------------- | :------------------------------------------- |
 | **Local Development** | Windows XAMPP (`Apache / PHP`)                  | `http://localhost/nsg_asset/public/api/v1` | `http://localhost/nsg_asset/public/?api=/v1` |
 | **Production Server** | AlmaLinux (`192.168.68.133`, `Nginx / PHP-FPM`) | `https://192.168.68.133/api/v1`            | `https://192.168.68.133/?api=/v1`            |
 
-### Required HTTP Headers
+### Required & Optional HTTP Headers
 
-| Header          | Value                          | Required On                             |
-| :-------------- | :----------------------------- | :-------------------------------------- |
-| `Authorization` | `Bearer nsg_live_<your_token>` | All endpoints except `/health`          |
-| `Accept`        | `application/json`             | All endpoints                           |
-| `Content-Type`  | `application/json`             | All `POST`, `PATCH`, and `PUT` requests |
+| Header          | Value                          | Required On                                      |
+| :-------------- | :----------------------------- | :----------------------------------------------- |
+| `Authorization` | `Bearer nsg_live_<your_token>` | All endpoints except `/health` & `/openapi.json` |
+| `Accept`        | `application/json`             | All endpoints                                    |
+| `Content-Type`  | `application/json`             | All `POST`, `PATCH`, and `PUT` requests          |
+| `X-Request-Id`  | `req_custom_trace_id`          | Optional correlation ID echoed in responses      |
 
 ---
 
@@ -76,33 +78,44 @@ Each API key is bound to a system role in the `roles` table:
 
 In addition to role checks, each API key enforces explicit permission scopes stored in `api_keys.scopes`:
 
-| Scope               | Grants Access To                                                                     |
-| :------------------ | :----------------------------------------------------------------------------------- |
-| `assets:read`       | `GET /assets`, `GET /assets/{identifier}`, `GET /categories`                         |
-| `assets:write`      | `POST /assets`, `PATCH /assets/{id}`                                                 |
-| `assignments:read`  | `GET /assignments`                                                                   |
-| `assignments:write` | `POST /assignments/assign`, `POST /assignments/return`                               |
-| `employees:read`    | `GET /employees`, `GET /employees/{identifier}`, `GET /branches`, `GET /departments` |
-| `employees:write`   | `POST /employees`                                                                    |
-| `procurement:read`  | `GET /purchases`, `GET /vendors`                                                     |
-| `reports:read`      | `GET /reports/summary`                                                               |
+| Scope               | Grants Access To                                                                                                                                                                                                         |
+| :------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assets:read`       | `GET /assets`, `GET /assets/{identifier}`, `GET /categories`                                                                                                                                                             |
+| `assets:write`      | `POST /assets`, `PATCH /assets/{id}`                                                                                                                                                                                     |
+| `assignments:read`  | `GET /assignments`                                                                                                                                                                                                       |
+| `assignments:write` | `POST /assignments/assign`, `POST /assignments/return`                                                                                                                                                                   |
+| `employees:read`    | `GET /employees`, `GET /employees/{identifier}`, `GET /branches`, `GET /departments`                                                                                                                                     |
+| `employees:write`   | `POST /employees`                                                                                                                                                                                                        |
+| `procurement:read`  | `GET /purchases`, `GET /quote-proposals`, `GET /quote-proposals/{id}`, `GET /work-orders`, `GET /work-orders/{id}`, `GET /requisitions`, `GET /requisitions/{id}`, `GET /expenses`, `GET /expenses/{id}`, `GET /vendors` |
+| `procurement:write` | `POST /purchases`                                                                                                                                                                                                        |
+| `reports:read`      | `GET /reports/summary`                                                                                                                                                                                                   |
 
 ### 2.4 IP Allowlisting, Expiration & Rate Limiting
 
-- **IP Allowlist (`allowed_ips`):** Optional comma-separated IPv4/IPv6 or CIDR list (e.g., `192.168.68.10, 10.0.0.0/24`). Requests from unlisted IPs return `403 IP_NOT_ALLOWED`.
-- **Expiration (`expires_at`):** Optional expiration timestamp. Expired keys return `401 TOKEN_EXPIRED`.
-- **Rate Limit (`rate_limit_per_min`):** Sliding 60-second window per key (default `120` requests/minute). Exceeding the limit returns `429 RATE_LIMIT_EXCEEDED`.
+- **IP Allowlist (`allowed_ips`):** Optional comma-separated IPv4/IPv6 list (e.g., `192.168.68.10, 10.0.0.25`). Requests from unlisted IPs return `403 IP_FORBIDDEN`.
+- **Expiration (`expires_at`):** Optional expiration timestamp. Expired keys return `403 KEY_EXPIRED`.
+- **Rate Limit (`rate_limit_per_min`):** Sliding 60-second window per key (default `120` requests/minute). Every authenticated response emits `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers; exceeding the limit returns `429 RATE_LIMITED` with `Retry-After: 60`.
 
 ---
 
-## 3. Standard Response Envelopes & HTTP Status Codes
+## 3. Standard Response Envelopes, Headers & HTTP Status Codes
 
-### 3.1 Success Response (`200 OK`, `201 Created`)
+### 3.1 Standard Response Headers
+
+Every API response includes correlation and rate-limit telemetry headers:
+
+- `X-Request-Id` — Unique correlation ID (`req_...` or echoed client `X-Request-Id`)
+- `X-RateLimit-Limit` — Configured requests per minute for the authenticated key
+- `X-RateLimit-Remaining` — Remaining requests available in the current 60-second window
+- `Retry-After` — Seconds to wait before retrying (included on `429` responses)
+
+### 3.2 Success Response (`200 OK`, `201 Created`)
 
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:30:00+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:30:00+00:00",
   "data": { ... },
   "meta": {
     "page": 1,
@@ -114,12 +127,13 @@ In addition to role checks, each API key enforces explicit permission scopes sto
 
 _(The `meta` object is included on paginated list endpoints.)_
 
-### 3.2 Error Response (`4xx` / `5xx`)
+### 3.3 Error Response (`4xx` / `5xx`)
 
 ```json
 {
   "success": false,
-  "timestamp": "2026-11-19T10:30:00+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:30:00+00:00",
   "error": {
     "code": "VALIDATION_ERROR",
     "message": "branch_id, category_id, and name are required."
@@ -127,23 +141,23 @@ _(The `meta` object is included on paginated list endpoints.)_
 }
 ```
 
-### 3.3 HTTP Status & Error Code Reference
+### 3.4 HTTP Status & Error Code Reference
 
-| HTTP Status | Error Code                               | Cause                                                                            |
-| :---------- | :--------------------------------------- | :------------------------------------------------------------------------------- |
-| `200`       | —                                        | Request succeeded                                                                |
-| `201`       | —                                        | Resource created (`POST /assets`, `POST /assignments/assign`, `POST /employees`) |
-| `204`       | —                                        | CORS preflight `OPTIONS` response                                                |
-| `401`       | `UNAUTHORIZED`                           | Missing or invalid `Authorization: Bearer` token                                 |
-| `401`       | `TOKEN_REVOKED` / `TOKEN_EXPIRED`        | API key disabled (`is_active = 0`) or past `expires_at`                          |
-| `403`       | `INSUFFICIENT_SCOPE`                     | API key lacks the required scope for the endpoint                                |
-| `403`       | `ROLE_FORBIDDEN`                         | Bound role is not `Super Admin` or `IT Administrator` on a write route           |
-| `403`       | `IP_NOT_ALLOWED`                         | Client IP is not in `allowed_ips`                                                |
-| `404`       | `ENDPOINT_NOT_FOUND`                     | Unknown HTTP method or route path                                                |
-| `404`       | `ASSET_NOT_FOUND` / `EMPLOYEE_NOT_FOUND` | Requested ID, tag, code, or serial does not exist                                |
-| `422`       | `VALIDATION_ERROR` / `API_EXCEPTION`     | Missing required fields, invalid JSON, or domain constraint failure              |
-| `429`       | `RATE_LIMIT_EXCEEDED`                    | Key exceeded `rate_limit_per_min` within the last 60 seconds                     |
-| `500`       | `DATABASE_ERROR`                         | Unexpected MariaDB / PDO execution error                                         |
+| HTTP Status | Error Code                                                                                                                               | Cause                                                                                               |
+| :---------- | :--------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
+| `200`       | —                                                                                                                                        | Request succeeded                                                                                   |
+| `201`       | —                                                                                                                                        | Resource created (`POST /assets`, `POST /assignments/assign`, `POST /employees`, `POST /purchases`) |
+| `204`       | —                                                                                                                                        | CORS preflight `OPTIONS` response                                                                   |
+| `401`       | `UNAUTHORIZED` / `INVALID_TOKEN`                                                                                                         | Missing or invalid `Authorization: Bearer` or `X-API-Key` token                                     |
+| `403`       | `KEY_REVOKED` / `KEY_EXPIRED`                                                                                                            | API key disabled (`is_active = 0`) or past `expires_at`                                             |
+| `403`       | `INSUFFICIENT_SCOPE`                                                                                                                     | API key lacks the required scope for the endpoint                                                   |
+| `403`       | `ROLE_FORBIDDEN`                                                                                                                         | Bound role is not `Super Admin` or `IT Administrator` on a write route                              |
+| `403`       | `IP_FORBIDDEN`                                                                                                                           | Client IP is not in `allowed_ips`                                                                   |
+| `404`       | `ENDPOINT_NOT_FOUND`                                                                                                                     | Unknown HTTP method or route path                                                                   |
+| `404`       | `ASSET_NOT_FOUND` / `EMPLOYEE_NOT_FOUND` / `PROPOSAL_NOT_FOUND` / `WORK_ORDER_NOT_FOUND` / `REQUISITION_NOT_FOUND` / `EXPENSE_NOT_FOUND` | Requested ID, tag, code, or serial does not exist                                                   |
+| `422`       | `VALIDATION_ERROR` / `API_EXCEPTION`                                                                                                     | Missing required fields, invalid JSON, or domain constraint failure                                 |
+| `429`       | `RATE_LIMITED`                                                                                                                           | Key exceeded `rate_limit_per_min` within the last 60 seconds                                        |
+| `500`       | `DATABASE_ERROR`                                                                                                                         | Unexpected MariaDB / PDO execution error                                                            |
 
 ---
 
@@ -151,19 +165,20 @@ _(The `meta` object is included on paginated list endpoints.)_
 
 - **Pagination Query Parameters:**
   - `page` — `1`-indexed page number (default: `1`, minimum: `1`)
-  - `per_page` — Items per page (default: `25`, minimum: `1`, maximum: `200`)
+  - `per_page` — Items per page (default: `50`, minimum: `1`, maximum: `200`)
 - **Dates & Timestamps:**
-  - Date-only fields (`assigned_at`, `purchase_date`, `expiry_date`) use ISO `YYYY-MM-DD` (e.g., `2026-11-19`).
-  - Datetime fields (`created_at`, `updated_at`, `returned_at`) use `YYYY-MM-DD HH:MM:SS`.
-- **Asset Tag Convention:**
-  - Primary tags follow `NSG-{BRANCH_CODE}-{CATEGORY_CODE}{5_DIGIT_SEQ}` (e.g., `NSG-DHK-100001`).
+  - Date-only fields (`assigned_at`, `purchase_date`, `wo_date`, `submitted_date`, `expiry_date`) use ISO `YYYY-MM-DD` (e.g., `2026-11-29`).
+  - Datetime fields (`created_at`, `updated_at`, `returned_at`, `approved_at`) use `YYYY-MM-DD HH:MM:SS`.
+- **Global Organization Prefix Convention (`{PREFIX}`):**
+  - Primary tags follow `{PREFIX}-{BRANCH_CODE}-{CATEGORY_CODE}{5_DIGIT_SEQ}` (e.g., `NSG-DHK-100001`).
   - Legacy tags (`previous_asset_tag`, e.g., `NSGBD-LAP-0001`) are preserved and searchable.
+  - Procurement documents follow `{PREFIX}-RFQ-{YYYY}-0001`, `{PREFIX}-WO-{YYYY}-0001`, `{PREFIX}-PO-{YYYY}-0001`, `{PREFIX}-REQ-{YYYY}-0001`, and `{PREFIX}-EXP-{YYYY}-0001`.
 
 ---
 
 ## 5. Postman Environment & Collection Setup
 
-Configure **two environments** in Postman and **one shared collection** using `{{base_url}}` and `{{api_token}}` so every request works identically across local and production servers.
+Configure **two environments** in Postman and **one shared collection** using `{{base_url}}` and `{{api_token}}`—or import `{{base_url}}/openapi.json` directly into Postman—so every request works identically across local and production servers.
 
 ### 5.1 Postman Global Setting
 
@@ -195,7 +210,7 @@ Configure **two environments** in Postman and **one shared collection** using `{
 
 ### 5.4 Collection-Level Inheritance
 
-1. Create a Collection named **`NSG IT Asset API v1`**.
+1. Create a Collection named **`NSG IT Asset API v1`** (or click **Import → Link** in Postman and paste `http://localhost/nsg_asset/public/api/v1/openapi.json`).
 2. Open the Collection's **Authorization** tab → set **Auth Type** to **`Bearer Token`** and **Token** to `{{api_token}}`.
 3. Leave every request's **Authorization** set to **`Inherit auth from parent`**.
 4. Add `Content-Type: application/json` and `Accept: application/json` to all `POST` and `PATCH` requests.
@@ -204,9 +219,9 @@ Configure **two environments** in Postman and **one shared collection** using `{
 
 ## 6. Complete Endpoint Reference
 
-### 6.1 System Health
+### 6.1 System Health & OpenAPI Spec
 
-#### `GET /health` — Service Health Check
+#### 1. `GET /health` — Service Health Check
 
 Verifies API routing and PHP-FPM/Apache responsiveness without requiring authentication.
 
@@ -220,14 +235,25 @@ Verifies API routing and PHP-FPM/Apache responsiveness without requiring authent
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:32:10+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:32:10+00:00",
   "data": {
     "service": "NSG IT Asset Management REST API",
     "version": "v1",
-    "status": "operational"
+    "status": "operational",
+    "spec": "/api/v1/openapi.json"
   }
 }
 ```
+
+#### 2. `GET /openapi.json` — OpenAPI 3.1 Specification
+
+Returns the machine-readable OpenAPI 3.1 JSON schema for Postman, Swagger UI, or automated client generation.
+
+- **Postman URL:** `{{base_url}}/openapi.json`
+- **Local URL:** `http://localhost/nsg_asset/public/api/v1/openapi.json`
+- **Production URL:** `https://192.168.68.133/api/v1/openapi.json`
+- **Auth / Scope:** Public (No token required)
 
 ---
 
@@ -241,7 +267,7 @@ Returns paginated hardware records joined with branch, category, active custodia
 - **Required Scope:** `assets:read`
 - **Optional Query Parameters:**
   - `page` (int, default `1`)
-  - `per_page` (int, default `25`, max `200`)
+  - `per_page` (int, default `50`, max `200`)
   - `status` (`available` | `assigned` | `maintenance` | `retired` | `missing`)
   - `branch_id` (int, e.g., `1` for Dhaka Office, `2` for New York Branch)
   - `category_id` (int, e.g., `1` Laptop, `2` Monitor, `3` Headphone, `4` Keyboard&Mouse, `5` Phone, `6` Camera, `7` Printer, `8` TV, `9` Networks)
@@ -252,7 +278,8 @@ Returns paginated hardware records joined with branch, category, active custodia
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:35:00+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:35:00+00:00",
   "data": [
     {
       "id": 1,
@@ -308,7 +335,8 @@ Retrieves complete asset details including straight-line depreciation metrics, c
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:36:12+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:36:12+00:00",
   "data": {
     "asset": {
       "id": 1,
@@ -340,7 +368,7 @@ Retrieves complete asset details including straight-line depreciation metrics, c
 
 #### 3. `POST /assets` — Register New Asset
 
-Creates a new hardware asset inside a transaction, atomically increments `asset_counters`, generates the next `NSG-{BRANCH}-{CATEGORY}{SEQUENCE}` tag, and writes an audit log entry.
+Creates a new hardware asset inside a transaction, atomically increments `asset_counters`, generates the next `{PREFIX}-{BRANCH}-{CATEGORY}{SEQUENCE}` tag, and writes an audit log entry.
 
 - **Postman URL:** `{{base_url}}/assets`
 - **Required Scope:** `assets:write`
@@ -355,7 +383,7 @@ Creates a new hardware asset inside a transaction, atomically increments `asset_
   - `previous_asset_tag` _(string, optional)_ — Legacy tag if migrated
   - `condition_status` _(enum, optional, default `"good"`)_ — `"new"` | `"good"` | `"fair"` | `"damaged"`
   - `unit_cost` _(number, optional)_ — Acquisition cost
-  - `currency` _(char(3), optional, default `"USD"`)_ — `"BDT"` or `"USD"`
+  - `currency` _(char(3), optional, default `"USD"`)_ — `"BDT"`, `"USD"`, `"PHP"`, etc.
   - `useful_life_months` _(int, optional)_ — Custom depreciation lifespan in months
   - `purchase_id` _(int, optional)_ — Foreign key to `purchases.id`
   - `notes` _(string, optional)_ — Free-text notes
@@ -383,7 +411,8 @@ Creates a new hardware asset inside a transaction, atomically increments `asset_
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:38:00+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:38:00+00:00",
   "data": {
     "id": 130,
     "asset_tag": "NSG-DHK-100032",
@@ -444,7 +473,8 @@ Lists active or historical employee hardware assignments.
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:40:00+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:40:00+00:00",
   "data": [
     {
       "id": 99,
@@ -496,7 +526,7 @@ Assigns one or more `available` assets to an `active` employee and transitions t
 {
   "employee_id": 1,
   "asset_ids": [24],
-  "assigned_at": "2026-11-19",
+  "assigned_at": "2026-11-29",
   "condition_out": "good",
   "notes": "Assigned via Postman REST API"
 }
@@ -507,7 +537,8 @@ Assigns one or more `available` assets to an `active` employee and transitions t
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:42:00+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:42:00+00:00",
   "data": {
     "assigned_count": 1,
     "employee_id": 1,
@@ -520,7 +551,7 @@ Assigns one or more `available` assets to an `active` employee and transitions t
 
 #### 3. `POST /assignments/return` — Return Assigned Asset to Inventory
 
-Closes an active custody record (`returned_at = NOW()`, `condition_in`, `return_notes`, `received_by`) and updates the asset's status (`available` if `new`/`good`/`fair`, or `maintenance` if `damaged`).
+Closes an active custody record (`returned_at = NOW()`, `condition_in`, `return_notes`, `received_by`), logs an audit entry, and updates the asset's status (`available` if `new`/`good`/`fair`, or `maintenance` if `damaged`).
 
 - **Postman URL:** `{{base_url}}/assignments/return`
 - **Required Scope:** `assignments:write`
@@ -545,7 +576,8 @@ Closes an active custody record (`returned_at = NOW()`, `condition_in`, `return_
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:43:15+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:43:15+00:00",
   "data": {
     "asset_id": 24,
     "assignment_id": 100,
@@ -587,7 +619,8 @@ Retrieves a single employee profile along with all currently assigned (`returned
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:45:00+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:45:00+00:00",
   "data": {
     "id": 1,
     "employee_code": "NSG-DHK-ACC-001",
@@ -610,7 +643,7 @@ Retrieves a single employee profile along with all currently assigned (`returned
 
 #### 3. `POST /employees` — Create New Employee Record
 
-Registers a new employee in the directory. Automatically generates `employee_code` if omitted.
+Registers a new employee in the directory and records an audit log entry. Automatically generates `employee_code` (`{PREFIX}-{BRANCH}-{DEPT}-{NNN}`) if omitted.
 
 - **Postman URL:** `{{base_url}}/employees`
 - **Required Scope:** `employees:write`
@@ -646,7 +679,7 @@ Registers a new employee in the directory. Automatically generates `employee_cod
 
 #### 4. `GET /branches` — List Office Branches
 
-Returns all configured corporate branches (`DHK`, `NYC`, etc.).
+Returns all configured corporate branches (`DHK`, `NYC`, `MNL`, etc.) including each branch's local `currency_code` (`BDT`, `USD`, `PHP`).
 
 - **Postman URL:** `{{base_url}}/branches`
 - **Required Scope:** `employees:read`
@@ -662,27 +695,84 @@ Returns all corporate departments (`IT Enterprise`, `Products Development`, `Sal
 
 ---
 
-### 6.5 Procurement, Vendors & Categories (`/purchases`, `/vendors`, `/categories`)
+### 6.5 Procurement, Quote Comparisons, Work Orders, Requisitions, Expenses & Categories
 
-#### 1. `GET /purchases` — List Purchase Orders & Invoices
+#### 1. `GET /purchases` & `POST /purchases` — List & Create Purchase Orders
 
-Returns paginated purchase orders joined with vendor details and linked asset counts.
+Returns paginated purchase orders joined with branch, vendor details, and linked asset counts (`GET`), or creates a new Purchase Order (`POST`).
 
 - **Postman URL:** `{{base_url}}/purchases?page=1&per_page=50`
+- **Required Scope:** `procurement:read` (`GET`) / `procurement:write` (`POST`, `Super Admin` & `IT Administrator`)
+
+**Sample `POST /purchases` Request Body:**
+
+```json
+{
+  "branch_id": 1,
+  "vendor_id": 3,
+  "purchase_date": "2026-11-29",
+  "total_amount": 257600.0,
+  "currency": "BDT",
+  "notes": "Created via Postman REST API"
+}
+```
+
+---
+
+#### 2. `GET /quote-proposals` & `GET /quote-proposals/{id}` — Vendor Quote Comparisons
+
+Lists paginated multi-vendor Quote Comparison proposals (`{PREFIX}-RFQ-{YYYY}-0001`) or retrieves a single proposal with its categorized vendor quote options, structured Laptop specs, and management approval status.
+
+- **Postman URLs:**
+  - List all: `{{base_url}}/quote-proposals?page=1&per_page=50`
+  - Single comparison matrix: `{{base_url}}/quote-proposals/2`
 - **Required Scope:** `procurement:read`
 
 ---
 
-#### 2. `GET /vendors` — List Approved Hardware Vendors
+#### 3. `GET /work-orders` & `GET /work-orders/{id}` — Vendor Work Orders
 
-Returns all registered vendors (`Star Tech`, `Ryans`, `Aim Computer`, etc.).
+Lists paginated Vendor Work Orders (`{PREFIX}-WO-{YYYY}-0001`) or retrieves a single Work Order with its itemized line items, terms, and signatory metadata.
+
+- **Postman URLs:**
+  - List all: `{{base_url}}/work-orders?page=1&per_page=50`
+  - Single work order: `{{base_url}}/work-orders/1`
+- **Required Scope:** `procurement:read`
+
+---
+
+#### 4. `GET /requisitions` & `GET /requisitions/{id}` — Accounts Requisitions
+
+Lists paginated multi-currency Accounts Requisition Forms (`{PREFIX}-REQ-{YYYY}-0001`) or retrieves a single requisition with its line items and local/HQ currency totals.
+
+- **Postman URLs:**
+  - List all: `{{base_url}}/requisitions?page=1&per_page=50`
+  - Single requisition: `{{base_url}}/requisitions/1`
+- **Required Scope:** `procurement:read`
+
+---
+
+#### 5. `GET /expenses` & `GET /expenses/{id}` — Expense Reimbursement Claims
+
+Lists paginated Expense Reimbursement Claims (`{PREFIX}-EXP-{YYYY}-0001`) or retrieves a single claim with itemized receipts and local/HQ currency conversions.
+
+- **Postman URLs:**
+  - List all: `{{base_url}}/expenses?page=1&per_page=50`
+  - Single expense claim: `{{base_url}}/expenses/1`
+- **Required Scope:** `procurement:read`
+
+---
+
+#### 6. `GET /vendors` — List Approved Hardware Vendors
+
+Returns all registered vendors (`Star Tech Ltd`, `Ryans Computers Ltd`, `Aim Computer & Communication System`, etc.).
 
 - **Postman URL:** `{{base_url}}/vendors`
 - **Required Scope:** `procurement:read`
 
 ---
 
-#### 3. `GET /categories` — List Asset Categories
+#### 7. `GET /categories` — List Asset Categories
 
 Returns all hardware categories with their numeric tag prefix codes (`1` = Laptop, `2` = Monitor, etc.).
 
@@ -705,7 +795,8 @@ Returns real-time hardware status counts, damaged hardware count, base currency,
 ```json
 {
   "success": true,
-  "timestamp": "2026-11-19T10:50:00+00:00",
+  "request_id": "req_8f9a2b1c4d5e6f7a8b9c0d1e",
+  "timestamp": "2026-11-29T10:50:00+00:00",
   "data": {
     "counts": {
       "total": 125,
@@ -716,9 +807,9 @@ Returns real-time hardware status counts, damaged hardware count, base currency,
       "missing": 0
     },
     "damaged_count": 23,
-    "base_currency": "BDT",
-    "total_initial_cost": 1656500,
-    "total_fleet_value": 1656500
+    "base_currency": "USD",
+    "total_initial_cost": 13305.01,
+    "total_fleet_value": 13305.01
   }
 }
 ```
@@ -730,8 +821,9 @@ Returns real-time hardware status counts, damaged hardware count, base currency,
 ### Localhost (Windows Git Bash)
 
 ```bash
-# 1. Public Health Check
+# 1. Public Health Check & OpenAPI Schema
 curl -s http://localhost/nsg_asset/public/api/v1/health
+curl -s http://localhost/nsg_asset/public/api/v1/openapi.json
 
 # 2. Fetch Single Asset by Tag
 curl -s -H "Authorization: Bearer nsg_live_YOUR_TOKEN" \
@@ -744,18 +836,23 @@ curl -s -X POST http://localhost/nsg_asset/public/api/v1/assignments/assign \
      -H "Content-Type: application/json" \
      -H "Accept: application/json" \
      -d '{"employee_id":1,"asset_ids":[24],"condition_out":"good","notes":"Assigned via cURL"}'
+
+# 4. List Vendor Quote Comparisons
+curl -s -H "Authorization: Bearer nsg_live_YOUR_TOKEN" \
+     -H "Accept: application/json" \
+     http://localhost/nsg_asset/public/api/v1/quote-proposals
 ```
 
 ### Production Server (AlmaLinux `192.168.68.133`)
 
 ```bash
 # 1. Public Health Check (-k allows self-signed LAN certificate)
-curl -sk https://192.168.68.133/api/v1/health
+curl -sk [https://192.168.68.133/api/v1/health](https://192.168.68.133/api/v1/health)
 
 # 2. Executive Fleet Summary
 curl -sk -H "Authorization: Bearer nsg_live_YOUR_TOKEN" \
       -H "Accept: application/json" \
-      https://192.168.68.133/api/v1/reports/summary
+      [https://192.168.68.133/api/v1/reports/summary](https://192.168.68.133/api/v1/reports/summary)
 ```
 
 ---
