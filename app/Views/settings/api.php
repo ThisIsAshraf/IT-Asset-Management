@@ -116,7 +116,7 @@ $apiBaseUrl = "{$scheme}://{$host}{$scriptDir}/api/v1";
                 </div>
                 <div class="fw-semibold mb-1">Available Endpoints:</div>
                 <ul class="list-unstyled font-monospace small mb-0 text-secondary">
-                    <li><span class="badge bg-success-subtle text-success">GET</span> /health</li>
+                    <li><span class="badge bg-success-subtle text-success">GET</span> /health &bull; /openapi.json</li>
                     <li><span class="badge bg-success-subtle text-success">GET</span> /assets &bull; /assets/{id-or-tag}</li>
                     <li><span class="badge bg-primary-subtle text-primary">POST</span> /assets &bull; <span class="badge bg-warning-subtle text-dark">PATCH</span> /assets/{id}</li>
                     <li><span class="badge bg-success-subtle text-success">GET</span> /assignments</li>
@@ -124,7 +124,9 @@ $apiBaseUrl = "{$scheme}://{$host}{$scriptDir}/api/v1";
                     <li><span class="badge bg-success-subtle text-success">GET</span> /employees &bull; /employees/{id-or-code}</li>
                     <li><span class="badge bg-primary-subtle text-primary">POST</span> /employees</li>
                     <li><span class="badge bg-success-subtle text-success">GET</span> /branches &bull; /departments &bull; /categories</li>
-                    <li><span class="badge bg-success-subtle text-success">GET</span> /purchases &bull; /vendors</li>
+                    <li><span class="badge bg-success-subtle text-success">GET</span> /purchases &bull; <span class="badge bg-primary-subtle text-primary">POST</span> /purchases</li>
+                    <li><span class="badge bg-success-subtle text-success">GET</span> /quote-proposals &bull; /work-orders</li>
+                    <li><span class="badge bg-success-subtle text-success">GET</span> /requisitions &bull; /expenses &bull; /vendors</li>
                     <li><span class="badge bg-success-subtle text-success">GET</span> /reports/summary</li>
                 </ul>
             </div>
@@ -199,53 +201,6 @@ $apiBaseUrl = "{$scheme}://{$host}{$scriptDir}/api/v1";
                                         </form>
                                     </td>
                                 </tr>
-
-                                <!-- Edit RBAC Modal -->
-                                <div class="modal fade" id="editApiKeyModal<?= (int)$k['id'] ?>" tabindex="-1" aria-hidden="true">
-                                    <div class="modal-dialog">
-                                        <form method="post" action="<?= e(url('settings-api-update')) ?>" class="modal-content">
-                                            <?= csrf_field() ?>
-                                            <input type="hidden" name="id" value="<?= (int)$k['id'] ?>">
-                                            <div class="modal-header">
-                                                <h6 class="modal-title fw-bold">Edit RBAC Policy: <?= e($k['name']) ?></h6>
-                                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                            </div>
-                                            <div class="modal-body">
-                                                <div class="row g-2 mb-3">
-                                                    <div class="col-6">
-                                                        <label class="form-label small fw-semibold">RBAC Role</label>
-                                                        <select class="form-select" name="role_id">
-                                                            <?php foreach ($apiRoles as $r): ?>
-                                                                <option value="<?= (int)$r['id'] ?>" <?= (int)$r['id'] === (int)$k['role_id'] ? 'selected' : '' ?>><?= e($r['name']) ?></option>
-                                                            <?php endforeach; ?>
-                                                        </select>
-                                                    </div>
-                                                    <div class="col-6">
-                                                        <label class="form-label small fw-semibold">Rate Limit (Req/Min)</label>
-                                                        <input type="number" class="form-control" name="rate_limit_per_min" value="<?= (int)$k['rate_limit_per_min'] ?>" min="10" max="10000">
-                                                    </div>
-                                                </div>
-                                                <div class="mb-3">
-                                                    <label class="form-label small fw-semibold">Allowed IPs (Comma-separated)</label>
-                                                    <input type="text" class="form-control form-control-sm" name="allowed_ips" value="<?= e((string)($k['allowed_ips'] ?? '')) ?>">
-                                                </div>
-                                                <label class="form-label small fw-semibold">Permitted Scopes</label>
-                                                <div class="border rounded p-2 bg-light">
-                                                    <?php foreach ($apiScopes as $sKey => $sDesc): ?>
-                                                        <div class="form-check mb-1">
-                                                            <input class="form-check-input" type="checkbox" name="scopes[]" value="<?= e($sKey) ?>" <?= in_array($sKey, $kScopes, true) ? 'checked' : '' ?>>
-                                                            <label class="form-check-label small"><code><?= e($sKey) ?></code> — <?= e($sDesc) ?></label>
-                                                        </div>
-                                                    <?php endforeach; ?>
-                                                </div>
-                                            </div>
-                                            <div class="modal-footer">
-                                                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                                                <button type="submit" class="btn btn-primary">Save RBAC Policy</button>
-                                            </div>
-                                        </form>
-                                    </div>
-                                </div>
                             <?php endforeach; ?>
                         <?php endif; ?>
                     </tbody>
@@ -295,3 +250,67 @@ $apiBaseUrl = "{$scheme}://{$host}{$scriptDir}/api/v1";
         </div>
     </div>
 </div>
+
+<!-- Edit RBAC Modals (Rendered outside table/card containers to prevent backdrop z-index trapping) -->
+<?php foreach ($apiKeys as $k): ?>
+    <?php
+    $kid     = (int)$k['id'];
+    $kScopes = json_decode((string)($k['scopes'] ?? '[]'), true) ?: [];
+    ?>
+    <div class="modal fade api-rbac-modal" id="editApiKeyModal<?= $kid ?>" tabindex="-1" aria-labelledby="editApiKeyLabel<?= $kid ?>" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content bg-white shadow">
+                <form method="post" action="<?= e(url('settings-api-update')) ?>">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="id" value="<?= $kid ?>">
+                    <div class="modal-header">
+                        <h6 class="modal-title fw-bold" id="editApiKeyLabel<?= $kid ?>">Edit RBAC Policy: <?= e($k['name']) ?></h6>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold" for="editRole<?= $kid ?>">RBAC Role</label>
+                                <select class="form-select" id="editRole<?= $kid ?>" name="role_id">
+                                    <?php foreach ($apiRoles as $r): ?>
+                                        <option value="<?= (int)$r['id'] ?>" <?= (int)$r['id'] === (int)$k['role_id'] ? 'selected' : '' ?>><?= e($r['name']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold" for="editRate<?= $kid ?>">Rate Limit (Req/Min)</label>
+                                <input type="number" class="form-control" id="editRate<?= $kid ?>" name="rate_limit_per_min" value="<?= (int)$k['rate_limit_per_min'] ?>" min="10" max="10000">
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold" for="editIps<?= $kid ?>">Allowed IPs (Comma-separated)</label>
+                            <input type="text" class="form-control form-control-sm" id="editIps<?= $kid ?>" name="allowed_ips" value="<?= e((string)($k['allowed_ips'] ?? '')) ?>" placeholder="Leave blank to allow any IP">
+                        </div>
+                        <label class="form-label small fw-semibold">Permitted Scopes</label>
+                        <div class="border rounded p-2 bg-light" style="max-height: 230px; overflow-y: auto;">
+                            <?php foreach ($apiScopes as $sKey => $sDesc): ?>
+                                <?php $chkId = 'edit_sc_' . $kid . '_' . str_replace(':', '_', $sKey); ?>
+                                <div class="form-check mb-1">
+                                    <input class="form-check-input" type="checkbox" name="scopes[]" value="<?= e($sKey) ?>" id="<?= e($chkId) ?>" <?= in_array($sKey, $kScopes, true) ? 'checked' : '' ?>>
+                                    <label class="form-check-label small" for="<?= e($chkId) ?>"><code><?= e($sKey) ?></code> — <?= e($sDesc) ?></label>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Save RBAC Policy</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+<?php endforeach; ?>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        document.querySelectorAll('.api-rbac-modal').forEach(function(modalEl) {
+            document.body.appendChild(modalEl);
+        });
+    });
+</script>
