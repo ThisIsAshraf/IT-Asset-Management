@@ -3,6 +3,7 @@
 /** @var array<string, int> $counts */
 /** @var int $damagedCount */
 /** @var float $totalFleetValue */
+/** @var float|null $totalInitialCost */
 /** @var string $baseCurrency */
 /** @var int $utilizationPct */
 /** @var int $availablePct */
@@ -31,25 +32,32 @@ $branchRows      = $branchRows ?? [];
 $recentAssets    = $recentAssets ?? [];
 $alerts          = $alerts ?? [];
 $orgPrefix       = SettingsController::getIdPrefix();
+$currentUser     = Auth::user() ?? [];
 
 // Granular RBAC Permission Flags
-$canAssetsView   = Auth::can('assets.view') || Auth::can('assets.manage');
-$canAssetsManage = Auth::can('assets.manage');
-$canAssignments  = Auth::can('assignments.manage');
-$canProcView     = Auth::can('procurement.view') || Auth::can('procurement.manage');
-$canProcManage   = Auth::can('procurement.manage');
-$canWarranties   = Auth::can('warranties.manage');
-$canAudit        = Auth::can('inventory.audit');
-$canReports      = Auth::can('reports.export');
+$canDashboardView = Auth::can('dashboard.view');
+$canAssetsView    = Auth::can('assets.view') || Auth::can('assets.manage');
+$canAssetsManage  = Auth::can('assets.manage');
+$canAssignments   = Auth::can('assignments.manage');
+$canAllocations   = Auth::can('allocations.manage');
+$canTransfers     = Auth::can('transfers.manage');
+$canProcView      = Auth::can('procurement.view') || Auth::can('procurement.manage');
+$canProcManage    = Auth::can('procurement.manage');
+$canExpenses      = Auth::can('expenses.manage');
+$canWarranties    = Auth::can('warranties.manage');
+$canAudit         = Auth::can('inventory.audit');
+$canDirectory     = Auth::can('directory.view') || Auth::can('directory.manage');
+$canReports       = Auth::can('reports.export');
+$canFleetValue    = $canDashboardView && ($canProcView || $canReports || Auth::can('settings.manage'));
 
-// Filter Action Items & Watchlist alerts to match the user's module permissions
+// Filter Action Items & Watchlist alerts strictly by module permission
 $visibleAlerts = array_values(array_filter($alerts, static function (array $alt) use ($canWarranties, $canAssignments, $canAudit): bool {
     $cat = strtolower(trim((string)($alt['category'] ?? '')));
     return match ($cat) {
         'warranty'    => $canWarranties,
         'offboarding' => $canAssignments,
         'audit'       => $canAudit,
-        default       => true,
+        default       => false,
     };
 }));
 
@@ -246,25 +254,19 @@ $resolveCatVisual = static function (string $name): array {
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="badge rounded-pill text-bg-light border px-3 py-2 text-secondary">
-            <i class="bi bi-check-circle-fill text-success me-1"></i> Fleet Sync Active
+            <i class="bi bi-shield-check text-primary me-1"></i> Role: <strong><?= e((string)($currentUser['role'] ?? 'Operator')) ?></strong>
         </span>
         <span class="small text-secondary">
-            Showing live metrics in <strong><?= e(app_timezone()) ?></strong>
+            Timezone: <strong><?= e(app_timezone()) ?></strong>
         </span>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        <?php if ($canAssetsView): ?>
+        <?php if ($canDashboardView && $canAssetsView): ?>
             <a href="<?= url('assets', ['status' => 'maintenance']) ?>" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
                 Damaged: <strong class="text-danger"><?= $damagedCount ?></strong> &middot;
                 Retired: <strong><?= $counts['retired'] ?></strong> &middot;
                 Missing: <strong><?= $counts['missing'] ?></strong>
             </a>
-        <?php else: ?>
-            <span class="badge rounded-pill text-bg-light border px-3 py-2 text-secondary">
-                Damaged: <strong class="text-danger"><?= $damagedCount ?></strong> &middot;
-                Retired: <strong><?= $counts['retired'] ?></strong> &middot;
-                Missing: <strong><?= $counts['missing'] ?></strong>
-            </span>
         <?php endif; ?>
 
         <?php if ($canAssetsManage): ?>
@@ -275,295 +277,134 @@ $resolveCatVisual = static function (string $name): array {
     </div>
 </div>
 
-<!-- 1. Executive Dark KPI Cards (4-Column Grid) -->
-<div class="row g-3 mb-4">
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="card kpi-hero-card variant-slate shadow-sm h-100">
-            <div class="card-body p-3 p-md-4">
-                <div class="small text-white-50 fw-semibold mb-1">Total Assets</div>
-                <div class="fs-2 fw-bold mb-2"><?= number_format($counts['all']) ?></div>
-                <div class="d-flex justify-content-between small text-white-50 mb-1">
-                    <span>Active Fleet</span>
-                    <span>100%</span>
-                </div>
-                <div class="kpi-progress">
-                    <div class="kpi-progress-bar" style="width: 100%; background: #38bdf8;"></div>
-                </div>
-                <i class="bi bi-hdd-stack kpi-hero-icon"></i>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="card kpi-hero-card shadow-sm h-100">
-            <div class="card-body p-3 p-md-4">
-                <div class="small text-white-50 fw-semibold mb-1">Utilization Rate</div>
-                <div class="fs-2 fw-bold mb-2"><?= number_format($counts['assigned']) ?> <span class="fs-6 fw-normal text-white-50">Assigned</span></div>
-                <div class="d-flex justify-content-between small text-white-50 mb-1">
-                    <span>Deployed to Staff</span>
-                    <span><?= $utilizationPct ?>%</span>
-                </div>
-                <div class="kpi-progress">
-                    <div class="kpi-progress-bar" style="width: <?= $utilizationPct ?>%; background: #818cf8;"></div>
-                </div>
-                <i class="bi bi-graph-up-arrow kpi-hero-icon"></i>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="card kpi-hero-card variant-emerald shadow-sm h-100">
-            <div class="card-body p-3 p-md-4">
-                <div class="small text-white-50 fw-semibold mb-1">Available Stock Pool</div>
-                <div class="fs-2 fw-bold mb-2"><?= number_format($counts['available']) ?> <span class="fs-6 fw-normal text-white-50">Ready</span></div>
-                <div class="d-flex justify-content-between small text-white-50 mb-1">
-                    <span>Ready for Issue</span>
-                    <span><?= $availablePct ?>%</span>
-                </div>
-                <div class="kpi-progress">
-                    <div class="kpi-progress-bar" style="width: <?= $availablePct ?>%; background: #34d399;"></div>
-                </div>
-                <i class="bi bi-box-seam kpi-hero-icon"></i>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-12 col-sm-6 col-xl-3">
-        <div class="card kpi-hero-card variant-amber shadow-sm h-100">
-            <div class="card-body p-3 p-md-4">
-                <div class="small text-white-50 fw-semibold mb-1">Active Fleet Net Book Value</div>
-                <div class="fs-2 fw-bold mb-2 text-truncate"><?= e($baseCurrency) ?> <?= number_format($totalFleetValue, 0) ?></div>
-                <div class="d-flex justify-content-between small text-white-50 mb-1">
-                    <span>Initial Cost: <?= e($baseCurrency) ?> <?= number_format($totalInitialCost ?? $totalFleetValue, 0) ?></span>
-                    <span>Maint./Miss: <?= $counts['maintenance'] + $counts['missing'] ?></span>
-                </div>
-                <div class="kpi-progress">
-                    <div class="kpi-progress-bar" style="width: <?= max(6, $maintenancePct) ?>%; background: #fbbf24;"></div>
-                </div>
-                <i class="bi bi-currency-dollar kpi-hero-icon"></i>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- 2. Interactive Category-Wise Stock & Lifecycle Matrix (Cards + Table Switcher) -->
-<div class="card modern-card shadow-sm mb-4">
-    <div class="card-header bg-white py-3 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
-            <h6 class="mb-0 fw-bold text-dark">
-                <i class="bi bi-grid-3x3-gap-fill text-primary me-1"></i> Hardware Stock &amp; Status by Category
-            </h6>
-            <small class="text-secondary">
-                <?php if ($canAssetsView && $canAssetsManage): ?>
-                    Click any count to drill into filtered assets, or use <strong>+</strong> to register stock
-                <?php elseif ($canAssetsView): ?>
-                    Click any count to drill into filtered assets
-                <?php else: ?>
-                    Read-only fleet stock summary by category
-                <?php endif; ?>
-            </small>
-        </div>
-
-        <div class="d-flex flex-wrap align-items-center gap-2">
-            <input type="text" id="dashCategorySearch" class="form-control form-control-sm" style="width: 185px;" placeholder="Filter category...">
-            <div class="btn-group btn-group-sm" role="group" aria-label="Category view mode">
-                <button type="button" class="btn btn-outline-primary active" id="btnCatViewCards" onclick="setCatViewMode('cards')">
-                    <i class="bi bi-grid-fill me-1"></i> Cards
-                </button>
-                <button type="button" class="btn btn-outline-primary" id="btnCatViewTable" onclick="setCatViewMode('table')">
-                    <i class="bi bi-table me-1"></i> Table
-                </button>
-            </div>
-        </div>
-    </div>
-
-    <?php if (empty($catRows)): ?>
-        <div class="card-body text-center text-secondary py-4">No asset categories configured yet.</div>
-    <?php else: ?>
-        <?php
-        $sumTotal   = 0;
-        $sumAvail   = 0;
-        $sumAssign  = 0;
-        $sumMaint   = 0;
-        $sumDamaged = 0;
-        $sumOther   = 0;
-        foreach ($catRows as $cr) {
-            $sumTotal   += (int)$cr['cnt'];
-            $sumAvail   += (int)$cr['available_cnt'];
-            $sumAssign  += (int)$cr['assigned_cnt'];
-            $sumMaint   += (int)$cr['maintenance_cnt'];
-            $sumDamaged += (int)$cr['damaged_cnt'];
-            $sumOther   += (int)$cr['retired_missing_cnt'];
-        }
-        ?>
-
-        <!-- VIEW A: Visual Category Cards Grid -->
-        <div class="card-body p-3 px-md-4" id="catCardsContainer">
-            <div class="row g-3">
-                <?php foreach ($catRows as $cr): ?>
-                    <?php
-                    $catId   = (int)$cr['id'];
-                    $tot     = (int)$cr['cnt'];
-                    $avail   = (int)$cr['available_cnt'];
-                    $assign  = (int)$cr['assigned_cnt'];
-                    $maint   = (int)$cr['maintenance_cnt'];
-                    $damaged = (int)$cr['damaged_cnt'];
-                    $other   = (int)$cr['retired_missing_cnt'];
-                    $vis     = $resolveCatVisual((string)$cr['name']);
-
-                    $denom     = max(1, $tot);
-                    $pctAvail  = round(($avail / $denom) * 100, 1);
-                    $pctAssign = round(($assign / $denom) * 100, 1);
-                    $pctMaint  = round(($maint / $denom) * 100, 1);
-                    $pctOther  = max(0, 100 - ($pctAvail + $pctAssign + $pctMaint));
-
-                    $branchChips = [];
-                    if (!empty($cr['branch_mix'])) {
-                        foreach (explode('|', (string)$cr['branch_mix']) as $pair) {
-                            [$bCode, $bVal] = array_pad(explode(':', $pair, 2), 2, '0');
-                            $branchChips[]  = $bCode . ': ' . $bVal;
-                        }
-                    }
-                    ?>
-                    <div class="col-12 col-sm-6 col-lg-4 col-xl-3 dash-cat-item" data-name="<?= e(strtolower((string)$cr['name'])) ?>">
-                        <div class="cat-grid-card p-3 h-100 d-flex flex-column justify-content-between">
-                            <div>
-                                <!-- Card Header: Icon + Name + Stock Badge + Quick Register -->
-                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                                    <div class="d-flex align-items-center gap-2 min-w-0">
-                                        <span class="cat-icon-badge" style="background: <?= e($vis['bg']) ?>; color: <?= e($vis['fg']) ?>;">
-                                            <i class="bi <?= e($vis['icon']) ?>"></i>
-                                        </span>
-                                        <div class="min-w-0">
-                                            <?php if ($canAssetsView): ?>
-                                                <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="fw-bold text-dark text-decoration-none d-block text-truncate">
-                                                    <?= e($cr['name']) ?>
-                                                </a>
-                                            <?php else: ?>
-                                                <span class="fw-bold text-dark d-block text-truncate"><?= e($cr['name']) ?></span>
-                                            <?php endif; ?>
-                                            <div class="small text-secondary">
-                                                <?= !empty($branchChips) ? e(implode(' · ', $branchChips)) : 'No units yet' ?>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                                        <?php if ($tot === 0): ?>
-                                            <span class="badge text-bg-light border text-secondary">Empty</span>
-                                        <?php elseif ($avail === 0): ?>
-                                            <span class="badge text-bg-danger-subtle text-danger-emphasis border border-danger-subtle">0 Stock</span>
-                                        <?php elseif ($avail <= 2): ?>
-                                            <span class="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle">Low Stock</span>
-                                        <?php else: ?>
-                                            <span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle">In Stock</span>
-                                        <?php endif; ?>
-                                        <?php if ($canAssetsManage): ?>
-                                            <a href="<?= url('asset-create', ['category_id' => $catId]) ?>" class="btn btn-sm btn-light border py-0 px-1.5" title="Register new <?= e($cr['name']) ?>">
-                                                <i class="bi bi-plus"></i>
-                                            </a>
-                                        <?php endif; ?>
-                                    </div>
-                                </div>
-
-                                <!-- 4-Tile Status Breakdown -->
-                                <div class="row g-1 my-2">
-                                    <div class="col-3">
-                                        <?php if ($canAssetsView): ?>
-                                            <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="cat-mini-metric">
-                                                <span class="fw-bold text-dark"><?= $tot ?></span>
-                                                <span class="text-secondary" style="font-size: 0.68rem;">Total</span>
-                                            </a>
-                                        <?php else: ?>
-                                            <div class="cat-mini-metric">
-                                                <span class="fw-bold text-dark"><?= $tot ?></span>
-                                                <span class="text-secondary" style="font-size: 0.68rem;">Total</span>
-                                            </div>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="col-3">
-                                        <?php if ($canAssetsView): ?>
-                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'available']) ?>" class="cat-mini-metric">
-                                                <span class="fw-bold <?= $avail > 0 ? 'text-success' : 'text-secondary' ?>"><?= $avail ?></span>
-                                                <span class="text-secondary" style="font-size: 0.68rem;">In Stock</span>
-                                            </a>
-                                        <?php else: ?>
-                                            <div class="cat-mini-metric">
-                                                <span class="fw-bold <?= $avail > 0 ? 'text-success' : 'text-secondary' ?>"><?= $avail ?></span>
-                                                <span class="text-secondary" style="font-size: 0.68rem;">In Stock</span>
-                                            </div>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="col-3">
-                                        <?php if ($canAssetsView): ?>
-                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'assigned']) ?>" class="cat-mini-metric">
-                                                <span class="fw-bold <?= $assign > 0 ? 'text-primary' : 'text-secondary' ?>"><?= $assign ?></span>
-                                                <span class="text-secondary" style="font-size: 0.68rem;">Assigned</span>
-                                            </a>
-                                        <?php else: ?>
-                                            <div class="cat-mini-metric">
-                                                <span class="fw-bold <?= $assign > 0 ? 'text-primary' : 'text-secondary' ?>"><?= $assign ?></span>
-                                                <span class="text-secondary" style="font-size: 0.68rem;">Assigned</span>
-                                            </div>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="col-3">
-                                        <?php if ($canAssetsView): ?>
-                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="cat-mini-metric">
-                                                <span class="fw-bold <?= ($maint + $damaged) > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $maint + $damaged ?></span>
-                                                <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
-                                            </a>
-                                        <?php else: ?>
-                                            <div class="cat-mini-metric">
-                                                <span class="fw-bold <?= ($maint + $damaged) > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $maint + $damaged ?></span>
-                                                <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
-                                            </div>
-                                        <?php endif; ?>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Stacked Allocation Bar -->
-                            <div class="pt-1">
-                                <div class="cat-stacked-bar w-100" title="In Stock: <?= $avail ?> | Assigned: <?= $assign ?> | Repair: <?= $maint ?> | Retired/Missing: <?= $other ?>">
-                                    <?php if ($avail > 0): ?><div style="width: <?= $pctAvail ?>%; background: #10b981;"></div><?php endif; ?>
-                                    <?php if ($assign > 0): ?><div style="width: <?= $pctAssign ?>%; background: #4f46e5;"></div><?php endif; ?>
-                                    <?php if ($maint > 0): ?><div style="width: <?= $pctMaint ?>%; background: #f59e0b;"></div><?php endif; ?>
-                                    <?php if ($other > 0): ?><div style="width: <?= $pctOther ?>%; background: #94a3b8;"></div><?php endif; ?>
-                                </div>
-                                <div class="d-flex justify-content-between mt-1" style="font-size: 0.7rem;">
-                                    <span class="text-secondary"><?= $tot > 0 ? (int)round(($assign / $tot) * 100) : 0 ?>% deployed</span>
-                                    <?php if ($damaged > 0): ?>
-                                        <span class="text-danger fw-semibold"><?= $damaged ?> damaged</span>
-                                    <?php elseif ($other > 0): ?>
-                                        <span class="text-secondary"><?= $other ?> retired/missing</span>
-                                    <?php else: ?>
-                                        <span class="text-success">Healthy condition</span>
-                                    <?php endif; ?>
-                                </div>
-                            </div>
-                        </div>
+<?php if ($canDashboardView): ?>
+    <!-- 1. Executive Dark KPI Cards (Shown only to roles with `dashboard.view`) -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-sm-6 <?= $canFleetValue ? 'col-xl-3' : 'col-xl-4' ?>">
+            <div class="card kpi-hero-card variant-slate shadow-sm h-100">
+                <div class="card-body p-3 p-md-4">
+                    <div class="small text-white-50 fw-semibold mb-1">Total Assets</div>
+                    <div class="fs-2 fw-bold mb-2"><?= number_format($counts['all']) ?></div>
+                    <div class="d-flex justify-content-between small text-white-50 mb-1">
+                        <span>Active Fleet</span>
+                        <span>100%</span>
                     </div>
-                <?php endforeach; ?>
+                    <div class="kpi-progress">
+                        <div class="kpi-progress-bar" style="width: 100%; background: #38bdf8;"></div>
+                    </div>
+                    <i class="bi bi-hdd-stack kpi-hero-icon"></i>
+                </div>
             </div>
         </div>
 
-        <!-- VIEW B: Compact Matrix Table -->
-        <div class="table-responsive d-none" id="catTableContainer">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th class="ps-3 ps-md-4">Asset Category</th>
-                        <th class="text-center">Total Fleet</th>
-                        <th class="text-center">In Stock (Available)</th>
-                        <th class="text-center">Assigned</th>
-                        <th class="text-center">In Repair / Maint.</th>
-                        <th class="text-center">Damaged Condition</th>
-                        <th class="text-center">Retired / Missing</th>
-                        <th class="pe-3 pe-md-4" style="min-width: 140px;">Allocation Mix</th>
-                    </tr>
-                </thead>
-                <tbody>
+        <div class="col-12 col-sm-6 <?= $canFleetValue ? 'col-xl-3' : 'col-xl-4' ?>">
+            <div class="card kpi-hero-card shadow-sm h-100">
+                <div class="card-body p-3 p-md-4">
+                    <div class="small text-white-50 fw-semibold mb-1">Utilization Rate</div>
+                    <div class="fs-2 fw-bold mb-2"><?= number_format($counts['assigned']) ?> <span class="fs-6 fw-normal text-white-50">Assigned</span></div>
+                    <div class="d-flex justify-content-between small text-white-50 mb-1">
+                        <span>Deployed to Staff</span>
+                        <span><?= $utilizationPct ?>%</span>
+                    </div>
+                    <div class="kpi-progress">
+                        <div class="kpi-progress-bar" style="width: <?= $utilizationPct ?>%; background: #818cf8;"></div>
+                    </div>
+                    <i class="bi bi-graph-up-arrow kpi-hero-icon"></i>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-sm-6 <?= $canFleetValue ? 'col-xl-3' : 'col-xl-4' ?>">
+            <div class="card kpi-hero-card variant-emerald shadow-sm h-100">
+                <div class="card-body p-3 p-md-4">
+                    <div class="small text-white-50 fw-semibold mb-1">Available Stock Pool</div>
+                    <div class="fs-2 fw-bold mb-2"><?= number_format($counts['available']) ?> <span class="fs-6 fw-normal text-white-50">Ready</span></div>
+                    <div class="d-flex justify-content-between small text-white-50 mb-1">
+                        <span>Ready for Issue</span>
+                        <span><?= $availablePct ?>%</span>
+                    </div>
+                    <div class="kpi-progress">
+                        <div class="kpi-progress-bar" style="width: <?= $availablePct ?>%; background: #34d399;"></div>
+                    </div>
+                    <i class="bi bi-box-seam kpi-hero-icon"></i>
+                </div>
+            </div>
+        </div>
+
+        <?php if ($canFleetValue): ?>
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="card kpi-hero-card variant-amber shadow-sm h-100">
+                    <div class="card-body p-3 p-md-4">
+                        <div class="small text-white-50 fw-semibold mb-1">Active Fleet Net Book Value</div>
+                        <div class="fs-2 fw-bold mb-2 text-truncate"><?= e($baseCurrency) ?> <?= number_format($totalFleetValue, 0) ?></div>
+                        <div class="d-flex justify-content-between small text-white-50 mb-1">
+                            <span>Initial Cost: <?= e($baseCurrency) ?> <?= number_format($totalInitialCost ?? $totalFleetValue, 0) ?></span>
+                            <span>Maint./Miss: <?= $counts['maintenance'] + $counts['missing'] ?></span>
+                        </div>
+                        <div class="kpi-progress">
+                            <div class="kpi-progress-bar" style="width: <?= max(6, $maintenancePct) ?>%; background: #fbbf24;"></div>
+                        </div>
+                        <i class="bi bi-currency-dollar kpi-hero-icon"></i>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
+    </div>
+
+    <!-- 2. Interactive Category-Wise Stock & Lifecycle Matrix -->
+    <div class="card modern-card shadow-sm mb-4">
+        <div class="card-header bg-white py-3 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-dark">
+                    <i class="bi bi-grid-3x3-gap-fill text-primary me-1"></i> Hardware Stock &amp; Status by Category
+                </h6>
+                <small class="text-secondary">
+                    <?php if ($canAssetsView && $canAssetsManage): ?>
+                        Click any count to drill into filtered assets, or use <strong>+</strong> to register stock
+                    <?php elseif ($canAssetsView): ?>
+                        Click any count to drill into filtered assets
+                    <?php else: ?>
+                        Executive fleet stock summary by category
+                    <?php endif; ?>
+                </small>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <input type="text" id="dashCategorySearch" class="form-control form-control-sm" style="width: 185px;" placeholder="Filter category...">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Category view mode">
+                    <button type="button" class="btn btn-outline-primary active" id="btnCatViewCards" onclick="setCatViewMode('cards')">
+                        <i class="bi bi-grid-fill me-1"></i> Cards
+                    </button>
+                    <button type="button" class="btn btn-outline-primary" id="btnCatViewTable" onclick="setCatViewMode('table')">
+                        <i class="bi bi-table me-1"></i> Table
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <?php if (empty($catRows)): ?>
+            <div class="card-body text-center text-secondary py-4">No asset categories configured yet.</div>
+        <?php else: ?>
+            <?php
+            $sumTotal   = 0;
+            $sumAvail   = 0;
+            $sumAssign  = 0;
+            $sumMaint   = 0;
+            $sumDamaged = 0;
+            $sumOther   = 0;
+            foreach ($catRows as $cr) {
+                $sumTotal   += (int)$cr['cnt'];
+                $sumAvail   += (int)$cr['available_cnt'];
+                $sumAssign  += (int)$cr['assigned_cnt'];
+                $sumMaint   += (int)$cr['maintenance_cnt'];
+                $sumDamaged += (int)$cr['damaged_cnt'];
+                $sumOther   += (int)$cr['retired_missing_cnt'];
+            }
+            ?>
+
+            <!-- VIEW A: Visual Category Cards Grid -->
+            <div class="card-body p-3 px-md-4" id="catCardsContainer">
+                <div class="row g-3">
                     <?php foreach ($catRows as $cr): ?>
                         <?php
                         $catId   = (int)$cr['id'];
@@ -580,150 +421,327 @@ $resolveCatVisual = static function (string $name): array {
                         $pctAssign = round(($assign / $denom) * 100, 1);
                         $pctMaint  = round(($maint / $denom) * 100, 1);
                         $pctOther  = max(0, 100 - ($pctAvail + $pctAssign + $pctMaint));
+
+                        $branchChips = [];
+                        if (!empty($cr['branch_mix'])) {
+                            foreach (explode('|', (string)$cr['branch_mix']) as $pair) {
+                                [$bCode, $bVal] = array_pad(explode(':', $pair, 2), 2, '0');
+                                $branchChips[]  = $bCode . ': ' . $bVal;
+                            }
+                        }
                         ?>
-                        <tr class="dash-cat-row" data-name="<?= e(strtolower((string)$cr['name'])) ?>">
-                            <td class="ps-3 ps-md-4">
-                                <div class="d-flex align-items-center gap-2">
-                                    <span class="cat-icon-badge" style="width: 30px; height: 30px; font-size: 0.9rem; background: <?= e($vis['bg']) ?>; color: <?= e($vis['fg']) ?>;">
-                                        <i class="bi <?= e($vis['icon']) ?>"></i>
-                                    </span>
-                                    <?php if ($canAssetsView): ?>
-                                        <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="fw-bold text-dark text-decoration-none">
-                                            <?= e($cr['name']) ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="fw-bold text-dark"><?= e($cr['name']) ?></span>
-                                    <?php endif; ?>
+                        <div class="col-12 col-sm-6 col-lg-4 col-xl-3 dash-cat-item" data-name="<?= e(strtolower((string)$cr['name'])) ?>">
+                            <div class="cat-grid-card p-3 h-100 d-flex flex-column justify-content-between">
+                                <div>
+                                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                        <div class="d-flex align-items-center gap-2 min-w-0">
+                                            <span class="cat-icon-badge" style="background: <?= e($vis['bg']) ?>; color: <?= e($vis['fg']) ?>;">
+                                                <i class="bi <?= e($vis['icon']) ?>"></i>
+                                            </span>
+                                            <div class="min-w-0">
+                                                <?php if ($canAssetsView): ?>
+                                                    <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="fw-bold text-dark text-decoration-none d-block text-truncate">
+                                                        <?= e($cr['name']) ?>
+                                                    </a>
+                                                <?php else: ?>
+                                                    <span class="fw-bold text-dark d-block text-truncate"><?= e($cr['name']) ?></span>
+                                                <?php endif; ?>
+                                                <div class="small text-secondary">
+                                                    <?= !empty($branchChips) ? e(implode(' · ', $branchChips)) : 'No units yet' ?>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                            <?php if ($tot === 0): ?>
+                                                <span class="badge text-bg-light border text-secondary">Empty</span>
+                                            <?php elseif ($avail === 0): ?>
+                                                <span class="badge text-bg-danger-subtle text-danger-emphasis border border-danger-subtle">0 Stock</span>
+                                            <?php elseif ($avail <= 2): ?>
+                                                <span class="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle">Low Stock</span>
+                                            <?php else: ?>
+                                                <span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle">In Stock</span>
+                                            <?php endif; ?>
+                                            <?php if ($canAssetsManage): ?>
+                                                <a href="<?= url('asset-create', ['category_id' => $catId]) ?>" class="btn btn-sm btn-light border py-0 px-1.5" title="Register new <?= e($cr['name']) ?>">
+                                                    <i class="bi bi-plus"></i>
+                                                </a>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+
+                                    <div class="row g-1 my-2">
+                                        <div class="col-3">
+                                            <?php if ($canAssetsView): ?>
+                                                <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="cat-mini-metric">
+                                                    <span class="fw-bold text-dark"><?= $tot ?></span>
+                                                    <span class="text-secondary" style="font-size: 0.68rem;">Total</span>
+                                                </a>
+                                            <?php else: ?>
+                                                <div class="cat-mini-metric">
+                                                    <span class="fw-bold text-dark"><?= $tot ?></span>
+                                                    <span class="text-secondary" style="font-size: 0.68rem;">Total</span>
+                                                </div>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="col-3">
+                                            <?php if ($canAssetsView): ?>
+                                                <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'available']) ?>" class="cat-mini-metric">
+                                                    <span class="fw-bold <?= $avail > 0 ? 'text-success' : 'text-secondary' ?>"><?= $avail ?></span>
+                                                    <span class="text-secondary" style="font-size: 0.68rem;">In Stock</span>
+                                                </a>
+                                            <?php else: ?>
+                                                <div class="cat-mini-metric">
+                                                    <span class="fw-bold <?= $avail > 0 ? 'text-success' : 'text-secondary' ?>"><?= $avail ?></span>
+                                                    <span class="text-secondary" style="font-size: 0.68rem;">In Stock</span>
+                                                </div>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="col-3">
+                                            <?php if ($canAssetsView): ?>
+                                                <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'assigned']) ?>" class="cat-mini-metric">
+                                                    <span class="fw-bold <?= $assign > 0 ? 'text-primary' : 'text-secondary' ?>"><?= $assign ?></span>
+                                                    <span class="text-secondary" style="font-size: 0.68rem;">Assigned</span>
+                                                </a>
+                                            <?php else: ?>
+                                                <div class="cat-mini-metric">
+                                                    <span class="fw-bold <?= $assign > 0 ? 'text-primary' : 'text-secondary' ?>"><?= $assign ?></span>
+                                                    <span class="text-secondary" style="font-size: 0.68rem;">Assigned</span>
+                                                </div>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="col-3">
+                                            <?php if ($canAssetsView): ?>
+                                                <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="cat-mini-metric">
+                                                    <span class="fw-bold <?= ($maint + $damaged) > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $maint + $damaged ?></span>
+                                                    <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
+                                                </a>
+                                            <?php else: ?>
+                                                <div class="cat-mini-metric">
+                                                    <span class="fw-bold <?= ($maint + $damaged) > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $maint + $damaged ?></span>
+                                                    <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
+                                                </div>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
                                 </div>
-                            </td>
-                            <td class="text-center">
-                                <?php if ($canAssetsView): ?>
-                                    <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="cat-stat-pill bg-dark-subtle text-dark border">
-                                        <?= number_format($tot) ?>
-                                    </a>
-                                <?php else: ?>
-                                    <span class="cat-stat-pill bg-dark-subtle text-dark border"><?= number_format($tot) ?></span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="text-center">
-                                <?php if ($avail > 0): ?>
-                                    <?php if ($canAssetsView): ?>
-                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'available']) ?>" class="cat-stat-pill bg-success-subtle text-success-emphasis border border-success-subtle">
-                                            <?= number_format($avail) ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="cat-stat-pill bg-success-subtle text-success-emphasis border border-success-subtle"><?= number_format($avail) ?></span>
-                                    <?php endif; ?>
-                                <?php else: ?>
-                                    <span class="text-secondary small">0</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="text-center">
-                                <?php if ($assign > 0): ?>
-                                    <?php if ($canAssetsView): ?>
-                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'assigned']) ?>" class="cat-stat-pill bg-primary-subtle text-primary-emphasis border border-primary-subtle">
-                                            <?= number_format($assign) ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="cat-stat-pill bg-primary-subtle text-primary-emphasis border border-primary-subtle"><?= number_format($assign) ?></span>
-                                    <?php endif; ?>
-                                <?php else: ?>
-                                    <span class="text-secondary small">0</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="text-center">
-                                <?php if ($maint > 0): ?>
-                                    <?php if ($canAssetsView): ?>
-                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="cat-stat-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">
-                                            <?= number_format($maint) ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="cat-stat-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle"><?= number_format($maint) ?></span>
-                                    <?php endif; ?>
-                                <?php else: ?>
-                                    <span class="text-secondary small">0</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="text-center">
-                                <?php if ($damaged > 0): ?>
-                                    <?php if ($canWarranties): ?>
-                                        <a href="<?= url('maintenance') ?>" class="cat-stat-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle">
-                                            <?= number_format($damaged) ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="cat-stat-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle"><?= number_format($damaged) ?></span>
-                                    <?php endif; ?>
-                                <?php else: ?>
-                                    <span class="text-secondary small">0</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="text-center">
-                                <?php if ($other > 0): ?>
-                                    <?php if ($canAssetsView): ?>
-                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'retired']) ?>" class="cat-stat-pill bg-secondary-subtle text-secondary-emphasis border">
-                                            <?= number_format($other) ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="cat-stat-pill bg-secondary-subtle text-secondary-emphasis border"><?= number_format($other) ?></span>
-                                    <?php endif; ?>
-                                <?php else: ?>
-                                    <span class="text-secondary small">0</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="pe-3 pe-md-4">
-                                <div class="cat-stacked-bar">
-                                    <?php if ($avail > 0): ?><div style="width: <?= $pctAvail ?>%; background: #10b981;"></div><?php endif; ?>
-                                    <?php if ($assign > 0): ?><div style="width: <?= $pctAssign ?>%; background: #4f46e5;"></div><?php endif; ?>
-                                    <?php if ($maint > 0): ?><div style="width: <?= $pctMaint ?>%; background: #f59e0b;"></div><?php endif; ?>
-                                    <?php if ($other > 0): ?><div style="width: <?= $pctOther ?>%; background: #94a3b8;"></div><?php endif; ?>
+
+                                <div class="pt-1">
+                                    <div class="cat-stacked-bar w-100" title="In Stock: <?= $avail ?> | Assigned: <?= $assign ?> | Repair: <?= $maint ?> | Retired/Missing: <?= $other ?>">
+                                        <?php if ($avail > 0): ?><div style="width: <?= $pctAvail ?>%; background: #10b981;"></div><?php endif; ?>
+                                        <?php if ($assign > 0): ?><div style="width: <?= $pctAssign ?>%; background: #4f46e5;"></div><?php endif; ?>
+                                        <?php if ($maint > 0): ?><div style="width: <?= $pctMaint ?>%; background: #f59e0b;"></div><?php endif; ?>
+                                        <?php if ($other > 0): ?><div style="width: <?= $pctOther ?>%; background: #94a3b8;"></div><?php endif; ?>
+                                    </div>
+                                    <div class="d-flex justify-content-between mt-1" style="font-size: 0.7rem;">
+                                        <span class="text-secondary"><?= $tot > 0 ? (int)round(($assign / $tot) * 100) : 0 ?>% deployed</span>
+                                        <?php if ($damaged > 0): ?>
+                                            <span class="text-danger fw-semibold"><?= $damaged ?> damaged</span>
+                                        <?php elseif ($other > 0): ?>
+                                            <span class="text-secondary"><?= $other ?> retired/missing</span>
+                                        <?php else: ?>
+                                            <span class="text-success">Healthy condition</span>
+                                        <?php endif; ?>
+                                    </div>
                                 </div>
-                            </td>
-                        </tr>
+                            </div>
+                        </div>
                     <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-
-        <!-- Shared Summary Footer Bar -->
-        <div class="card-footer bg-light py-2.5 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
-            <div class="d-flex flex-wrap gap-3">
-                <span><strong>Total Fleet:</strong> <?= number_format($sumTotal) ?></span>
-                <span class="text-success"><strong>In Stock:</strong> <?= number_format($sumAvail) ?></span>
-                <span class="text-primary"><strong>Assigned:</strong> <?= number_format($sumAssign) ?></span>
-                <span class="text-warning-emphasis"><strong>In Repair:</strong> <?= number_format($sumMaint) ?></span>
-                <span class="text-danger"><strong>Damaged:</strong> <?= number_format($sumDamaged) ?></span>
-                <span class="text-secondary"><strong>Retired/Missing:</strong> <?= number_format($sumOther) ?></span>
+                </div>
             </div>
-            <div class="d-flex align-items-center gap-3 text-secondary">
-                <span><i class="bi bi-circle-fill text-success me-1" style="font-size: 0.55rem;"></i>Available</span>
-                <span><i class="bi bi-circle-fill text-primary me-1" style="font-size: 0.55rem;"></i>Assigned</span>
-                <span><i class="bi bi-circle-fill text-warning me-1" style="font-size: 0.55rem;"></i>Repair</span>
+
+            <!-- VIEW B: Compact Matrix Table -->
+            <div class="table-responsive d-none" id="catTableContainer">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3 ps-md-4">Asset Category</th>
+                            <th class="text-center">Total Fleet</th>
+                            <th class="text-center">In Stock (Available)</th>
+                            <th class="text-center">Assigned</th>
+                            <th class="text-center">In Repair / Maint.</th>
+                            <th class="text-center">Damaged Condition</th>
+                            <th class="text-center">Retired / Missing</th>
+                            <th class="pe-3 pe-md-4" style="min-width: 140px;">Allocation Mix</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($catRows as $cr): ?>
+                            <?php
+                            $catId   = (int)$cr['id'];
+                            $tot     = (int)$cr['cnt'];
+                            $avail   = (int)$cr['available_cnt'];
+                            $assign  = (int)$cr['assigned_cnt'];
+                            $maint   = (int)$cr['maintenance_cnt'];
+                            $damaged = (int)$cr['damaged_cnt'];
+                            $other   = (int)$cr['retired_missing_cnt'];
+                            $vis     = $resolveCatVisual((string)$cr['name']);
+
+                            $denom     = max(1, $tot);
+                            $pctAvail  = round(($avail / $denom) * 100, 1);
+                            $pctAssign = round(($assign / $denom) * 100, 1);
+                            $pctMaint  = round(($maint / $denom) * 100, 1);
+                            $pctOther  = max(0, 100 - ($pctAvail + $pctAssign + $pctMaint));
+                            ?>
+                            <tr class="dash-cat-row" data-name="<?= e(strtolower((string)$cr['name'])) ?>">
+                                <td class="ps-3 ps-md-4">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="cat-icon-badge" style="width: 30px; height: 30px; font-size: 0.9rem; background: <?= e($vis['bg']) ?>; color: <?= e($vis['fg']) ?>;">
+                                            <i class="bi <?= e($vis['icon']) ?>"></i>
+                                        </span>
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="fw-bold text-dark text-decoration-none">
+                                                <?= e($cr['name']) ?>
+                                            </a>
+                                        <?php else: ?>
+                                            <span class="fw-bold text-dark"><?= e($cr['name']) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
+                                <td class="text-center">
+                                    <?php if ($canAssetsView): ?>
+                                        <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="cat-stat-pill bg-dark-subtle text-dark border">
+                                            <?= number_format($tot) ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="cat-stat-pill bg-dark-subtle text-dark border"><?= number_format($tot) ?></span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-center">
+                                    <?php if ($avail > 0): ?>
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'available']) ?>" class="cat-stat-pill bg-success-subtle text-success-emphasis border border-success-subtle">
+                                                <?= number_format($avail) ?>
+                                            </a>
+                                        <?php else: ?>
+                                            <span class="cat-stat-pill bg-success-subtle text-success-emphasis border border-success-subtle"><?= number_format($avail) ?></span>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <span class="text-secondary small">0</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-center">
+                                    <?php if ($assign > 0): ?>
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'assigned']) ?>" class="cat-stat-pill bg-primary-subtle text-primary-emphasis border border-primary-subtle">
+                                                <?= number_format($assign) ?>
+                                            </a>
+                                        <?php else: ?>
+                                            <span class="cat-stat-pill bg-primary-subtle text-primary-emphasis border border-primary-subtle"><?= number_format($assign) ?></span>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <span class="text-secondary small">0</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-center">
+                                    <?php if ($maint > 0): ?>
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="cat-stat-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                                                <?= number_format($maint) ?>
+                                            </a>
+                                        <?php else: ?>
+                                            <span class="cat-stat-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle"><?= number_format($maint) ?></span>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <span class="text-secondary small">0</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-center">
+                                    <?php if ($damaged > 0): ?>
+                                        <?php if ($canWarranties): ?>
+                                            <a href="<?= url('maintenance') ?>" class="cat-stat-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle">
+                                                <?= number_format($damaged) ?>
+                                            </a>
+                                        <?php else: ?>
+                                            <span class="cat-stat-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle"><?= number_format($damaged) ?></span>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <span class="text-secondary small">0</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-center">
+                                    <?php if ($other > 0): ?>
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'retired']) ?>" class="cat-stat-pill bg-secondary-subtle text-secondary-emphasis border">
+                                                <?= number_format($other) ?>
+                                            </a>
+                                        <?php else: ?>
+                                            <span class="cat-stat-pill bg-secondary-subtle text-secondary-emphasis border"><?= number_format($other) ?></span>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <span class="text-secondary small">0</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="pe-3 pe-md-4">
+                                    <div class="cat-stacked-bar">
+                                        <?php if ($avail > 0): ?><div style="width: <?= $pctAvail ?>%; background: #10b981;"></div><?php endif; ?>
+                                        <?php if ($assign > 0): ?><div style="width: <?= $pctAssign ?>%; background: #4f46e5;"></div><?php endif; ?>
+                                        <?php if ($maint > 0): ?><div style="width: <?= $pctMaint ?>%; background: #f59e0b;"></div><?php endif; ?>
+                                        <?php if ($other > 0): ?><div style="width: <?= $pctOther ?>%; background: #94a3b8;"></div><?php endif; ?>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Shared Summary Footer Bar -->
+            <div class="card-footer bg-light py-2.5 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                <div class="d-flex flex-wrap gap-3">
+                    <span><strong>Total Fleet:</strong> <?= number_format($sumTotal) ?></span>
+                    <span class="text-success"><strong>In Stock:</strong> <?= number_format($sumAvail) ?></span>
+                    <span class="text-primary"><strong>Assigned:</strong> <?= number_format($sumAssign) ?></span>
+                    <span class="text-warning-emphasis"><strong>In Repair:</strong> <?= number_format($sumMaint) ?></span>
+                    <span class="text-danger"><strong>Damaged:</strong> <?= number_format($sumDamaged) ?></span>
+                    <span class="text-secondary"><strong>Retired/Missing:</strong> <?= number_format($sumOther) ?></span>
+                </div>
+                <div class="d-flex align-items-center gap-3 text-secondary">
+                    <span><i class="bi bi-circle-fill text-success me-1" style="font-size: 0.55rem;"></i>Available</span>
+                    <span><i class="bi bi-circle-fill text-primary me-1" style="font-size: 0.55rem;"></i>Assigned</span>
+                    <span><i class="bi bi-circle-fill text-warning me-1" style="font-size: 0.55rem;"></i>Repair</span>
+                </div>
+            </div>
+        <?php endif; ?>
+    </div>
+
+    <!-- 3. Interactive Analytics Overview Chart -->
+    <div class="card modern-card shadow-sm mb-4">
+        <div class="card-header bg-white border-0 pt-3 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-dark">Fleet Overview &amp; Distribution</h6>
+                <small class="text-secondary" id="chartSubtitle">Category breakdown by Available, Assigned &amp; Maintenance status</small>
+            </div>
+            <select class="form-select form-select-sm" id="dashboardChartMode" style="width: auto; min-width: 220px;" onchange="switchDashboardChart(this.value)">
+                <option value="category_status">Category Stock vs. Assigned</option>
+                <option value="monthly">Assets Added (12 Months)</option>
+                <option value="branch">Assets by Branch</option>
+            </select>
+        </div>
+        <div class="card-body px-3 px-md-4 pb-3">
+            <div style="height: 235px; width: 100%;">
+                <canvas id="fleetOverviewChart"></canvas>
             </div>
         </div>
-    <?php endif; ?>
-</div>
-
-<!-- 3. Interactive Analytics Overview Chart -->
-<div class="card modern-card shadow-sm mb-4">
-    <div class="card-header bg-white border-0 pt-3 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
-            <h6 class="mb-0 fw-bold text-dark">Fleet Overview &amp; Distribution</h6>
-            <small class="text-secondary" id="chartSubtitle">Category breakdown by Available, Assigned &amp; Maintenance status</small>
-        </div>
-        <select class="form-select form-select-sm" id="dashboardChartMode" style="width: auto; min-width: 220px;" onchange="switchDashboardChart(this.value)">
-            <option value="category_status">Category Stock vs. Assigned</option>
-            <option value="monthly">Assets Added (12 Months)</option>
-            <option value="branch">Assets by Branch</option>
-        </select>
     </div>
-    <div class="card-body px-3 px-md-4 pb-3">
-        <div style="height: 235px; width: 100%;">
-            <canvas id="fleetOverviewChart"></canvas>
+<?php else: ?>
+    <!-- Zero-Trust Workspace Banner for Roles Without `dashboard.view` -->
+    <div class="card modern-card shadow-sm mb-4 border-primary-subtle">
+        <div class="card-body p-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <h5 class="fw-bold text-dark mb-1">Welcome, <?= e((string)($currentUser['name'] ?? 'Operator')) ?></h5>
+                <p class="text-secondary small mb-0">
+                    Executive fleet inventory metrics and financial valuations are restricted for your role (<strong><?= e((string)($currentUser['role'] ?? 'Operator')) ?></strong>). Use your authorized module shortcuts below.
+                </p>
+            </div>
+            <a href="<?= url('notifications') ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3">
+                <i class="bi bi-bell me-1"></i> Open Notification Center
+            </a>
         </div>
     </div>
-</div>
+<?php endif; ?>
 
-<!-- 4. Split Action Queue / Notifications & Permission-Scoped Quick Launch -->
+<!-- 4. Split Action Queue / Watchlist & Permission-Scoped Operations -->
 <div class="row g-4 mb-4">
     <div class="col-12 col-lg-7">
         <div class="card modern-card shadow-sm h-100">
@@ -738,7 +756,7 @@ $resolveCatVisual = static function (string $name): array {
                 <?php if (empty($visibleAlerts)): ?>
                     <div class="p-4 text-center text-secondary">
                         <i class="bi bi-shield-check fs-3 text-success d-block mb-1"></i>
-                        No pending watchlist action items for your assigned role.
+                        No watchlist alerts require action under your assigned role permissions.
                     </div>
                 <?php else: ?>
                     <?php foreach (array_slice($visibleAlerts, 0, 5) as $alt): ?>
@@ -770,7 +788,7 @@ $resolveCatVisual = static function (string $name): array {
 
     <div class="col-12 col-lg-5">
         <div class="card modern-card shadow-sm h-100">
-            <div class="card-header bg-white py-3 px-3 px-md-4 fw-bold">Operations &amp; Workflows</div>
+            <div class="card-header bg-white py-3 px-3 px-md-4 fw-bold">Authorized Operations &amp; Workflows</div>
             <div class="card-body p-3 px-md-4 d-grid gap-2">
                 <?php $hasAnyTile = false; ?>
 
@@ -785,10 +803,21 @@ $resolveCatVisual = static function (string $name): array {
                     </a>
                 <?php endif; ?>
 
+                <?php if ($canAssetsView && !$canAssetsManage): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('assets') ?>">
+                        <i class="bi bi-laptop-fill bg-primary-subtle text-primary"></i>
+                        <div>
+                            <div>Browse Asset Register</div>
+                            <div class="small text-secondary fw-normal">Inspect hardware inventory &amp; lifecycle status</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
                 <?php if ($canAssignments): ?>
                     <?php $hasAnyTile = true; ?>
                     <a class="quick-tile" href="<?= url('assignments') ?>">
-                        <i class="bi bi-person-badge-fill bg-indigo-subtle text-primary" style="background:#e0e7ff;"></i>
+                        <i class="bi bi-person-badge-fill text-primary" style="background:#e0e7ff;"></i>
                         <div>
                             <div>Assign / Handover Custody</div>
                             <div class="small text-secondary fw-normal">Check out equipment &amp; send e-sign link</div>
@@ -803,13 +832,93 @@ $resolveCatVisual = static function (string $name): array {
                     </a>
                 <?php endif; ?>
 
-                <?php if ($canProcView || $canProcManage): ?>
+                <?php if ($canAllocations): ?>
                     <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('allocation-forms') ?>">
+                        <i class="bi bi-file-earmark-check-fill bg-info-subtle text-info-emphasis"></i>
+                        <div>
+                            <div>Allocation &amp; Sign-Off Forms</div>
+                            <div class="small text-secondary fw-normal">Issue custody certificates &amp; digital sign-offs</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if ($canTransfers): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('transfers') ?>">
+                        <i class="bi bi-truck bg-warning-subtle text-warning-emphasis"></i>
+                        <div>
+                            <div>Branch Transfers</div>
+                            <div class="small text-secondary fw-normal">Relocate hardware between branch offices</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if ($canProcView): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('quote-proposals') ?>">
+                        <i class="bi bi-kanban-fill bg-primary-subtle text-primary"></i>
+                        <div>
+                            <div>Quote Comparisons</div>
+                            <div class="small text-secondary fw-normal">Review vendor proposals &amp; pricing matrices</div>
+                        </div>
+                    </a>
+                    <a class="quick-tile" href="<?= url('work-orders') ?>">
+                        <i class="bi bi-file-earmark-richtext-fill bg-info-subtle text-info-emphasis"></i>
+                        <div>
+                            <div>Vendor Work Orders</div>
+                            <div class="small text-secondary fw-normal">View &amp; manage vendor work orders</div>
+                        </div>
+                    </a>
                     <a class="quick-tile" href="<?= url('purchases') ?>">
-                        <i class="bi bi-cart-check-fill bg-info-subtle text-info-emphasis"></i>
+                        <i class="bi bi-cart-check-fill bg-success-subtle text-success"></i>
                         <div>
                             <div>Procurement &amp; Purchase Orders</div>
-                            <div class="small text-secondary fw-normal">Manage vendor POs, quotes &amp; work orders</div>
+                            <div class="small text-secondary fw-normal">Track purchase orders &amp; vendor deliveries</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if ($canProcView || $canExpenses): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('requisitions-expenses') ?>">
+                        <i class="bi bi-receipt-cutoff bg-warning-subtle text-warning-emphasis"></i>
+                        <div>
+                            <div>Requisitions &amp; Expenses</div>
+                            <div class="small text-secondary fw-normal">Manage purchase requisitions &amp; expense claims</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if ($canWarranties): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('warranties') ?>">
+                        <i class="bi bi-shield-check bg-success-subtle text-success"></i>
+                        <div>
+                            <div>Warranties &amp; Maintenance</div>
+                            <div class="small text-secondary fw-normal">Track OEM warranty coverage &amp; repairs</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if ($canAudit): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('inventory') ?>">
+                        <i class="bi bi-clipboard-check-fill bg-primary-subtle text-primary"></i>
+                        <div>
+                            <div>Audit Sessions</div>
+                            <div class="small text-secondary fw-normal">Conduct physical floor verification audits</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if ($canDirectory): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('employees') ?>">
+                        <i class="bi bi-people-fill bg-secondary-subtle text-dark"></i>
+                        <div>
+                            <div>Corporate Directory</div>
+                            <div class="small text-secondary fw-normal">View employees, branches &amp; vendors</div>
                         </div>
                     </a>
                 <?php endif; ?>
@@ -839,8 +948,8 @@ $resolveCatVisual = static function (string $name): array {
     </div>
 </div>
 
-<!-- 5. Modernized Recently Registered Assets Table (Shown only to roles with `assets.view` or `assets.manage`) -->
-<?php if ($canAssetsView): ?>
+<!-- 5. Modernized Recently Registered Assets Table (Shown only when `dashboard.view` AND `assets.view` are granted) -->
+<?php if ($canDashboardView && $canAssetsView): ?>
     <div class="card modern-card shadow-sm">
         <div class="card-header bg-white py-3 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
@@ -871,9 +980,9 @@ $resolveCatVisual = static function (string $name): array {
                         <?php
                         $empName  = $r['employee_name'] ?? '';
                         $initials = $empName !== '' ? strtoupper(substr($empName, 0, 1)) : '';
-                        $costDisp = ($r['unit_cost'] !== null && (float)$r['unit_cost'] > 0)
+                        $costDisp = ($canFleetValue && $r['unit_cost'] !== null && (float)$r['unit_cost'] > 0)
                             ? ($r['currency'] ?? $baseCurrency) . ' ' . number_format((float)$r['unit_cost'], 2)
-                            : '—';
+                            : 'Restricted';
                         ?>
                         <tr>
                             <td class="ps-3 ps-md-4 text-nowrap">
@@ -986,183 +1095,184 @@ $resolveCatVisual = static function (string $name): array {
     </div>
 <?php endif; ?>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-<script>
-    (function() {
-        // Category Cards vs Table Switcher + Live Search
-        window.setCatViewMode = function(mode) {
-            const cardsBox = document.getElementById('catCardsContainer');
-            const tableBox = document.getElementById('catTableContainer');
-            const btnCards = document.getElementById('btnCatViewCards');
-            const btnTable = document.getElementById('btnCatViewTable');
-            if (!cardsBox || !tableBox) return;
+<?php if ($canDashboardView): ?>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script>
+        (function() {
+            window.setCatViewMode = function(mode) {
+                const cardsBox = document.getElementById('catCardsContainer');
+                const tableBox = document.getElementById('catTableContainer');
+                const btnCards = document.getElementById('btnCatViewCards');
+                const btnTable = document.getElementById('btnCatViewTable');
+                if (!cardsBox || !tableBox) return;
 
-            if (mode === 'table') {
-                cardsBox.classList.add('d-none');
-                tableBox.classList.remove('d-none');
-                btnCards.classList.remove('active');
-                btnTable.classList.add('active');
-            } else {
-                tableBox.classList.add('d-none');
-                cardsBox.classList.remove('d-none');
-                btnTable.classList.remove('active');
-                btnCards.classList.add('active');
-            }
-        };
+                if (mode === 'table') {
+                    cardsBox.classList.add('d-none');
+                    tableBox.classList.remove('d-none');
+                    btnCards.classList.remove('active');
+                    btnTable.classList.add('active');
+                } else {
+                    tableBox.classList.add('d-none');
+                    cardsBox.classList.remove('d-none');
+                    btnTable.classList.remove('active');
+                    btnCards.classList.add('active');
+                }
+            };
 
-        const catSearchInput = document.getElementById('dashCategorySearch');
-        if (catSearchInput) {
-            catSearchInput.addEventListener('input', function() {
-                const term = catSearchInput.value.trim().toLowerCase();
-                document.querySelectorAll('.dash-cat-item, .dash-cat-row').forEach(el => {
-                    const hay = el.dataset.name || '';
-                    el.classList.toggle('d-none', term !== '' && !hay.includes(term));
+            const catSearchInput = document.getElementById('dashCategorySearch');
+            if (catSearchInput) {
+                catSearchInput.addEventListener('input', function() {
+                    const term = catSearchInput.value.trim().toLowerCase();
+                    document.querySelectorAll('.dash-cat-item, .dash-cat-row').forEach(el => {
+                        const hay = el.dataset.name || '';
+                        el.classList.toggle('d-none', term !== '' && !hay.includes(term));
+                    });
                 });
-            });
-        }
-
-        const catLabels = <?= json_encode(array_column($catRows, 'name')) ?>;
-        const catAvail = <?= json_encode(array_map('intval', array_column($catRows, 'available_cnt'))) ?>;
-        const catAssigned = <?= json_encode(array_map('intval', array_column($catRows, 'assigned_cnt'))) ?>;
-        const catMaint = <?= json_encode(array_map('intval', array_column($catRows, 'maintenance_cnt'))) ?>;
-
-        const modes = {
-            category_status: {
-                subtitle: 'Category breakdown by Available, Assigned & Maintenance status',
-                labels: catLabels,
-                stacked: true,
-                showLegend: true,
-                datasets: [{
-                        label: 'In Stock (Available)',
-                        data: catAvail,
-                        backgroundColor: '#10b981',
-                        borderRadius: 4,
-                        maxBarThickness: 42
-                    },
-                    {
-                        label: 'Assigned',
-                        data: catAssigned,
-                        backgroundColor: '#4f46e5',
-                        borderRadius: 4,
-                        maxBarThickness: 42
-                    },
-                    {
-                        label: 'In Repair / Maint.',
-                        data: catMaint,
-                        backgroundColor: '#f59e0b',
-                        borderRadius: 4,
-                        maxBarThickness: 42
-                    }
-                ]
-            },
-            monthly: {
-                subtitle: 'Monthly asset registrations over the past 12 months',
-                labels: <?= json_encode($monthLabels) ?>,
-                stacked: false,
-                showLegend: false,
-                datasets: [{
-                    label: 'Assets Added',
-                    data: <?= json_encode(array_values($monthCounts)) ?>,
-                    backgroundColor: '#4f46e5',
-                    borderRadius: 6,
-                    maxBarThickness: 42
-                }]
-            },
-            branch: {
-                subtitle: 'Total registered hardware across office locations',
-                labels: <?= json_encode(array_map(static fn($b) => $b['code'] . ' (' . $b['name'] . ')', $branchRows)) ?>,
-                stacked: false,
-                showLegend: false,
-                datasets: [{
-                    label: 'Assets in Branch',
-                    data: <?= json_encode(array_map('intval', array_column($branchRows, 'cnt'))) ?>,
-                    backgroundColor: '#059669',
-                    borderRadius: 6,
-                    maxBarThickness: 42
-                }]
             }
-        };
 
-        const ctx = document.getElementById('fleetOverviewChart');
-        let chartInstance = null;
+            const catLabels = <?= json_encode(array_column($catRows, 'name')) ?>;
+            const catAvail = <?= json_encode(array_map('intval', array_column($catRows, 'available_cnt'))) ?>;
+            const catAssigned = <?= json_encode(array_map('intval', array_column($catRows, 'assigned_cnt'))) ?>;
+            const catMaint = <?= json_encode(array_map('intval', array_column($catRows, 'maintenance_cnt'))) ?>;
 
-        if (ctx && typeof Chart !== 'undefined') {
-            chartInstance = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: modes.category_status.labels,
-                    datasets: modes.category_status.datasets
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            display: true,
-                            position: 'top',
-                            labels: {
-                                boxWidth: 12
-                            }
+            const modes = {
+                category_status: {
+                    subtitle: 'Category breakdown by Available, Assigned & Maintenance status',
+                    labels: catLabels,
+                    stacked: true,
+                    showLegend: true,
+                    datasets: [{
+                            label: 'In Stock (Available)',
+                            data: catAvail,
+                            backgroundColor: '#10b981',
+                            borderRadius: 4,
+                            maxBarThickness: 42
+                        },
+                        {
+                            label: 'Assigned',
+                            data: catAssigned,
+                            backgroundColor: '#4f46e5',
+                            borderRadius: 4,
+                            maxBarThickness: 42
+                        },
+                        {
+                            label: 'In Repair / Maint.',
+                            data: catMaint,
+                            backgroundColor: '#f59e0b',
+                            borderRadius: 4,
+                            maxBarThickness: 42
                         }
+                    ]
+                },
+                monthly: {
+                    subtitle: 'Monthly asset registrations over the past 12 months',
+                    labels: <?= json_encode($monthLabels) ?>,
+                    stacked: false,
+                    showLegend: false,
+                    datasets: [{
+                        label: 'Assets Added',
+                        data: <?= json_encode(array_values($monthCounts)) ?>,
+                        backgroundColor: '#4f46e5',
+                        borderRadius: 6,
+                        maxBarThickness: 42
+                    }]
+                },
+                branch: {
+                    subtitle: 'Total registered hardware across office locations',
+                    labels: <?= json_encode(array_map(static fn($b) => $b['code'] . ' (' . $b['name'] . ')', $branchRows)) ?>,
+                    stacked: false,
+                    showLegend: false,
+                    datasets: [{
+                        label: 'Assets in Branch',
+                        data: <?= json_encode(array_map('intval', array_column($branchRows, 'cnt'))) ?>,
+                        backgroundColor: '#059669',
+                        borderRadius: 6,
+                        maxBarThickness: 42
+                    }]
+                }
+            };
+
+            const ctx = document.getElementById('fleetOverviewChart');
+            let chartInstance = null;
+
+            if (ctx && typeof Chart !== 'undefined') {
+                chartInstance = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: modes.category_status.labels,
+                        datasets: modes.category_status.datasets
                     },
-                    scales: {
-                        y: {
-                            beginAtZero: true,
-                            stacked: true,
-                            ticks: {
-                                precision: 0,
-                                color: '#64748b'
-                            },
-                            grid: {
-                                color: '#f1f5f9'
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: true,
+                                position: 'top',
+                                labels: {
+                                    boxWidth: 12
+                                }
                             }
                         },
-                        x: {
-                            stacked: true,
-                            ticks: {
-                                color: '#64748b'
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                stacked: true,
+                                ticks: {
+                                    precision: 0,
+                                    color: '#64748b'
+                                },
+                                grid: {
+                                    color: '#f1f5f9'
+                                }
                             },
-                            grid: {
-                                display: false
+                            x: {
+                                stacked: true,
+                                ticks: {
+                                    color: '#64748b'
+                                },
+                                grid: {
+                                    display: false
+                                }
                             }
                         }
                     }
-                }
-            });
-        }
-
-        window.switchDashboardChart = function(mode) {
-            const cfg = modes[mode] || modes.category_status;
-            document.getElementById('chartSubtitle').textContent = cfg.subtitle;
-            if (chartInstance) {
-                chartInstance.data.labels = cfg.labels;
-                chartInstance.data.datasets = cfg.datasets;
-                chartInstance.options.plugins.legend.display = cfg.showLegend;
-                chartInstance.options.scales.x.stacked = cfg.stacked;
-                chartInstance.options.scales.y.stacked = cfg.stacked;
-                chartInstance.update();
+                });
             }
-        };
 
-        document.querySelectorAll('.quick-peek-btn').forEach(btn => {
-            btn.addEventListener('click', function() {
-                document.getElementById('qpTag').textContent = this.dataset.tag || '';
-                document.getElementById('qpName').textContent = this.dataset.name || '';
-                document.getElementById('qpCategory').textContent = this.dataset.category || '';
-                document.getElementById('qpMake').textContent = this.dataset.make || '—';
-                document.getElementById('qpSerial').textContent = this.dataset.serial || '—';
-                document.getElementById('qpBranch').textContent = this.dataset.branch || '';
-                document.getElementById('qpCustodian').textContent = this.dataset.custodian || '';
-                document.getElementById('qpStatus').textContent = this.dataset.status || '';
-                document.getElementById('qpCondition').textContent = this.dataset.condition || '';
-                document.getElementById('qpCost').textContent = this.dataset.cost || '—';
-                document.getElementById('qpCreated').textContent = this.dataset.created || '';
-                document.getElementById('qpFullLink').href = this.dataset.url || '#';
-                const labelBtn = document.getElementById('qpLabelLink');
-                if (labelBtn) {
-                    labelBtn.href = this.dataset.labelUrl || '#';
+            window.switchDashboardChart = function(mode) {
+                const cfg = modes[mode] || modes.category_status;
+                document.getElementById('chartSubtitle').textContent = cfg.subtitle;
+                if (chartInstance) {
+                    chartInstance.data.labels = cfg.labels;
+                    chartInstance.data.datasets = cfg.datasets;
+                    chartInstance.options.plugins.legend.display = cfg.showLegend;
+                    chartInstance.options.scales.x.stacked = cfg.stacked;
+                    chartInstance.options.scales.y.stacked = cfg.stacked;
+                    chartInstance.update();
                 }
+            };
+
+            document.querySelectorAll('.quick-peek-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    document.getElementById('qpTag').textContent = this.dataset.tag || '';
+                    document.getElementById('qpName').textContent = this.dataset.name || '';
+                    document.getElementById('qpCategory').textContent = this.dataset.category || '';
+                    document.getElementById('qpMake').textContent = this.dataset.make || '—';
+                    document.getElementById('qpSerial').textContent = this.dataset.serial || '—';
+                    document.getElementById('qpBranch').textContent = this.dataset.branch || '';
+                    document.getElementById('qpCustodian').textContent = this.dataset.custodian || '';
+                    document.getElementById('qpStatus').textContent = this.dataset.status || '';
+                    document.getElementById('qpCondition').textContent = this.dataset.condition || '';
+                    document.getElementById('qpCost').textContent = this.dataset.cost || '—';
+                    document.getElementById('qpCreated').textContent = this.dataset.created || '';
+                    document.getElementById('qpFullLink').href = this.dataset.url || '#';
+                    const labelBtn = document.getElementById('qpLabelLink');
+                    if (labelBtn) {
+                        labelBtn.href = this.dataset.labelUrl || '#';
+                    }
+                });
             });
-        });
-    })();
-</script>
+        })();
+    </script>
+<?php endif; ?>

@@ -20,6 +20,7 @@ final class PermissionService
     public static function catalog(): array
     {
         return [
+            'dashboard.view'      => 'Dashboard: View Executive Fleet KPIs & Analytics',
             'assets.view'         => 'Assets: View Register & Details',
             'assets.manage'       => 'Assets: Register, Edit & Dispose Hardware',
             'assignments.manage'  => 'Custody: Assign, Return & IT Clearance',
@@ -290,6 +291,7 @@ final class PermissionService
             'readonly' => [
                 'label' => 'Read-Only / Auditor (View & Export Only)',
                 'keys'  => [
+                    'dashboard.view',
                     'assets.view',
                     'procurement.view',
                     'directory.view',
@@ -300,17 +302,16 @@ final class PermissionService
             'procurement' => [
                 'label' => 'Procurement & Finance (POs, Quotes, Work Orders & Expenses)',
                 'keys'  => [
-                    'assets.view',
                     'procurement.view',
                     'procurement.manage',
                     'expenses.manage',
-                    'directory.view',
                     'reports.export',
                 ],
             ],
             'operations' => [
                 'label' => 'IT Support / Floor Operations (Custody, Audits & Repairs)',
                 'keys'  => [
+                    'dashboard.view',
                     'assets.view',
                     'assets.manage',
                     'assignments.manage',
@@ -360,6 +361,7 @@ final class PermissionService
             $insRp = $pdo->prepare('INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)');
 
             $itAdminKeys = [
+                'dashboard.view',
                 'assets.view',
                 'assets.manage',
                 'assignments.manage',
@@ -390,6 +392,12 @@ final class PermissionService
                     foreach ($keyToId as $pid) {
                         $insRp->execute([$roleId, $pid]);
                     }
+                    continue;
+                }
+
+                // Backfill dashboard.view for IT Administrator if newly added to catalog
+                if (($roleName === 'it administrator' || $roleName === 'admin') && isset($keyToId['dashboard.view']) && $existingCount > 0) {
+                    $insRp->execute([$roleId, $keyToId['dashboard.view']]);
                     continue;
                 }
 
