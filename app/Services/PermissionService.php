@@ -141,7 +141,8 @@ final class PermissionService
                 'spec-def-delete' => 'directory.manage',
 
                 // Bulk Import
-                'bulk-import' => 'import.bulk',
+                'bulk-import',
+                'bulk-onboarding-import' => 'import.bulk',
 
                 // Audit Trail
                 'audit-logs-clear' => 'audit_logs.view',
@@ -262,7 +263,9 @@ final class PermissionService
 
             // Bulk Import
             'import',
-            'import-template' => 'import.bulk',
+            'import-template',
+            'import-onboarding-template',
+            'import-onboarding-receipt' => 'import.bulk',
 
             // Audit Trail
             'audit-logs',
@@ -395,7 +398,6 @@ final class PermissionService
                     continue;
                 }
 
-                // Backfill dashboard.view for IT Administrator if newly added to catalog
                 if (($roleName === 'it administrator' || $roleName === 'admin') && isset($keyToId['dashboard.view']) && $existingCount > 0) {
                     $insRp->execute([$roleId, $keyToId['dashboard.view']]);
                     continue;
