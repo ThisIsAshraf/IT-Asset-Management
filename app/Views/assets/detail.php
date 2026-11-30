@@ -121,9 +121,10 @@ $stages = [
                                 <i class="bi bi-file-earmark-text me-1"></i>Invoice
                             </a>
                         <?php endif; ?>
+                        <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none" data-bs-toggle="modal" data-bs-target="#linkPoModal">Change</button>
                     <?php else: ?>
                         <span class="text-secondary">Direct Purchase</span>
-                        <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none" data-bs-toggle="modal" data-bs-target="#editAssetModal">Link PO</button>
+                        <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none" data-bs-toggle="modal" data-bs-target="#linkPoModal">Link PO</button>
                     <?php endif; ?>
                 </div>
             </div>
@@ -329,6 +330,41 @@ $stages = [
                 <?php endforeach; ?>
             </tbody>
         </table>
+    </div>
+</div>
+
+<!-- Quick Link / Change Purchase Order Modal -->
+<div class="modal fade" id="linkPoModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Link Purchase Order: <?= e($a['asset_tag']) ?></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('asset-update') ?>">
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="asset_id" value="<?= (int)$a['id'] ?>">
+                    <input type="hidden" name="po_only" value="1">
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold">Purchase Order / Invoice</label>
+                        <select class="form-select" name="purchase_id">
+                            <option value="">Direct Purchase / Unlink PO</option>
+                            <?php foreach (($purchases ?? []) as $po): ?>
+                                <option value="<?= (int)$po['id'] ?>" <?= (int)($a['purchase_id'] ?? 0) === (int)$po['id'] ? 'selected' : '' ?>>
+                                    <?= e($po['po_number']) ?> — <?= e($po['vendor_name'] ?? 'Vendor') ?> (<?= e($po['purchase_date']) ?>)<?= !empty($po['has_invoice']) ? ' [Invoice Attached]' : '' ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="form-text">Associates this asset with the selected procurement PO and its attached vendor invoice.</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Linked PO</button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 
@@ -609,7 +645,7 @@ $stages = [
                                         </div>
                                         <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top">
                                             <a href="<?= url('attachment', ['id' => $a['po_attachment_id']]) ?>" target="_blank" class="btn btn-sm btn-primary">View Invoice</a>
-                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editAssetModal">Change PO</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#linkPoModal">Change PO</button>
                                         </div>
                                     </div>
                                 </div>

@@ -40,7 +40,7 @@ final class AssetController extends BaseController
      */
     public static function store(): void
     {
-        self::requireAuth();
+        self::requireRoles(['Super Admin', 'IT Administrator']);
 
         try {
             $id = AssetService::create($_POST, self::userId());
@@ -59,10 +59,11 @@ final class AssetController extends BaseController
     {
         self::requireRoles(['Super Admin', 'IT Administrator']);
         $assetId = (int)($_POST['asset_id'] ?? 0);
+        $isPoOnly = !empty($_POST['po_only']);
 
         try {
             AssetService::update($assetId, $_POST, self::userId());
-            flash('success', 'Asset information updated successfully.');
+            flash('success', $isPoOnly ? 'Linked Purchase Order updated successfully.' : 'Asset information updated successfully.');
         } catch (Throwable $e) {
             flash('danger', 'Could not update asset: ' . $e->getMessage());
         }

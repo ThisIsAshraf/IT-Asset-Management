@@ -175,7 +175,31 @@ final class AssetService
      */
     public static function update(int $id, array $d, int $userId): void
     {
-        $pdo          = Database::pdo();
+        if ($id <= 0) {
+            throw new \InvalidArgumentException('Invalid asset ID.');
+        }
+
+        $pdo     = Database::pdo();
+        $curStmt = $pdo->prepare('SELECT serial_number, purchase_id FROM assets WHERE id = ? LIMIT 1');
+        $curStmt->execute([$id]);
+        $currentAsset = $curStmt->fetch(PDO::FETCH_ASSOC);
+        if (!$currentAsset) {
+            throw new \RuntimeException('Asset record not found.');
+        }
+
+        // Fast-path: Quick Link / Unlink Purchase Order modal
+        if (!empty($d['po_only'])) {
+            $purchaseId = (isset($d['purchase_id']) && (int)$d['purchase_id'] > 0) ? (int)$d['purchase_id'] : null;
+            $pdo->prepare('UPDATE assets SET purchase_id = ?, updated_at = NOW() WHERE id = ?')->execute([$purchaseId, $id]);
+
+            audit('link_po', 'asset', $id, [
+                'previous_purchase_id' => $currentAsset['purchase_id'] !== null ? (int)$currentAsset['purchase_id'] : null,
+                'purchase_id'          => $purchaseId,
+                'updated_by'           => $userId,
+            ]);
+            return;
+        }
+
         $baseCurrency = SettingsController::getBaseCurrency();
 
         $name         = trim((string)($d['name'] ?? ''));
@@ -196,11 +220,15 @@ final class AssetService
         $condition = $d['condition_status'] ?? 'good';
         $notes     = trim((string)($d['notes'] ?? ''));
 
-        if ($id <= 0 || $name === '' || $branchId <= 0 || $categoryId <= 0) {
+        if ($name === '' || $branchId <= 0 || $categoryId <= 0) {
             throw new \InvalidArgumentException('Asset Name, Branch, and Category are required.');
         }
 
-        if ($serialNumber !== '') {
+        // Only enforce serial uniqueness if the serial number was actively changed to a new non-empty value
+        $existingSerial  = trim((string)($currentAsset['serial_number'] ?? ''));
+        $serialWasEdited = ($serialNumber !== '' && strcasecmp($serialNumber, $existingSerial) !== 0);
+
+        if ($serialWasEdited && empty($d['allow_duplicate_serial'])) {
             $dupStmt = $pdo->prepare('SELECT asset_tag FROM assets WHERE serial_number = ? AND id != ? LIMIT 1');
             $dupStmt->execute([$serialNumber, $id]);
             $existingTag = $dupStmt->fetchColumn();
