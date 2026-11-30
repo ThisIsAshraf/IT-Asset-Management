@@ -13,6 +13,10 @@
 /** @var array<int, array<string, mixed>> $branchRows */
 /** @var array<int, array<string, mixed>> $recentAssets */
 /** @var array<int, array<string, mixed>> $alerts */
+
+use App\Auth;
+use App\Controllers\SettingsController;
+
 $counts          = $counts ?? ['all' => 0, 'available' => 0, 'assigned' => 0, 'maintenance' => 0, 'retired' => 0, 'missing' => 0];
 $damagedCount    = (int)($damagedCount ?? 0);
 $totalFleetValue = $totalFleetValue ?? 0.0;
@@ -26,6 +30,28 @@ $catRows         = $catRows ?? [];
 $branchRows      = $branchRows ?? [];
 $recentAssets    = $recentAssets ?? [];
 $alerts          = $alerts ?? [];
+$orgPrefix       = SettingsController::getIdPrefix();
+
+// Granular RBAC Permission Flags
+$canAssetsView   = Auth::can('assets.view') || Auth::can('assets.manage');
+$canAssetsManage = Auth::can('assets.manage');
+$canAssignments  = Auth::can('assignments.manage');
+$canProcView     = Auth::can('procurement.view') || Auth::can('procurement.manage');
+$canProcManage   = Auth::can('procurement.manage');
+$canWarranties   = Auth::can('warranties.manage');
+$canAudit        = Auth::can('inventory.audit');
+$canReports      = Auth::can('reports.export');
+
+// Filter Action Items & Watchlist alerts to match the user's module permissions
+$visibleAlerts = array_values(array_filter($alerts, static function (array $alt) use ($canWarranties, $canAssignments, $canAudit): bool {
+    $cat = strtolower(trim((string)($alt['category'] ?? '')));
+    return match ($cat) {
+        'warranty'    => $canWarranties,
+        'offboarding' => $canAssignments,
+        'audit'       => $canAudit,
+        default       => true,
+    };
+}));
 
 $resolveCatVisual = static function (string $name): array {
     $n = strtolower(trim($name));
@@ -137,7 +163,7 @@ $resolveCatVisual = static function (string $name): array {
         transition: background 0.12s ease, border-color 0.12s ease;
     }
 
-    .cat-mini-metric:hover {
+    a.cat-mini-metric:hover {
         background: #eef2ff;
         border-color: #c7d2fe;
     }
@@ -155,7 +181,7 @@ $resolveCatVisual = static function (string $name): array {
         transition: transform 0.12s ease, opacity 0.12s ease;
     }
 
-    .cat-stat-pill:hover {
+    a.cat-stat-pill:hover {
         transform: scale(1.06);
         opacity: 0.92;
     }
@@ -227,14 +253,25 @@ $resolveCatVisual = static function (string $name): array {
         </span>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        <a href="<?= url('assets', ['status' => 'maintenance']) ?>" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
-            Damaged: <strong class="text-danger"><?= $damagedCount ?></strong> &middot;
-            Retired: <strong><?= $counts['retired'] ?></strong> &middot;
-            Missing: <strong><?= $counts['missing'] ?></strong>
-        </a>
-        <a href="<?= url('asset-create') ?>" class="btn btn-sm btn-primary rounded-pill px-3">
-            <i class="bi bi-plus-lg me-1"></i> Register Asset
-        </a>
+        <?php if ($canAssetsView): ?>
+            <a href="<?= url('assets', ['status' => 'maintenance']) ?>" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+                Damaged: <strong class="text-danger"><?= $damagedCount ?></strong> &middot;
+                Retired: <strong><?= $counts['retired'] ?></strong> &middot;
+                Missing: <strong><?= $counts['missing'] ?></strong>
+            </a>
+        <?php else: ?>
+            <span class="badge rounded-pill text-bg-light border px-3 py-2 text-secondary">
+                Damaged: <strong class="text-danger"><?= $damagedCount ?></strong> &middot;
+                Retired: <strong><?= $counts['retired'] ?></strong> &middot;
+                Missing: <strong><?= $counts['missing'] ?></strong>
+            </span>
+        <?php endif; ?>
+
+        <?php if ($canAssetsManage): ?>
+            <a href="<?= url('asset-create') ?>" class="btn btn-sm btn-primary rounded-pill px-3">
+                <i class="bi bi-plus-lg me-1"></i> Register Asset
+            </a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -290,6 +327,7 @@ $resolveCatVisual = static function (string $name): array {
             </div>
         </div>
     </div>
+
     <div class="col-12 col-sm-6 col-xl-3">
         <div class="card kpi-hero-card variant-amber shadow-sm h-100">
             <div class="card-body p-3 p-md-4">
@@ -306,7 +344,6 @@ $resolveCatVisual = static function (string $name): array {
             </div>
         </div>
     </div>
-
 </div>
 
 <!-- 2. Interactive Category-Wise Stock & Lifecycle Matrix (Cards + Table Switcher) -->
@@ -316,7 +353,15 @@ $resolveCatVisual = static function (string $name): array {
             <h6 class="mb-0 fw-bold text-dark">
                 <i class="bi bi-grid-3x3-gap-fill text-primary me-1"></i> Hardware Stock &amp; Status by Category
             </h6>
-            <small class="text-secondary">Click any count to drill into filtered assets, or use <strong>+</strong> to register stock</small>
+            <small class="text-secondary">
+                <?php if ($canAssetsView && $canAssetsManage): ?>
+                    Click any count to drill into filtered assets, or use <strong>+</strong> to register stock
+                <?php elseif ($canAssetsView): ?>
+                    Click any count to drill into filtered assets
+                <?php else: ?>
+                    Read-only fleet stock summary by category
+                <?php endif; ?>
+            </small>
         </div>
 
         <div class="d-flex flex-wrap align-items-center gap-2">
@@ -390,9 +435,13 @@ $resolveCatVisual = static function (string $name): array {
                                             <i class="bi <?= e($vis['icon']) ?>"></i>
                                         </span>
                                         <div class="min-w-0">
-                                            <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="fw-bold text-dark text-decoration-none d-block text-truncate">
-                                                <?= e($cr['name']) ?>
-                                            </a>
+                                            <?php if ($canAssetsView): ?>
+                                                <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="fw-bold text-dark text-decoration-none d-block text-truncate">
+                                                    <?= e($cr['name']) ?>
+                                                </a>
+                                            <?php else: ?>
+                                                <span class="fw-bold text-dark d-block text-truncate"><?= e($cr['name']) ?></span>
+                                            <?php endif; ?>
                                             <div class="small text-secondary">
                                                 <?= !empty($branchChips) ? e(implode(' · ', $branchChips)) : 'No units yet' ?>
                                             </div>
@@ -409,37 +458,67 @@ $resolveCatVisual = static function (string $name): array {
                                         <?php else: ?>
                                             <span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle">In Stock</span>
                                         <?php endif; ?>
-                                        <a href="<?= url('asset-create', ['category_id' => $catId]) ?>" class="btn btn-sm btn-light border py-0 px-1.5" title="Register new <?= e($cr['name']) ?>">
-                                            <i class="bi bi-plus"></i>
-                                        </a>
+                                        <?php if ($canAssetsManage): ?>
+                                            <a href="<?= url('asset-create', ['category_id' => $catId]) ?>" class="btn btn-sm btn-light border py-0 px-1.5" title="Register new <?= e($cr['name']) ?>">
+                                                <i class="bi bi-plus"></i>
+                                            </a>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
 
                                 <!-- 4-Tile Status Breakdown -->
                                 <div class="row g-1 my-2">
                                     <div class="col-3">
-                                        <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="cat-mini-metric">
-                                            <span class="fw-bold text-dark"><?= $tot ?></span>
-                                            <span class="text-secondary" style="font-size: 0.68rem;">Total</span>
-                                        </a>
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="cat-mini-metric">
+                                                <span class="fw-bold text-dark"><?= $tot ?></span>
+                                                <span class="text-secondary" style="font-size: 0.68rem;">Total</span>
+                                            </a>
+                                        <?php else: ?>
+                                            <div class="cat-mini-metric">
+                                                <span class="fw-bold text-dark"><?= $tot ?></span>
+                                                <span class="text-secondary" style="font-size: 0.68rem;">Total</span>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
                                     <div class="col-3">
-                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'available']) ?>" class="cat-mini-metric">
-                                            <span class="fw-bold <?= $avail > 0 ? 'text-success' : 'text-secondary' ?>"><?= $avail ?></span>
-                                            <span class="text-secondary" style="font-size: 0.68rem;">In Stock</span>
-                                        </a>
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'available']) ?>" class="cat-mini-metric">
+                                                <span class="fw-bold <?= $avail > 0 ? 'text-success' : 'text-secondary' ?>"><?= $avail ?></span>
+                                                <span class="text-secondary" style="font-size: 0.68rem;">In Stock</span>
+                                            </a>
+                                        <?php else: ?>
+                                            <div class="cat-mini-metric">
+                                                <span class="fw-bold <?= $avail > 0 ? 'text-success' : 'text-secondary' ?>"><?= $avail ?></span>
+                                                <span class="text-secondary" style="font-size: 0.68rem;">In Stock</span>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
                                     <div class="col-3">
-                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'assigned']) ?>" class="cat-mini-metric">
-                                            <span class="fw-bold <?= $assign > 0 ? 'text-primary' : 'text-secondary' ?>"><?= $assign ?></span>
-                                            <span class="text-secondary" style="font-size: 0.68rem;">Assigned</span>
-                                        </a>
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'assigned']) ?>" class="cat-mini-metric">
+                                                <span class="fw-bold <?= $assign > 0 ? 'text-primary' : 'text-secondary' ?>"><?= $assign ?></span>
+                                                <span class="text-secondary" style="font-size: 0.68rem;">Assigned</span>
+                                            </a>
+                                        <?php else: ?>
+                                            <div class="cat-mini-metric">
+                                                <span class="fw-bold <?= $assign > 0 ? 'text-primary' : 'text-secondary' ?>"><?= $assign ?></span>
+                                                <span class="text-secondary" style="font-size: 0.68rem;">Assigned</span>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
                                     <div class="col-3">
-                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="cat-mini-metric">
-                                            <span class="fw-bold <?= ($maint + $damaged) > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $maint + $damaged ?></span>
-                                            <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
-                                        </a>
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="cat-mini-metric">
+                                                <span class="fw-bold <?= ($maint + $damaged) > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $maint + $damaged ?></span>
+                                                <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
+                                            </a>
+                                        <?php else: ?>
+                                            <div class="cat-mini-metric">
+                                                <span class="fw-bold <?= ($maint + $damaged) > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $maint + $damaged ?></span>
+                                                <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
+                                            </div>
+                                        <?php endif; ?>
                                     </div>
                                 </div>
                             </div>
@@ -508,57 +587,85 @@ $resolveCatVisual = static function (string $name): array {
                                     <span class="cat-icon-badge" style="width: 30px; height: 30px; font-size: 0.9rem; background: <?= e($vis['bg']) ?>; color: <?= e($vis['fg']) ?>;">
                                         <i class="bi <?= e($vis['icon']) ?>"></i>
                                     </span>
-                                    <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="fw-bold text-dark text-decoration-none">
-                                        <?= e($cr['name']) ?>
-                                    </a>
+                                    <?php if ($canAssetsView): ?>
+                                        <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="fw-bold text-dark text-decoration-none">
+                                            <?= e($cr['name']) ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="fw-bold text-dark"><?= e($cr['name']) ?></span>
+                                    <?php endif; ?>
                                 </div>
                             </td>
                             <td class="text-center">
-                                <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="cat-stat-pill bg-dark-subtle text-dark border">
-                                    <?= number_format($tot) ?>
-                                </a>
+                                <?php if ($canAssetsView): ?>
+                                    <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="cat-stat-pill bg-dark-subtle text-dark border">
+                                        <?= number_format($tot) ?>
+                                    </a>
+                                <?php else: ?>
+                                    <span class="cat-stat-pill bg-dark-subtle text-dark border"><?= number_format($tot) ?></span>
+                                <?php endif; ?>
                             </td>
                             <td class="text-center">
                                 <?php if ($avail > 0): ?>
-                                    <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'available']) ?>" class="cat-stat-pill bg-success-subtle text-success-emphasis border border-success-subtle">
-                                        <?= number_format($avail) ?>
-                                    </a>
+                                    <?php if ($canAssetsView): ?>
+                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'available']) ?>" class="cat-stat-pill bg-success-subtle text-success-emphasis border border-success-subtle">
+                                            <?= number_format($avail) ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="cat-stat-pill bg-success-subtle text-success-emphasis border border-success-subtle"><?= number_format($avail) ?></span>
+                                    <?php endif; ?>
                                 <?php else: ?>
                                     <span class="text-secondary small">0</span>
                                 <?php endif; ?>
                             </td>
                             <td class="text-center">
                                 <?php if ($assign > 0): ?>
-                                    <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'assigned']) ?>" class="cat-stat-pill bg-primary-subtle text-primary-emphasis border border-primary-subtle">
-                                        <?= number_format($assign) ?>
-                                    </a>
+                                    <?php if ($canAssetsView): ?>
+                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'assigned']) ?>" class="cat-stat-pill bg-primary-subtle text-primary-emphasis border border-primary-subtle">
+                                            <?= number_format($assign) ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="cat-stat-pill bg-primary-subtle text-primary-emphasis border border-primary-subtle"><?= number_format($assign) ?></span>
+                                    <?php endif; ?>
                                 <?php else: ?>
                                     <span class="text-secondary small">0</span>
                                 <?php endif; ?>
                             </td>
                             <td class="text-center">
                                 <?php if ($maint > 0): ?>
-                                    <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="cat-stat-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">
-                                        <?= number_format($maint) ?>
-                                    </a>
+                                    <?php if ($canAssetsView): ?>
+                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="cat-stat-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                                            <?= number_format($maint) ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="cat-stat-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle"><?= number_format($maint) ?></span>
+                                    <?php endif; ?>
                                 <?php else: ?>
                                     <span class="text-secondary small">0</span>
                                 <?php endif; ?>
                             </td>
                             <td class="text-center">
                                 <?php if ($damaged > 0): ?>
-                                    <a href="<?= url('maintenance') ?>" class="cat-stat-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle">
-                                        <?= number_format($damaged) ?>
-                                    </a>
+                                    <?php if ($canWarranties): ?>
+                                        <a href="<?= url('maintenance') ?>" class="cat-stat-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle">
+                                            <?= number_format($damaged) ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="cat-stat-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle"><?= number_format($damaged) ?></span>
+                                    <?php endif; ?>
                                 <?php else: ?>
                                     <span class="text-secondary small">0</span>
                                 <?php endif; ?>
                             </td>
                             <td class="text-center">
                                 <?php if ($other > 0): ?>
-                                    <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'retired']) ?>" class="cat-stat-pill bg-secondary-subtle text-secondary-emphasis border">
-                                        <?= number_format($other) ?>
-                                    </a>
+                                    <?php if ($canAssetsView): ?>
+                                        <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'retired']) ?>" class="cat-stat-pill bg-secondary-subtle text-secondary-emphasis border">
+                                            <?= number_format($other) ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <span class="cat-stat-pill bg-secondary-subtle text-secondary-emphasis border"><?= number_format($other) ?></span>
+                                    <?php endif; ?>
                                 <?php else: ?>
                                     <span class="text-secondary small">0</span>
                                 <?php endif; ?>
@@ -616,25 +723,31 @@ $resolveCatVisual = static function (string $name): array {
     </div>
 </div>
 
-<!-- 4. Split Action Queue / Notifications & Quick Launch -->
+<!-- 4. Split Action Queue / Notifications & Permission-Scoped Quick Launch -->
 <div class="row g-4 mb-4">
     <div class="col-12 col-lg-7">
         <div class="card modern-card shadow-sm h-100">
             <div class="card-header bg-white py-3 px-3 px-md-4 d-flex justify-content-between align-items-center">
                 <div class="d-flex align-items-center gap-2">
                     <span class="fw-bold">Action Items &amp; Watchlist</span>
-                    <span class="badge rounded-pill text-bg-<?= empty($alerts) ? 'success' : 'warning' ?>"><?= count($alerts) ?></span>
+                    <span class="badge rounded-pill text-bg-<?= empty($visibleAlerts) ? 'success' : 'warning' ?>"><?= count($visibleAlerts) ?></span>
                 </div>
-                <a href="<?= url('warranties') ?>" class="small text-decoration-none fw-semibold">View All <i class="bi bi-arrow-right"></i></a>
+                <a href="<?= url('notifications') ?>" class="small text-decoration-none fw-semibold">Notification Center <i class="bi bi-arrow-right"></i></a>
             </div>
             <div class="list-group list-group-flush">
-                <?php if (empty($alerts)): ?>
+                <?php if (empty($visibleAlerts)): ?>
                     <div class="p-4 text-center text-secondary">
                         <i class="bi bi-shield-check fs-3 text-success d-block mb-1"></i>
-                        All warranties and audit schedules are up to date.
+                        No pending watchlist action items for your assigned role.
                     </div>
                 <?php else: ?>
-                    <?php foreach (array_slice($alerts, 0, 5) as $alt): ?>
+                    <?php foreach (array_slice($visibleAlerts, 0, 5) as $alt): ?>
+                        <?php
+                        $altCat  = strtolower(trim((string)($alt['category'] ?? '')));
+                        $canLink = ($altCat === 'warranty' && $canAssetsView)
+                            || ($altCat === 'offboarding' && $canAssignments)
+                            || ($altCat === 'audit' && $canAudit);
+                        ?>
                         <div class="list-group-item px-3 px-md-4 py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <div class="d-flex align-items-start gap-3">
                                 <span class="badge rounded-3 p-2 text-bg-<?= e($alt['type']) ?>-subtle text-<?= e($alt['type']) ?> border">
@@ -645,7 +758,9 @@ $resolveCatVisual = static function (string $name): array {
                                     <div class="small text-secondary"><?= e($alt['message']) ?></div>
                                 </div>
                             </div>
-                            <a href="<?= e($alt['link']) ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3">Review</a>
+                            <?php if ($canLink): ?>
+                                <a href="<?= e($alt['link']) ?>" class="btn btn-sm btn-outline-primary rounded-pill px-3">Review</a>
+                            <?php endif; ?>
                         </div>
                     <?php endforeach; ?>
                 <?php endif; ?>
@@ -657,181 +772,219 @@ $resolveCatVisual = static function (string $name): array {
         <div class="card modern-card shadow-sm h-100">
             <div class="card-header bg-white py-3 px-3 px-md-4 fw-bold">Operations &amp; Workflows</div>
             <div class="card-body p-3 px-md-4 d-grid gap-2">
-                <a class="quick-tile" href="<?= url('asset-create') ?>">
-                    <i class="bi bi-plus-circle-fill bg-primary-subtle text-primary"></i>
-                    <div>
-                        <div>Register New Hardware</div>
-                        <div class="small text-secondary fw-normal">Auto-generate NSG tag &amp; barcode</div>
-                    </div>
-                </a>
-                <a class="quick-tile" href="<?= url('assignments') ?>">
-                    <i class="bi bi-person-badge-fill bg-indigo-subtle text-primary" style="background:#e0e7ff;"></i>
-                    <div>
-                        <div>Assign / Handover Custody</div>
-                        <div class="small text-secondary fw-normal">Check out equipment &amp; send e-sign link</div>
-                    </div>
-                </a>
-                <a class="quick-tile" href="<?= url('clearance') ?>">
-                    <i class="bi bi-person-check-fill bg-danger-subtle text-danger"></i>
-                    <div>
-                        <div>IT Clearance &amp; Offboarding</div>
-                        <div class="small text-secondary fw-normal">Batch return devices &amp; print certificate</div>
-                    </div>
-                </a>
-                <a class="quick-tile" href="<?= url('reports') ?>">
-                    <i class="bi bi-bar-chart-line-fill bg-success-subtle text-success"></i>
-                    <div>
-                        <div>Custom Reports &amp; Bulk Labels</div>
-                        <div class="small text-secondary fw-normal">Export PDF/CSV or print QR sticker sheets</div>
-                    </div>
-                </a>
+                <?php $hasAnyTile = false; ?>
+
+                <?php if ($canAssetsManage): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('asset-create') ?>">
+                        <i class="bi bi-plus-circle-fill bg-primary-subtle text-primary"></i>
+                        <div>
+                            <div>Register New Hardware</div>
+                            <div class="small text-secondary fw-normal">Auto-generate <?= e($orgPrefix) ?> tag &amp; barcode</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if ($canAssignments): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('assignments') ?>">
+                        <i class="bi bi-person-badge-fill bg-indigo-subtle text-primary" style="background:#e0e7ff;"></i>
+                        <div>
+                            <div>Assign / Handover Custody</div>
+                            <div class="small text-secondary fw-normal">Check out equipment &amp; send e-sign link</div>
+                        </div>
+                    </a>
+                    <a class="quick-tile" href="<?= url('clearance') ?>">
+                        <i class="bi bi-person-check-fill bg-danger-subtle text-danger"></i>
+                        <div>
+                            <div>IT Clearance &amp; Offboarding</div>
+                            <div class="small text-secondary fw-normal">Batch return devices &amp; print certificate</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if ($canProcView || $canProcManage): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('purchases') ?>">
+                        <i class="bi bi-cart-check-fill bg-info-subtle text-info-emphasis"></i>
+                        <div>
+                            <div>Procurement &amp; Purchase Orders</div>
+                            <div class="small text-secondary fw-normal">Manage vendor POs, quotes &amp; work orders</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if ($canReports): ?>
+                    <?php $hasAnyTile = true; ?>
+                    <a class="quick-tile" href="<?= url('reports') ?>">
+                        <i class="bi bi-bar-chart-line-fill bg-success-subtle text-success"></i>
+                        <div>
+                            <div>Custom Reports &amp; Bulk Labels</div>
+                            <div class="small text-secondary fw-normal">Export PDF/CSV or print QR sticker sheets</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
+
+                <?php if (!$hasAnyTile): ?>
+                    <a class="quick-tile" href="<?= url('notifications') ?>">
+                        <i class="bi bi-bell-fill bg-primary-subtle text-primary"></i>
+                        <div>
+                            <div>Notification Center</div>
+                            <div class="small text-secondary fw-normal">View alerts and inbox updates</div>
+                        </div>
+                    </a>
+                <?php endif; ?>
             </div>
         </div>
     </div>
 </div>
 
-<!-- 5. Modernized Recently Registered Assets Table with Quick-Peek Drawer -->
-<div class="card modern-card shadow-sm">
-    <div class="card-header bg-white py-3 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
-            <span class="fw-bold">Recently Registered Assets</span>
-            <span class="text-secondary small ms-2">Click Quick Peek for instant hardware specs</span>
+<!-- 5. Modernized Recently Registered Assets Table (Shown only to roles with `assets.view` or `assets.manage`) -->
+<?php if ($canAssetsView): ?>
+    <div class="card modern-card shadow-sm">
+        <div class="card-header bg-white py-3 px-3 px-md-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <span class="fw-bold">Recently Registered Assets</span>
+                <span class="text-secondary small ms-2">Click Quick Peek for instant hardware specs</span>
+            </div>
+            <a href="<?= url('assets') ?>" class="btn btn-sm btn-outline-secondary rounded-pill px-3">All Assets</a>
         </div>
-        <a href="<?= url('assets') ?>" class="btn btn-sm btn-outline-secondary rounded-pill px-3">All Assets</a>
-    </div>
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-                <tr>
-                    <th class="ps-3 ps-md-4">Asset Tag</th>
-                    <th>Device &amp; Category</th>
-                    <th>Custodian</th>
-                    <th>Branch</th>
-                    <th>Status</th>
-                    <th class="text-end pe-3 pe-md-4">Inspect</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php if (empty($recentAssets)): ?>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
                     <tr>
-                        <td colspan="6" class="text-center text-secondary py-4">No assets registered yet.</td>
+                        <th class="ps-3 ps-md-4">Asset Tag</th>
+                        <th>Device &amp; Category</th>
+                        <th>Custodian</th>
+                        <th>Branch</th>
+                        <th>Status</th>
+                        <th class="text-end pe-3 pe-md-4">Inspect</th>
                     </tr>
-                <?php endif; ?>
-                <?php foreach ($recentAssets as $r): ?>
-                    <?php
-                    $empName  = $r['employee_name'] ?? '';
-                    $initials = $empName !== '' ? strtoupper(substr($empName, 0, 1)) : '';
-                    $costDisp = ($r['unit_cost'] !== null && (float)$r['unit_cost'] > 0)
-                        ? ($r['currency'] ?? $baseCurrency) . ' ' . number_format((float)$r['unit_cost'], 2)
-                        : '—';
-                    ?>
-                    <tr>
-                        <td class="ps-3 ps-md-4 text-nowrap">
-                            <a href="<?= url('asset', ['id' => $r['id']]) ?>" class="fw-bold font-monospace text-decoration-none"><?= e($r['asset_tag']) ?></a>
-                        </td>
-                        <td>
-                            <div class="fw-semibold text-dark"><?= e($r['name']) ?></div>
-                            <div class="small text-secondary"><?= e($r['category_name']) ?><?= !empty($r['serial_number']) ? ' &middot; S/N: ' . e($r['serial_number']) : '' ?></div>
-                        </td>
-                        <td>
-                            <?php if ($empName !== ''): ?>
-                                <div class="d-flex align-items-center gap-2">
-                                    <span class="avatar-chip"><?= e($initials) ?></span>
-                                    <span class="small fw-semibold"><?= e($empName) ?></span>
-                                </div>
-                            <?php else: ?>
-                                <span class="small text-secondary">In Stock</span>
-                            <?php endif; ?>
-                        </td>
-                        <td><span class="badge text-bg-light border font-monospace"><?= e($r['branch_code']) ?></span></td>
-                        <td><?= status_badge($r['status']) ?></td>
-                        <td class="text-end pe-3 pe-md-4 text-nowrap">
-                            <button type="button"
-                                class="btn btn-sm btn-outline-secondary rounded-pill px-2 quick-peek-btn"
-                                data-bs-toggle="offcanvas"
-                                data-bs-target="#assetQuickPeekDrawer"
-                                data-id="<?= (int)$r['id'] ?>"
-                                data-tag="<?= e($r['asset_tag']) ?>"
-                                data-name="<?= e($r['name']) ?>"
-                                data-category="<?= e($r['category_name']) ?>"
-                                data-make="<?= e(trim(($r['manufacturer'] ?? '') . ' ' . ($r['model'] ?? '')) ?: '—') ?>"
-                                data-serial="<?= e($r['serial_number'] ?? '—') ?>"
-                                data-branch="<?= e($r['branch_name'] . ' (' . $r['branch_code'] . ')') ?>"
-                                data-custodian="<?= e($empName !== '' ? $empName . ' (' . ($r['employee_code'] ?? '') . ')' : 'Unassigned (In Stock)') ?>"
-                                data-status="<?= e(ucfirst($r['status'])) ?>"
-                                data-condition="<?= e(ucfirst($r['condition_status'] ?? 'Good')) ?>"
-                                data-cost="<?= e($costDisp) ?>"
-                                data-created="<?= e(format_dt($r['created_at'])) ?>"
-                                data-url="<?= e(url('asset', ['id' => $r['id']])) ?>"
-                                data-label-url="<?= e(url('label', ['id' => $r['id']])) ?>">
-                                <i class="bi bi-layout-sidebar-inset-reverse me-1"></i> Quick Peek
-                            </button>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    <?php if (empty($recentAssets)): ?>
+                        <tr>
+                            <td colspan="6" class="text-center text-secondary py-4">No assets registered yet.</td>
+                        </tr>
+                    <?php endif; ?>
+                    <?php foreach ($recentAssets as $r): ?>
+                        <?php
+                        $empName  = $r['employee_name'] ?? '';
+                        $initials = $empName !== '' ? strtoupper(substr($empName, 0, 1)) : '';
+                        $costDisp = ($r['unit_cost'] !== null && (float)$r['unit_cost'] > 0)
+                            ? ($r['currency'] ?? $baseCurrency) . ' ' . number_format((float)$r['unit_cost'], 2)
+                            : '—';
+                        ?>
+                        <tr>
+                            <td class="ps-3 ps-md-4 text-nowrap">
+                                <a href="<?= url('asset', ['id' => $r['id']]) ?>" class="fw-bold font-monospace text-decoration-none"><?= e($r['asset_tag']) ?></a>
+                            </td>
+                            <td>
+                                <div class="fw-semibold text-dark"><?= e($r['name']) ?></div>
+                                <div class="small text-secondary"><?= e($r['category_name']) ?><?= !empty($r['serial_number']) ? ' &middot; S/N: ' . e($r['serial_number']) : '' ?></div>
+                            </td>
+                            <td>
+                                <?php if ($empName !== ''): ?>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="avatar-chip"><?= e($initials) ?></span>
+                                        <span class="small fw-semibold"><?= e($empName) ?></span>
+                                    </div>
+                                <?php else: ?>
+                                    <span class="small text-secondary">In Stock</span>
+                                <?php endif; ?>
+                            </td>
+                            <td><span class="badge text-bg-light border font-monospace"><?= e($r['branch_code']) ?></span></td>
+                            <td><?= status_badge($r['status']) ?></td>
+                            <td class="text-end pe-3 pe-md-4 text-nowrap">
+                                <button type="button"
+                                    class="btn btn-sm btn-outline-secondary rounded-pill px-2 quick-peek-btn"
+                                    data-bs-toggle="offcanvas"
+                                    data-bs-target="#assetQuickPeekDrawer"
+                                    data-id="<?= (int)$r['id'] ?>"
+                                    data-tag="<?= e($r['asset_tag']) ?>"
+                                    data-name="<?= e($r['name']) ?>"
+                                    data-category="<?= e($r['category_name']) ?>"
+                                    data-make="<?= e(trim(($r['manufacturer'] ?? '') . ' ' . ($r['model'] ?? '')) ?: '—') ?>"
+                                    data-serial="<?= e($r['serial_number'] ?? '—') ?>"
+                                    data-branch="<?= e($r['branch_name'] . ' (' . $r['branch_code'] . ')') ?>"
+                                    data-custodian="<?= e($empName !== '' ? $empName . ' (' . ($r['employee_code'] ?? '') . ')' : 'Unassigned (In Stock)') ?>"
+                                    data-status="<?= e(ucfirst($r['status'])) ?>"
+                                    data-condition="<?= e(ucfirst($r['condition_status'] ?? 'Good')) ?>"
+                                    data-cost="<?= e($costDisp) ?>"
+                                    data-created="<?= e(format_dt($r['created_at'])) ?>"
+                                    data-url="<?= e(url('asset', ['id' => $r['id']])) ?>"
+                                    data-label-url="<?= e($canReports ? url('label', ['id' => $r['id']]) : '') ?>">
+                                    <i class="bi bi-layout-sidebar-inset-reverse me-1"></i> Quick Peek
+                                </button>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
     </div>
-</div>
 
-<!-- Slide-Over Asset Quick-Peek Offcanvas Drawer -->
-<div class="offcanvas offcanvas-end" tabindex="-1" id="assetQuickPeekDrawer">
-    <div class="offcanvas-header border-bottom">
-        <div>
-            <span class="badge text-bg-dark font-monospace mb-1" id="qpTag"></span>
-            <h5 class="offcanvas-title fw-bold mb-0" id="qpName"></h5>
+    <!-- Slide-Over Asset Quick-Peek Offcanvas Drawer -->
+    <div class="offcanvas offcanvas-end" tabindex="-1" id="assetQuickPeekDrawer">
+        <div class="offcanvas-header border-bottom">
+            <div>
+                <span class="badge text-bg-dark font-monospace mb-1" id="qpTag"></span>
+                <h5 class="offcanvas-title fw-bold mb-0" id="qpName"></h5>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
         </div>
-        <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
-    </div>
-    <div class="offcanvas-body">
-        <ul class="list-group list-group-flush small mb-4">
-            <li class="list-group-item d-flex justify-content-between px-0">
-                <span class="text-secondary">Category</span>
-                <span class="fw-semibold" id="qpCategory"></span>
-            </li>
-            <li class="list-group-item d-flex justify-content-between px-0">
-                <span class="text-secondary">Manufacturer / Model</span>
-                <span class="fw-semibold" id="qpMake"></span>
-            </li>
-            <li class="list-group-item d-flex justify-content-between px-0">
-                <span class="text-secondary">Serial Number</span>
-                <span class="font-monospace fw-semibold" id="qpSerial"></span>
-            </li>
-            <li class="list-group-item d-flex justify-content-between px-0">
-                <span class="text-secondary">Branch Location</span>
-                <span class="fw-semibold" id="qpBranch"></span>
-            </li>
-            <li class="list-group-item d-flex justify-content-between px-0">
-                <span class="text-secondary">Current Custodian</span>
-                <span class="fw-semibold text-end" id="qpCustodian"></span>
-            </li>
-            <li class="list-group-item d-flex justify-content-between px-0">
-                <span class="text-secondary">Lifecycle Status</span>
-                <span class="badge text-bg-primary" id="qpStatus"></span>
-            </li>
-            <li class="list-group-item d-flex justify-content-between px-0">
-                <span class="text-secondary">Physical Condition</span>
-                <span class="fw-semibold" id="qpCondition"></span>
-            </li>
-            <li class="list-group-item d-flex justify-content-between px-0">
-                <span class="text-secondary">Purchase Cost</span>
-                <span class="fw-semibold" id="qpCost"></span>
-            </li>
-            <li class="list-group-item d-flex justify-content-between px-0">
-                <span class="text-secondary">Registered</span>
-                <span class="font-monospace text-secondary" id="qpCreated"></span>
-            </li>
-        </ul>
-        <div class="d-grid gap-2">
-            <a href="#" id="qpFullLink" class="btn btn-primary">
-                <i class="bi bi-box-arrow-up-right me-1"></i> Open Full Asset Record
-            </a>
-            <a href="#" id="qpLabelLink" target="_blank" class="btn btn-outline-secondary">
-                <i class="bi bi-upc-scan me-1"></i> Print Asset Sticker
-            </a>
+        <div class="offcanvas-body">
+            <ul class="list-group list-group-flush small mb-4">
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span class="text-secondary">Category</span>
+                    <span class="fw-semibold" id="qpCategory"></span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span class="text-secondary">Manufacturer / Model</span>
+                    <span class="fw-semibold" id="qpMake"></span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span class="text-secondary">Serial Number</span>
+                    <span class="font-monospace fw-semibold" id="qpSerial"></span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span class="text-secondary">Branch Location</span>
+                    <span class="fw-semibold" id="qpBranch"></span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span class="text-secondary">Current Custodian</span>
+                    <span class="fw-semibold text-end" id="qpCustodian"></span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span class="text-secondary">Lifecycle Status</span>
+                    <span class="badge text-bg-primary" id="qpStatus"></span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span class="text-secondary">Physical Condition</span>
+                    <span class="fw-semibold" id="qpCondition"></span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span class="text-secondary">Purchase Cost</span>
+                    <span class="fw-semibold" id="qpCost"></span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between px-0">
+                    <span class="text-secondary">Registered</span>
+                    <span class="font-monospace text-secondary" id="qpCreated"></span>
+                </li>
+            </ul>
+            <div class="d-grid gap-2">
+                <a href="#" id="qpFullLink" class="btn btn-primary">
+                    <i class="bi bi-box-arrow-up-right me-1"></i> Open Full Asset Record
+                </a>
+                <?php if ($canReports): ?>
+                    <a href="#" id="qpLabelLink" target="_blank" class="btn btn-outline-secondary">
+                        <i class="bi bi-upc-scan me-1"></i> Print Asset Sticker
+                    </a>
+                <?php endif; ?>
+            </div>
         </div>
     </div>
-</div>
+<?php endif; ?>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script>
@@ -1005,7 +1158,10 @@ $resolveCatVisual = static function (string $name): array {
                 document.getElementById('qpCost').textContent = this.dataset.cost || '—';
                 document.getElementById('qpCreated').textContent = this.dataset.created || '';
                 document.getElementById('qpFullLink').href = this.dataset.url || '#';
-                document.getElementById('qpLabelLink').href = this.dataset.labelUrl || '#';
+                const labelBtn = document.getElementById('qpLabelLink');
+                if (labelBtn) {
+                    labelBtn.href = this.dataset.labelUrl || '#';
+                }
             });
         });
     })();
