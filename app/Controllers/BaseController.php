@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Auth;
 use App\Database;
+use App\Services\PermissionService;
 use PDO;
 
 /**
@@ -41,13 +42,34 @@ abstract class BaseController
     }
 
     /**
-     * Enforce role-based access control (RBAC) for restricted actions.
+     * Enforce role-based access control (RBAC) while honoring granular custom role permissions.
      *
      * @param array<string> $roles Allowed role names (e.g., ['Super Admin', 'IT Administrator'])
      */
     protected static function requireRoles(array $roles): void
     {
-        Auth::requireRole($roles);
+        Auth::requireLogin();
+        $userRole = (string)(Auth::user()['role'] ?? '');
+        if (in_array($userRole, $roles, true)) {
+            return;
+        }
+
+        // Allow custom RBAC roles if they hold the granular permission mapped to the current route
+        $page     = (string)($_GET['page'] ?? 'dashboard');
+        $method   = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        $required = PermissionService::requiredPermissionForRoute($page, $method);
+
+        if ($required !== null) {
+            $perms = is_array($required) ? $required : [$required];
+            foreach ($perms as $permKey) {
+                if (Auth::can($permKey)) {
+                    return;
+                }
+            }
+        }
+
+        http_response_code(403);
+        exit('Access denied');
     }
 
     /**

@@ -20,6 +20,7 @@ final class PermissionService
     public static function catalog(): array
     {
         return [
+            'dashboard.view'      => 'Dashboard: View Executive Fleet KPIs & Analytics',
             'assets.view'         => 'Assets: View Register & Details',
             'assets.manage'       => 'Assets: Register, Edit & Dispose Hardware',
             'assignments.manage'  => 'Custody: Assign, Return & IT Clearance',
@@ -41,6 +42,245 @@ final class PermissionService
     }
 
     /**
+     * Resolve required permission key(s) for any internal GET page or POST action.
+     * Returns null for public routes or universal operator endpoints (dashboard, notifications).
+     *
+     * @return string|array<int, string>|null
+     */
+    public static function requiredPermissionForRoute(string $page, string $method = 'GET'): string|array|null
+    {
+        $m = strtoupper(trim($method));
+
+        if ($m === 'POST') {
+            return match ($page) {
+                // Public / Universal
+                'login',
+                'sign-allocation-submit',
+                'approve-quotes-submit',
+                'notifications-mark-read',
+                'notifications-mark-all-read',
+                'notifications-delete',
+                'notifications-clear-read',
+                'notifications-clear-all',
+                'notifications-sync-alerts' => null,
+
+                // Assets
+                'asset-create',
+                'asset-update',
+                'asset-dispose',
+                'attachment-upload',
+                'attachment-delete' => 'assets.manage',
+
+                // Assignments & Clearance
+                'assign',
+                'clearance-batch-return' => 'assignments.manage',
+
+                // Allocation Forms
+                'allocation-save' => 'allocations.manage',
+
+                // Transfers
+                'transfer-asset',
+                'return-asset' => 'transfers.manage',
+
+                // Procurement, Quotes & Work Orders
+                'quote-proposal-save',
+                'quote-proposal-approve',
+                'quote-proposal-reopen',
+                'quote-proposal-convert',
+                'quote-proposal-send-email',
+                'quote-proposal-delete',
+                'work-order-save',
+                'work-order-send-email',
+                'work-order-status',
+                'work-order-to-po',
+                'work-order-delete',
+                'purchase-create',
+                'purchase-update' => 'procurement.manage',
+
+                // Requisitions & Expenses
+                'requisition-save',
+                'requisition-delete',
+                'expense-save',
+                'expense-delete',
+                'requisition-expense-send-email' => 'expenses.manage',
+
+                // Warranties & Maintenance
+                'warranty-create',
+                'warranty-update',
+                'warranty-delete',
+                'warranties-import',
+                'maintenance-create',
+                'maintenance-update',
+                'maintenance-resolve' => 'warranties.manage',
+
+                // Floor Audits
+                'verify-asset',
+                'inventory-create',
+                'inventory-scan',
+                'inventory-complete' => 'inventory.audit',
+
+                // Directory, Branches, Departments, Categories & Vendors
+                'branch-create',
+                'branch-currency',
+                'branch-toggle',
+                'department-create',
+                'department-toggle',
+                'employee-create',
+                'employee-update',
+                'employee-status',
+                'employees-import',
+                'vendor-create',
+                'vendor-update',
+                'vendor-toggle',
+                'vendor-merge',
+                'vendor-delete',
+                'category-create',
+                'category-toggle',
+                'category-lifespan',
+                'spec-def-create',
+                'spec-def-delete' => 'directory.manage',
+
+                // Bulk Import
+                'bulk-import' => 'import.bulk',
+
+                // Audit Trail
+                'audit-logs-clear' => 'audit_logs.view',
+
+                // Users & Roles
+                'user-create',
+                'user-update-access',
+                'user-toggle',
+                'user-reset-password',
+                'user-role-create',
+                'user-role-rename',
+                'user-role-delete',
+                'user-role-permissions-save' => 'users.manage',
+
+                // Site Settings, API Keys & Backups
+                'settings-save',
+                'settings-test-smtp',
+                'settings-backup-now',
+                'settings-backup-restore',
+                'settings-backup-delete',
+                'settings-api-create',
+                'settings-api-toggle',
+                'settings-api-update',
+                'settings-api-delete',
+                'settings-api-logs-clear' => 'settings.manage',
+
+                default => null,
+            };
+        }
+
+        return match ($page) {
+            // Public / Universal Authenticated Endpoints
+            'login',
+            'oauth-login',
+            'oauth-callback',
+            'sign-allocation',
+            'sign-allocation-pdf',
+            'approve-quotes',
+            'logout',
+            'dashboard',
+            'notifications',
+            'api-category-specs',
+            'api-lookup-tag',
+            'api-alerts',
+            'attachment' => null,
+
+            // Assets
+            'assets',
+            'asset',
+            'scan' => ['assets.view', 'assets.manage'],
+            'asset-create' => 'assets.manage',
+
+            // Custody & Clearance
+            'assignments',
+            'clearance',
+            'clearance-print' => 'assignments.manage',
+
+            // Allocation Forms
+            'allocation-forms',
+            'allocation-pdf' => 'allocations.manage',
+
+            // Branch Transfers
+            'transfers',
+            'transfers-export-csv',
+            'transfer-slip' => 'transfers.manage',
+
+            // Procurement, Quotes & Work Orders
+            'quote-proposals',
+            'quote-proposal-print',
+            'quote-proposal-pdf',
+            'work-orders',
+            'work-order-print',
+            'work-order-pdf',
+            'work-orders-export-csv',
+            'work-order-next-number',
+            'work-order-amount-words',
+            'purchases' => ['procurement.view', 'procurement.manage'],
+
+            // Requisitions & Expenses
+            'requisitions-expenses',
+            'requisition-print',
+            'requisition-pdf',
+            'expense-print',
+            'expense-pdf',
+            'requisition-import-source' => ['procurement.view', 'procurement.manage', 'expenses.manage'],
+
+            // Warranties & Maintenance
+            'warranties',
+            'warranties-export-csv',
+            'warranties-template',
+            'maintenance' => 'warranties.manage',
+
+            // Floor Audits
+            'inventory',
+            'inventory-export-csv' => 'inventory.audit',
+
+            // Directory & Fleet
+            'employees',
+            'employee',
+            'employees-template',
+            'employees-export-csv',
+            'employees-export-pdf',
+            'branches',
+            'departments',
+            'categories',
+            'category-fields',
+            'vendors',
+            'vendors-export-csv' => ['directory.view', 'directory.manage'],
+
+            // Reports & Labels
+            'reports',
+            'export-csv',
+            'export-pdf',
+            'label',
+            'label-sheet',
+            'custom-labels',
+            'custom-label-print' => 'reports.export',
+
+            // Bulk Import
+            'import',
+            'import-template' => 'import.bulk',
+
+            // Audit Trail
+            'audit-logs',
+            'export-audit-csv' => 'audit_logs.view',
+
+            // Users & Roles
+            'users' => 'users.manage',
+
+            // Site Settings
+            'settings',
+            'settings-backup-download',
+            'settings-api-logs-csv' => 'settings.manage',
+
+            default => null,
+        };
+    }
+
+    /**
      * Quick permission templates when creating a new custom role.
      *
      * @return array<string, array{label: string, keys: array<int, string>}>
@@ -51,6 +291,7 @@ final class PermissionService
             'readonly' => [
                 'label' => 'Read-Only / Auditor (View & Export Only)',
                 'keys'  => [
+                    'dashboard.view',
                     'assets.view',
                     'procurement.view',
                     'directory.view',
@@ -61,17 +302,16 @@ final class PermissionService
             'procurement' => [
                 'label' => 'Procurement & Finance (POs, Quotes, Work Orders & Expenses)',
                 'keys'  => [
-                    'assets.view',
                     'procurement.view',
                     'procurement.manage',
                     'expenses.manage',
-                    'directory.view',
                     'reports.export',
                 ],
             ],
             'operations' => [
                 'label' => 'IT Support / Floor Operations (Custody, Audits & Repairs)',
                 'keys'  => [
+                    'dashboard.view',
                     'assets.view',
                     'assets.manage',
                     'assignments.manage',
@@ -121,6 +361,7 @@ final class PermissionService
             $insRp = $pdo->prepare('INSERT IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)');
 
             $itAdminKeys = [
+                'dashboard.view',
                 'assets.view',
                 'assets.manage',
                 'assignments.manage',
@@ -151,6 +392,12 @@ final class PermissionService
                     foreach ($keyToId as $pid) {
                         $insRp->execute([$roleId, $pid]);
                     }
+                    continue;
+                }
+
+                // Backfill dashboard.view for IT Administrator if newly added to catalog
+                if (($roleName === 'it administrator' || $roleName === 'admin') && isset($keyToId['dashboard.view']) && $existingCount > 0) {
+                    $insRp->execute([$roleId, $keyToId['dashboard.view']]);
                     continue;
                 }
 
@@ -197,8 +444,8 @@ final class PermissionService
         $ins->execute([$cleanName]);
         $newRoleId = (int)$pdo->lastInsertId();
 
-        $presets  = self::presets();
-        $chosen   = $presets[$presetKey]['keys'] ?? [];
+        $presets = self::presets();
+        $chosen  = $presets[$presetKey]['keys'] ?? [];
         if (!empty($chosen)) {
             $permRows = $pdo->query('SELECT id, permission_key FROM permissions')->fetchAll(PDO::FETCH_KEY_PAIR);
             $keyToId  = [];
