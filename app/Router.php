@@ -24,6 +24,7 @@ use App\Controllers\SettingsController;
 use App\Controllers\WorkOrderController;
 use App\Services\Exports;
 use App\Services\ImportService;
+use App\Services\PermissionService;
 use App\Services\UploadService;
 
 final class Router
@@ -104,7 +105,6 @@ final class Router
         'branches'                  => [OrganizationController::class, 'branchesView'],
         'departments'               => [OrganizationController::class, 'departmentsView'],
         'users'                     => [OrganizationController::class, 'usersView'],
-        'user-update-access'        => [OrganizationController::class, 'updateUserAccess'],
         'reports'                   => [DashboardReportController::class, 'reports'],
         'import'                    => [ImportController::class, 'index'],
         'audit-logs'                => [DashboardReportController::class, 'auditLogsView'],
@@ -137,6 +137,7 @@ final class Router
 
         // Users & RBAC
         'user-create'                    => [OrganizationController::class, 'createUser'],
+        'user-update-access'             => [OrganizationController::class, 'updateUserAccess'],
         'user-toggle'                    => [OrganizationController::class, 'toggleUser'],
         'user-reset-password'            => [OrganizationController::class, 'resetUserPassword'],
         'user-role-create'               => [OrganizationController::class, 'createRole'],
@@ -231,9 +232,12 @@ final class Router
     public static function dispatch(): void
     {
         verify_csrf();
-        $page = (string)($_GET['page'] ?? 'dashboard');
+        $page   = (string)($_GET['page'] ?? 'dashboard');
+        $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        self::enforceRoutePermission($page, $method);
+
+        if ($method === 'POST') {
             self::handlePost($page);
             return;
         }
@@ -264,14 +268,64 @@ final class Router
         }
 
         if (isset(self::GET_ROUTES[$page])) {
-            [$controller, $method] = self::GET_ROUTES[$page];
-            $controller::$method();
+            [$controller, $methodName] = self::GET_ROUTES[$page];
+            $controller::$methodName();
             return;
         }
 
         Auth::requireLogin();
         http_response_code(404);
         self::layout('Not Found', static fn() => print('<div class="alert alert-warning">The requested page does not exist.</div>'));
+    }
+
+    /**
+     * Enforce granular `role_permissions` for all mapped GET and POST routes.
+     */
+    private static function enforceRoutePermission(string $page, string $method): void
+    {
+        $required = PermissionService::requiredPermissionForRoute($page, $method);
+        if ($required === null) {
+            return;
+        }
+
+        Auth::requireLogin();
+
+        $allowed = false;
+        if (is_array($required)) {
+            foreach ($required as $permKey) {
+                if (Auth::can($permKey)) {
+                    $allowed = true;
+                    break;
+                }
+            }
+        } else {
+            $allowed = Auth::can($required);
+        }
+
+        if ($allowed) {
+            return;
+        }
+
+        $label = is_array($required) ? implode(' or ', $required) : $required;
+        if ($method === 'POST') {
+            flash('danger', "Access denied: your role does not have permission ({$label}) to perform this action.");
+            $referer = (string)($_SERVER['HTTP_REFERER'] ?? '');
+            if ($referer !== '' && str_starts_with($referer, APP_URL)) {
+                header('Location: ' . $referer);
+                exit;
+            }
+            redirect(url('dashboard'));
+        }
+
+        http_response_code(403);
+        self::layout('Access Denied', static function () use ($label): void {
+            echo '<div class="alert alert-danger shadow-sm">';
+            echo '<h6 class="fw-bold mb-1"><i class="bi bi-shield-exclamation me-1"></i> Access Denied (403)</h6>';
+            echo '<p class="mb-2 small">Your assigned role does not have the required permission (<code>' . e($label) . '</code>) to view this module.</p>';
+            echo '<a href="' . e(url('dashboard')) . '" class="btn btn-sm btn-outline-danger">Return to Dashboard</a>';
+            echo '</div>';
+        });
+        exit;
     }
 
     private static function handlePost(string $page): void
