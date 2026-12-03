@@ -30,6 +30,10 @@
 /** @var float $scaleFactor */
 
 $scaleFactor   = $scaleFactor ?? 1.0;
+$adminPadTop   = max(0, min(25, (float)setting('default_thermal_pad_top_mm', '2.5')));
+$adminPadLeft  = max(0, min(25, (float)setting('default_thermal_pad_left_mm', '3.0')));
+$padTop        = max(0, min(25, (float)($_GET['pt'] ?? ($mode === 'thermal' ? $adminPadTop : round(2.2 * min(1.8, $scaleFactor), 1)))));
+$padLeft       = max(0, min(25, (float)($_GET['pl'] ?? ($mode === 'thermal' ? $adminPadLeft : round(2.6 * min(1.8, $scaleFactor), 1)))));
 $isLargeRoll   = ($mode === 'thermal' && $heightMm >= 60);
 $padTop        = max(0, min(25, (float)($_GET['pt'] ?? ($isLargeRoll ? 6.0 : round(2.2 * min(1.8, $scaleFactor), 1)))));
 $padBottom     = $isLargeRoll ? 7.0 : round(2.2 * min(1.8, $scaleFactor), 1);

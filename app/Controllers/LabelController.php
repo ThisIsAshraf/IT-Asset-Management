@@ -136,7 +136,8 @@ final class LabelController extends BaseController
             $filterParams['ids']
         );
         $filterQs = http_build_query($filterParams);
-        $mode     = $_GET['mode'] ?? 'a4';
+        $defaultMode = setting('default_label_mode', 'thermal') === 'a4' ? 'a4' : 'thermal';
+        $mode        = $_GET['mode'] ?? $defaultMode;
 
         self::renderStudio($assets, [
             'route'        => 'label-sheet',
@@ -321,6 +322,12 @@ final class LabelController extends BaseController
         $showQr      = isset($_GET['qr']) ? ($_GET['qr'] === '1') : true;
         $showBarcode = isset($_GET['bc']) ? ($_GET['bc'] === '1') : true;
         $showSerial  = isset($_GET['sn']) ? ($_GET['sn'] === '1') : true;
+
+        $adminThermW   = max(20, min(210, (float)setting('default_thermal_width_mm', '60')));
+        $adminThermH   = max(12, min(297, (float)setting('default_thermal_height_mm', '40')));
+        $isSquareStyle = ($style === 'square_qr');
+        $defaultW      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : $adminThermW) : ($isSquareStyle ? 55 : 64);
+        $defaultH      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : $adminThermH) : ($isSquareStyle ? 55 : 34);
 
         $companyName = strtoupper(trim((string)setting('app_name', 'NOOR STAFFING GROUP')));
         $footerText  = trim((string)($_GET['footer_text'] ?? setting('label_footer_text', 'Property of ' . $companyName)));

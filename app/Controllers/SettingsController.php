@@ -195,6 +195,11 @@ final class SettingsController extends BaseController
             'app_time_format'             => 'h:i:s A',
             'default_label_style'         => 'hybrid',
             'label_footer_text'           => 'Property of Noor Staffing Group',
+            'default_label_mode'          => 'thermal',
+            'default_thermal_width_mm'    => '60',
+            'default_thermal_height_mm'   => '40',
+            'default_thermal_pad_left_mm' => '3.0',
+            'default_thermal_pad_top_mm'  => '2.5',
             'sso_google_enabled'          => '1',
             'sso_google_client_id'        => '',
             'sso_google_client_secret'    => '',
@@ -606,11 +611,22 @@ final class SettingsController extends BaseController
             if (!in_array($style, $allowedStyles, true)) {
                 $style = 'hybrid';
             }
+            $labelMode = ($_POST['default_label_mode'] ?? 'thermal') === 'a4' ? 'a4' : 'thermal';
+            $thermW    = max(20, min(210, (float)($_POST['default_thermal_width_mm'] ?? 60)));
+            $thermH    = max(12, min(297, (float)($_POST['default_thermal_height_mm'] ?? 40)));
+            $padLeft   = max(0, min(25, (float)($_POST['default_thermal_pad_left_mm'] ?? 3.0)));
+            $padTop    = max(0, min(25, (float)($_POST['default_thermal_pad_top_mm'] ?? 2.5)));
+
             $stmt->execute(['default_label_style', $style]);
             $stmt->execute(['label_footer_text', trim((string)($_POST['label_footer_text'] ?? ''))]);
+            $stmt->execute(['default_label_mode', $labelMode]);
+            $stmt->execute(['default_thermal_width_mm', (string)$thermW]);
+            $stmt->execute(['default_thermal_height_mm', (string)$thermH]);
+            $stmt->execute(['default_thermal_pad_left_mm', (string)$padLeft]);
+            $stmt->execute(['default_thermal_pad_top_mm', (string)$padTop]);
 
             if ($section === 'labels') {
-                flash('success', 'Default label & sticker style saved.');
+                flash('success', "Label style & thermal roll defaults saved ({$thermW}×{$thermH}mm, Left: {$padLeft}mm, Top: {$padTop}mm).");
             }
         }
 
