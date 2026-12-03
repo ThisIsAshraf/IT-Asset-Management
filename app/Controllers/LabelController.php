@@ -56,9 +56,10 @@ final class LabelController extends BaseController
             exit('Asset not found');
         }
 
-        $mode   = $_GET['mode'] ?? 'thermal';
-        $copies = max(1, min(120, (int)($_GET['copies'] ?? 1)));
-        $assets = array_fill(0, $copies, $asset);
+        $defaultMode = setting('default_label_mode', 'thermal') === 'a4' ? 'a4' : 'thermal';
+        $mode        = $_GET['mode'] ?? $defaultMode;
+        $copies      = max(1, min(120, (int)($_GET['copies'] ?? 1)));
+        $assets      = array_fill(0, $copies, $asset);
 
         self::renderStudio($assets, [
             'route'        => 'label',
@@ -126,6 +127,8 @@ final class LabelController extends BaseController
             $filterParams['cols'],
             $filterParams['w'],
             $filterParams['h'],
+            $filterParams['pl'],
+            $filterParams['pt'],
             $filterParams['gap'],
             $filterParams['m'],
             $filterParams['qr'],
@@ -135,7 +138,7 @@ final class LabelController extends BaseController
             $filterParams['asset_ids'],
             $filterParams['ids']
         );
-        $filterQs = http_build_query($filterParams);
+        $filterQs    = http_build_query($filterParams);
         $defaultMode = setting('default_label_mode', 'thermal') === 'a4' ? 'a4' : 'thermal';
         $mode        = $_GET['mode'] ?? $defaultMode;
 
@@ -220,17 +223,20 @@ final class LabelController extends BaseController
             $filterParams['cols'],
             $filterParams['w'],
             $filterParams['h'],
+            $filterParams['pl'],
+            $filterParams['pt'],
             $filterParams['gap'],
             $filterParams['m'],
             $filterParams['qr'],
             $filterParams['bc'],
             $filterParams['sn']
         );
+        $defaultMode = setting('default_label_mode', 'thermal') === 'a4' ? 'a4' : 'thermal';
 
         self::renderStudio($records, [
             'route'        => 'custom-label-print',
             'asset_id'     => 0,
-            'mode'         => $_GET['mode'] ?? 'a4',
+            'mode'         => $_GET['mode'] ?? $defaultMode,
             'copies'       => 1,
             'is_batch'     => false,
             'is_custom'    => true,
@@ -302,15 +308,17 @@ final class LabelController extends BaseController
         $allAssets   = $ctx['all_assets'] ?? [];
         $selectedIds = $ctx['selected_ids'] ?? [];
 
-        $defaultStyle = setting('default_label_style', 'classic') ?: 'classic';
+        $defaultStyle = setting('default_label_style', 'hybrid') ?: 'hybrid';
         $style        = trim((string)($_GET['style'] ?? $defaultStyle));
         if (!array_key_exists($style, self::STYLES)) {
-            $style = 'classic';
+            $style = 'hybrid';
         }
 
+        $adminThermW   = max(20, min(210, (float)setting('default_thermal_width_mm', '60')));
+        $adminThermH   = max(12, min(297, (float)setting('default_thermal_height_mm', '40')));
         $isSquareStyle = ($style === 'square_qr');
-        $defaultW      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : 50) : ($isSquareStyle ? 55 : 64);
-        $defaultH      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : 30) : ($isSquareStyle ? 55 : 34);
+        $defaultW      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : $adminThermW) : ($isSquareStyle ? 55 : 64);
+        $defaultH      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : $adminThermH) : ($isSquareStyle ? 55 : 34);
         $defaultCols   = ($mode === 'thermal') ? 1 : 3;
 
         $cols     = ($mode === 'thermal') ? 1 : max(1, min(8, (int)($_GET['cols'] ?? $defaultCols)));
@@ -322,12 +330,6 @@ final class LabelController extends BaseController
         $showQr      = isset($_GET['qr']) ? ($_GET['qr'] === '1') : true;
         $showBarcode = isset($_GET['bc']) ? ($_GET['bc'] === '1') : true;
         $showSerial  = isset($_GET['sn']) ? ($_GET['sn'] === '1') : true;
-
-        $adminThermW   = max(20, min(210, (float)setting('default_thermal_width_mm', '60')));
-        $adminThermH   = max(12, min(297, (float)setting('default_thermal_height_mm', '40')));
-        $isSquareStyle = ($style === 'square_qr');
-        $defaultW      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : $adminThermW) : ($isSquareStyle ? 55 : 64);
-        $defaultH      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : $adminThermH) : ($isSquareStyle ? 55 : 34);
 
         $companyName = strtoupper(trim((string)setting('app_name', 'NOOR STAFFING GROUP')));
         $footerText  = trim((string)($_GET['footer_text'] ?? setting('label_footer_text', 'Property of ' . $companyName)));

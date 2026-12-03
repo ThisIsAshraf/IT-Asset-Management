@@ -30,20 +30,41 @@
 /** @var float $scaleFactor */
 
 $scaleFactor   = $scaleFactor ?? 1.0;
+$adminThermW   = max(20, min(210, (float)setting('default_thermal_width_mm', '60')));
+$adminThermH   = max(12, min(297, (float)setting('default_thermal_height_mm', '40')));
 $adminPadTop   = max(0, min(25, (float)setting('default_thermal_pad_top_mm', '2.5')));
 $adminPadLeft  = max(0, min(25, (float)setting('default_thermal_pad_left_mm', '3.0')));
-$padTop        = max(0, min(25, (float)($_GET['pt'] ?? ($mode === 'thermal' ? $adminPadTop : round(2.2 * min(1.8, $scaleFactor), 1)))));
-$padLeft       = max(0, min(25, (float)($_GET['pl'] ?? ($mode === 'thermal' ? $adminPadLeft : round(2.6 * min(1.8, $scaleFactor), 1)))));
 $isLargeRoll   = ($mode === 'thermal' && $heightMm >= 60);
-$padTop        = max(0, min(25, (float)($_GET['pt'] ?? ($isLargeRoll ? 6.0 : round(2.2 * min(1.8, $scaleFactor), 1)))));
-$padBottom     = $isLargeRoll ? 7.0 : round(2.2 * min(1.8, $scaleFactor), 1);
-$padLeft       = max(0, min(25, (float)($_GET['pl'] ?? (($mode === 'thermal' && $widthMm >= 65) ? 7.5 : round(2.6 * min(1.8, $scaleFactor), 1)))));
-$padRight      = ($mode === 'thermal' && $widthMm >= 65) ? 5.5 : round(2.6 * min(1.8, $scaleFactor), 1);
-$hybridTitle   = round((($widthMm <= 55) ? 8.5 : 10.5) * min(1.55, $scaleFactor), 1);
-$hybridQrMm    = $isLargeRoll ? 23.0 : round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.28))), 1);
-$hybridMeta    = round(6.2 * min(1.4, $scaleFactor), 1);
-$hybridBcH     = $isLargeRoll ? 36 : (int)round(max(14, min(38, $heightMm * 0.18 * 3.78)));
-$hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
+
+$defaultThermTop  = $isLargeRoll ? max(6.0, $adminPadTop) : $adminPadTop;
+$defaultThermLeft = ($mode === 'thermal' && $widthMm >= 65) ? max(7.5, $adminPadLeft) : $adminPadLeft;
+
+$padTop        = max(0, min(25, (float)($_GET['pt'] ?? ($mode === 'thermal' ? $defaultThermTop : round(2.2 * min(1.8, $scaleFactor), 1)))));
+$padBottom     = $isLargeRoll ? 6.0 : ($mode === 'thermal' ? $adminPadTop : round(2.2 * min(1.8, $scaleFactor), 1));
+$padLeft       = max(0, min(25, (float)($_GET['pl'] ?? ($mode === 'thermal' ? $defaultThermLeft : round(2.6 * min(1.8, $scaleFactor), 1)))));
+$padRight      = ($mode === 'thermal' && $widthMm >= 65) ? 5.5 : ($mode === 'thermal' ? $adminPadLeft : round(2.6 * min(1.8, $scaleFactor), 1));
+
+$hybridTitle   = $isLargeRoll
+    ? round(14.0 * min(1.45, $scaleFactor), 1)
+    : round((($widthMm <= 55) ? 8.5 : 10.5) * min(1.55, $scaleFactor), 1);
+$hybridQrMm    = $isLargeRoll
+    ? round(min($widthMm * 0.40, 29.0), 1)
+    : round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.28))), 1);
+$hybridMeta    = $isLargeRoll
+    ? round(8.2 * min(1.35, $scaleFactor), 1)
+    : round(6.2 * min(1.4, $scaleFactor), 1);
+$hybridBcH     = $isLargeRoll
+    ? 44
+    : (int)round(max(14, min(38, $heightMm * 0.18 * 3.78)));
+$hybridBcNum   = $isLargeRoll
+    ? round(7.5 * min(1.35, $scaleFactor), 1)
+    : round(6.0 * min(1.4, $scaleFactor), 1);
+
+$isPreset75x100 = ($mode === 'thermal' && abs($widthMm - 75) < 0.1 && abs($heightMm - 100) < 0.1);
+$isPreset50x30  = ($mode === 'thermal' && abs($widthMm - 50) < 0.1 && abs($heightMm - 30) < 0.1);
+$isPreset60x40  = ($mode === 'thermal' && abs($widthMm - 60) < 0.1 && abs($heightMm - 40) < 0.1);
+$isPresetA424   = ($mode === 'a4' && $cols === 3 && abs($widthMm - 64) < 0.1);
+$isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
 ?>
 <!doctype html>
 <html lang="en">
@@ -115,7 +136,7 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
             padding: <?= $padTop ?>mm <?= $padRight ?>mm <?= $padBottom ?>mm <?= $padLeft ?>mm;
             display: flex;
             flex-direction: column;
-            justify-content: space-between;
+            justify-content: <?= $isLargeRoll ? 'space-evenly' : 'space-between' ?>;
             overflow: hidden;
             color: #0f172a;
             <?php if ($mode === 'thermal'): ?>box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
@@ -166,10 +187,10 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
             font-size: <?= round(6.5 * min(1.4, $scaleFactor), 1) ?>pt;
             font-weight: 600;
             color: #1e293b;
-            white-space: nowrap;
+            white-space: <?= $isLargeRoll ? 'normal' : 'nowrap' ?>;
             overflow: hidden;
             text-overflow: ellipsis;
-            line-height: 1.2;
+            line-height: 1.25;
         }
 
         .st-classic-serial {
@@ -190,7 +211,7 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
 
         .st-classic-bc svg {
             max-width: 88%;
-            height: <?= max(12, min(34, (int)round($heightMm * 0.32))) ?>px;
+            height: <?= max(12, min(38, (int)round($heightMm * 0.32))) ?>px;
             width: auto;
             display: block;
         }
@@ -203,8 +224,8 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
         }
 
         .st-classic-qr img {
-            width: <?= round(min(26, (float)$qrSizeMm), 1) ?>mm;
-            height: <?= round(min(26, (float)$qrSizeMm), 1) ?>mm;
+            width: <?= round(min(28, (float)$qrSizeMm), 1) ?>mm;
+            height: <?= round(min(28, (float)$qrSizeMm), 1) ?>mm;
             object-fit: contain;
             display: block;
         }
@@ -228,15 +249,16 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
             letter-spacing: 0.3px;
             line-height: 1.15;
             font-family: "Arial Black", Helvetica, sans-serif;
-            border-bottom: <?= $heightMm >= 60 ? '1px solid #e2e8f0' : 'none' ?>;
-            padding-bottom: <?= $heightMm >= 60 ? '2mm' : '0' ?>;
+            text-align: <?= $isLargeRoll ? 'center' : 'left' ?>;
+            border-bottom: <?= $isLargeRoll ? '1.5px solid #cbd5e1' : 'none' ?>;
+            padding-bottom: <?= $isLargeRoll ? '2.5mm' : '0' ?>;
         }
 
         .st-hybrid-mid {
             display: flex;
             align-items: center;
-            gap: 2.5mm;
-            margin: auto 0;
+            gap: <?= $isLargeRoll ? '3.5mm' : '2.5mm' ?>;
+            margin: <?= $isLargeRoll ? '2mm 0' : 'auto 0' ?>;
         }
 
         .st-hybrid-qr {
@@ -254,26 +276,30 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
             flex: 1;
             min-width: 0;
             font-size: <?= $hybridMeta ?>pt;
-            line-height: 1.35;
+            line-height: <?= $isLargeRoll ? '1.45' : '1.35' ?>;
             font-weight: 600;
         }
 
         .st-hybrid-meta div {
-            white-space: nowrap;
+            <?php if ($isLargeRoll): ?>white-space: normal;
+            word-break: break-word;
+            margin-bottom: 1.2mm;
+            <?php else: ?>white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+            <?php endif; ?>
         }
 
         .st-hybrid-bc {
             text-align: center;
             line-height: 1;
-            border-top: <?= $heightMm >= 60 ? '1px solid #e2e8f0' : 'none' ?>;
-            padding-top: <?= $heightMm >= 60 ? '2mm' : '0' ?>;
+            border-top: <?= $isLargeRoll ? '1.5px solid #cbd5e1' : 'none' ?>;
+            padding-top: <?= $isLargeRoll ? '3mm' : '0' ?>;
         }
 
         .st-hybrid-bc svg {
-            width: 82%;
-            max-width: 82%;
+            width: <?= $isLargeRoll ? '88%' : '82%' ?>;
+            max-width: <?= $isLargeRoll ? '88%' : '82%' ?>;
             height: <?= $hybridBcH ?>px;
             display: block;
             margin: 0 auto;
@@ -283,7 +309,7 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
             font-family: monospace;
             font-size: <?= $hybridBcNum ?>pt;
             font-weight: 700;
-            margin-top: 2px;
+            margin-top: <?= $isLargeRoll ? '4px' : '2px' ?>;
         }
 
         /* Template 3: Square QR Property */
@@ -320,7 +346,7 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
             max-width: 100%;
             overflow: hidden;
             text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: <?= $isLargeRoll ? 'normal' : 'nowrap' ?>;
         }
 
         .st-sq-foot {
@@ -334,7 +360,7 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
             height: 100%;
             display: flex;
             flex-direction: column;
-            justify-content: space-between;
+            justify-content: <?= $isLargeRoll ? 'space-evenly' : 'space-between' ?>;
             text-align: center;
         }
 
@@ -351,7 +377,7 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
             font-weight: 800;
             padding: <?= round(2 * $scaleFactor, 1) ?>px 6px;
             letter-spacing: 0.3px;
-            white-space: nowrap;
+            white-space: <?= $isLargeRoll ? 'normal' : 'nowrap' ?>;
             overflow: hidden;
             text-overflow: ellipsis;
             -webkit-print-color-adjust: exact;
@@ -361,7 +387,7 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
         .st-ind-bc svg {
             width: 82%;
             max-width: 82%;
-            height: <?= max(14, min(40, (int)round($heightMm * 0.28))) ?>px;
+            height: <?= max(14, min(44, (int)round($heightMm * 0.28))) ?>px;
             display: block;
             margin: 2px auto 0 auto;
         }
@@ -479,7 +505,7 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
         }
 
         .st-db-lines div {
-            white-space: nowrap;
+            white-space: <?= $isLargeRoll ? 'normal' : 'nowrap' ?>;
             overflow: hidden;
             text-overflow: ellipsis;
         }
@@ -747,11 +773,11 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
 
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <span class="small text-secondary">Presets:</span>
-                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 small fw-semibold" onclick="setSize('thermal', 75, 100, 1, 0, 0)">75×100mm Roll</button>
-                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('thermal', 50, 30, 1, 0, 0)">50×30mm Roll</button>
-                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('thermal', 60, 40, 1, 0, 0)">60×40mm Roll</button>
-                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('a4', 64, 34, 3, 2.5, 8)">A4 (3×8 = 24)</button>
-                    <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('a4', 48, 25, 4, 2, 8)">A4 (4×10 = 40)</button>
+                    <button type="button" class="btn btn-xs <?= $isPreset60x40 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 60, 40, 1, 0, 0)">60×40mm Roll</button>
+                    <button type="button" class="btn btn-xs <?= $isPreset50x30 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 50, 30, 1, 0, 0)">50×30mm Roll</button>
+                    <button type="button" class="btn btn-xs <?= $isPreset75x100 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 75, 100, 1, 0, 0)">75×100mm Roll</button>
+                    <button type="button" class="btn btn-xs <?= $isPresetA424 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('a4', 64, 34, 3, 2.5, 8)">A4 (3×8 = 24)</button>
+                    <button type="button" class="btn btn-xs <?= $isPresetA440 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('a4', 48, 25, 4, 2, 8)">A4 (4×10 = 40)</button>
                     <button type="submit" class="btn btn-sm btn-dark ms-2">
                         <i class="bi bi-arrow-clockwise me-1"></i> Update Preview
                     </button>
@@ -884,9 +910,14 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script>
+        const ADMIN_THERM_W = <?= json_encode($adminThermW) ?>;
+        const ADMIN_THERM_H = <?= json_encode($adminThermH) ?>;
+        const ADMIN_PAD_LEFT = <?= json_encode($adminPadLeft) ?>;
+        const ADMIN_PAD_TOP = <?= json_encode($adminPadTop) ?>;
+
         function applyPreset(mode) {
             if (mode === 'thermal') {
-                setSize('thermal', 75, 100, 1, 0, 0);
+                setSize('thermal', ADMIN_THERM_W, ADMIN_THERM_H, 1, 0, 0);
             } else {
                 setSize('a4', 64, 34, 3, 2.5, 8);
             }
@@ -903,10 +934,25 @@ $hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
             if (inpGap) inpGap.value = gap;
             const inpMargin = document.getElementById('inpMargin');
             if (inpMargin) inpMargin.value = margin;
+
             const inpPadLeft = document.getElementById('inpPadLeft');
-            if (inpPadLeft) inpPadLeft.value = (mode === 'thermal' && w >= 65) ? 7.5 : 2.5;
+            if (inpPadLeft) {
+                if (mode === 'thermal' && Math.abs(w - ADMIN_THERM_W) < 0.1 && Math.abs(h - ADMIN_THERM_H) < 0.1) {
+                    inpPadLeft.value = ADMIN_PAD_LEFT;
+                } else {
+                    inpPadLeft.value = (mode === 'thermal' && w >= 65) ? 7.5 : 2.5;
+                }
+            }
+
             const inpPadTop = document.getElementById('inpPadTop');
-            if (inpPadTop) inpPadTop.value = (mode === 'thermal' && h >= 60) ? 6.0 : 2.2;
+            if (inpPadTop) {
+                if (mode === 'thermal' && Math.abs(w - ADMIN_THERM_W) < 0.1 && Math.abs(h - ADMIN_THERM_H) < 0.1) {
+                    inpPadTop.value = ADMIN_PAD_TOP;
+                } else {
+                    inpPadTop.value = (mode === 'thermal' && h >= 60) ? 6.0 : 2.2;
+                }
+            }
+
             form.submit();
         }
 
