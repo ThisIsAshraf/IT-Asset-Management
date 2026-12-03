@@ -35,30 +35,31 @@ $adminThermH   = max(12, min(297, (float)setting('default_thermal_height_mm', '4
 $adminPadTop   = max(0, min(25, (float)setting('default_thermal_pad_top_mm', '2.5')));
 $adminPadLeft  = max(0, min(25, (float)setting('default_thermal_pad_left_mm', '3.0')));
 $isLargeRoll   = ($mode === 'thermal' && $heightMm >= 60);
+$isCompactRoll = ($heightMm <= 34);
 
-$defaultThermTop  = $isLargeRoll ? max(6.0, $adminPadTop) : $adminPadTop;
-$defaultThermLeft = ($mode === 'thermal' && $widthMm >= 65) ? max(7.5, $adminPadLeft) : $adminPadLeft;
+$defaultThermTop  = $isLargeRoll ? max(5.5, $adminPadTop) : ($isCompactRoll ? 1.8 : $adminPadTop);
+$defaultThermLeft = ($mode === 'thermal' && $widthMm >= 65) ? max(6.5, $adminPadLeft) : ($isCompactRoll ? 2.2 : $adminPadLeft);
 
 $padTop        = max(0, min(25, (float)($_GET['pt'] ?? ($mode === 'thermal' ? $defaultThermTop : round(2.2 * min(1.8, $scaleFactor), 1)))));
-$padBottom     = $isLargeRoll ? 6.0 : ($mode === 'thermal' ? $adminPadTop : round(2.2 * min(1.8, $scaleFactor), 1));
+$padBottom     = $isLargeRoll ? 5.5 : ($isCompactRoll ? 1.6 : ($mode === 'thermal' ? $adminPadTop : round(2.2 * min(1.8, $scaleFactor), 1)));
 $padLeft       = max(0, min(25, (float)($_GET['pl'] ?? ($mode === 'thermal' ? $defaultThermLeft : round(2.6 * min(1.8, $scaleFactor), 1)))));
-$padRight      = ($mode === 'thermal' && $widthMm >= 65) ? 5.5 : ($mode === 'thermal' ? $adminPadLeft : round(2.6 * min(1.8, $scaleFactor), 1));
+$padRight      = ($mode === 'thermal' && $widthMm >= 65) ? 5.5 : ($isCompactRoll ? 2.2 : ($mode === 'thermal' ? $adminPadLeft : round(2.6 * min(1.8, $scaleFactor), 1)));
 
 $hybridTitle   = $isLargeRoll
-    ? round(14.0 * min(1.45, $scaleFactor), 1)
-    : round((($widthMm <= 55) ? 8.5 : 10.5) * min(1.55, $scaleFactor), 1);
+    ? 13.5
+    : ($isCompactRoll ? 7.8 : round((($widthMm <= 55) ? 8.5 : 10.5) * min(1.55, $scaleFactor), 1));
 $hybridQrMm    = $isLargeRoll
-    ? round(min($widthMm * 0.40, 29.0), 1)
-    : round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.28))), 1);
+    ? round(min($widthMm * 0.36, 26.0), 1)
+    : ($isCompactRoll ? 9.5 : round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.28))), 1));
 $hybridMeta    = $isLargeRoll
-    ? round(8.2 * min(1.35, $scaleFactor), 1)
-    : round(6.2 * min(1.4, $scaleFactor), 1);
+    ? 8.5
+    : ($isCompactRoll ? 5.4 : round(6.2 * min(1.4, $scaleFactor), 1));
 $hybridBcH     = $isLargeRoll
-    ? 44
-    : (int)round(max(14, min(38, $heightMm * 0.18 * 3.78)));
+    ? 46
+    : ($isCompactRoll ? 15 : (int)round(max(14, min(38, $heightMm * 0.18 * 3.78))));
 $hybridBcNum   = $isLargeRoll
-    ? round(7.5 * min(1.35, $scaleFactor), 1)
-    : round(6.0 * min(1.4, $scaleFactor), 1);
+    ? 8.0
+    : ($isCompactRoll ? 5.2 : round(6.0 * min(1.4, $scaleFactor), 1));
 
 $isPreset75x100 = ($mode === 'thermal' && abs($widthMm - 75) < 0.1 && abs($heightMm - 100) < 0.1);
 $isPreset50x30  = ($mode === 'thermal' && abs($widthMm - 50) < 0.1 && abs($heightMm - 30) < 0.1);
@@ -136,7 +137,7 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             padding: <?= $padTop ?>mm <?= $padRight ?>mm <?= $padBottom ?>mm <?= $padLeft ?>mm;
             display: flex;
             flex-direction: column;
-            justify-content: <?= $isLargeRoll ? 'space-evenly' : 'space-between' ?>;
+            justify-content: space-between;
             overflow: hidden;
             color: #0f172a;
             <?php if ($mode === 'thermal'): ?>box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
@@ -154,6 +155,7 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             font-weight: 800;
             letter-spacing: 0.2px;
             line-height: 1.15;
+            flex-shrink: 0;
         }
 
         .st-classic-mid {
@@ -171,7 +173,7 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             display: flex;
             flex-direction: column;
             justify-content: center;
-            gap: <?= round(1.5 * $scaleFactor, 1) ?>px;
+            gap: <?= $isCompactRoll ? '1px' : round(1.5 * $scaleFactor, 1) . 'px' ?>;
         }
 
         .st-classic-tag {
@@ -179,7 +181,7 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             font-size: <?= $tagFontSize ?>;
             font-weight: 800;
             color: #000;
-            line-height: 1.15;
+            line-height: 1.1;
             white-space: nowrap;
         }
 
@@ -190,7 +192,7 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             white-space: <?= $isLargeRoll ? 'normal' : 'nowrap' ?>;
             overflow: hidden;
             text-overflow: ellipsis;
-            line-height: 1.25;
+            line-height: 1.2;
         }
 
         .st-classic-serial {
@@ -200,18 +202,18 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            line-height: 1.2;
+            line-height: 1.15;
         }
 
         .st-classic-bc {
-            margin-top: <?= round(2 * $scaleFactor, 1) ?>px;
+            margin-top: <?= $isCompactRoll ? '1px' : round(2 * $scaleFactor, 1) . 'px' ?>;
             line-height: 1;
             overflow: hidden;
         }
 
         .st-classic-bc svg {
             max-width: 88%;
-            height: <?= max(12, min(38, (int)round($heightMm * 0.32))) ?>px;
+            height: <?= $isCompactRoll ? 13 : max(12, min(38, (int)round($heightMm * 0.32))) ?>px;
             width: auto;
             display: block;
         }
@@ -224,8 +226,8 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
         }
 
         .st-classic-qr img {
-            width: <?= round(min(28, (float)$qrSizeMm), 1) ?>mm;
-            height: <?= round(min(28, (float)$qrSizeMm), 1) ?>mm;
+            width: <?= $isCompactRoll ? 11 : round(min(28, (float)$qrSizeMm), 1) ?>mm;
+            height: <?= $isCompactRoll ? 11 : round(min(28, (float)$qrSizeMm), 1) ?>mm;
             object-fit: contain;
             display: block;
         }
@@ -240,25 +242,154 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             overflow: hidden;
             text-overflow: ellipsis;
             line-height: 1.15;
+            flex-shrink: 0;
         }
 
         /* Template 2: Dual Hybrid (Top Title + QR + Bottom Barcode) */
+        <?php if ($isLargeRoll): ?>.st-hybrid-card {
+            height: 100%;
+            border: 1.5px solid #0f172a;
+            border-radius: 3px;
+            padding: 3.5mm 3.5mm 3mm 3.5mm;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .st-hybrid-head {
+            border-bottom: 1.5px solid #0f172a;
+            padding-bottom: 2.5mm;
+            text-align: center;
+        }
+
+        .st-hybrid-org {
+            font-size: 7.5pt;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            color: #334155;
+            margin-bottom: 1mm;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
         .st-hybrid-title {
             font-size: <?= $hybridTitle ?>pt;
             font-weight: 900;
-            letter-spacing: 0.3px;
-            line-height: 1.15;
+            letter-spacing: 0.4px;
+            line-height: 1.1;
             font-family: "Arial Black", Helvetica, sans-serif;
-            text-align: <?= $isLargeRoll ? 'center' : 'left' ?>;
-            border-bottom: <?= $isLargeRoll ? '1.5px solid #cbd5e1' : 'none' ?>;
-            padding-bottom: <?= $isLargeRoll ? '2.5mm' : '0' ?>;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .st-hybrid-mid {
             display: flex;
             align-items: center;
-            gap: <?= $isLargeRoll ? '3.5mm' : '2.5mm' ?>;
-            margin: <?= $isLargeRoll ? '2mm 0' : 'auto 0' ?>;
+            gap: 3.5mm;
+            margin: auto 0;
+            padding: 2mm 0;
+        }
+
+        .st-hybrid-qr {
+            flex-shrink: 0;
+            padding: 1.5mm;
+            border: 1px solid #cbd5e1;
+            border-radius: 2px;
+        }
+
+        .st-hybrid-qr img {
+            width: <?= $hybridQrMm ?>mm;
+            height: <?= $hybridQrMm ?>mm;
+            object-fit: contain;
+            display: block;
+        }
+
+        .st-hybrid-meta {
+            flex: 1;
+            min-width: 0;
+            font-size: <?= $hybridMeta ?>pt;
+            line-height: 1.35;
+        }
+
+        .st-hybrid-meta-row {
+            margin-bottom: 1.8mm;
+        }
+
+        .st-hybrid-meta-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .st-hybrid-meta-lbl {
+            display: block;
+            font-size: 6.2pt;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: #64748b;
+        }
+
+        .st-hybrid-meta-val {
+            display: block;
+            font-weight: 700;
+            color: #0f172a;
+            white-space: normal;
+            word-break: break-word;
+        }
+
+        .st-hybrid-bc {
+            text-align: center;
+            line-height: 1;
+            border-top: 1.5px solid #0f172a;
+            padding-top: 2.5mm;
+        }
+
+        .st-hybrid-bc svg {
+            width: 90%;
+            max-width: 90%;
+            height: <?= $hybridBcH ?>px;
+            display: block;
+            margin: 0 auto;
+        }
+
+        .st-hybrid-bc-num {
+            font-family: monospace;
+            font-size: <?= $hybridBcNum ?>pt;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            margin-top: 3px;
+        }
+
+        .st-hybrid-foot {
+            font-size: 6.5pt;
+            font-weight: 700;
+            text-align: center;
+            color: #475569;
+            margin-top: 1.5mm;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        <?php else: ?>.st-hybrid-title {
+            font-size: <?= $hybridTitle ?>pt;
+            font-weight: 900;
+            letter-spacing: 0.3px;
+            line-height: 1.05;
+            font-family: "Arial Black", Helvetica, sans-serif;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            flex-shrink: 0;
+        }
+
+        .st-hybrid-mid {
+            display: flex;
+            align-items: center;
+            gap: <?= $isCompactRoll ? '1.8mm' : '2.5mm' ?>;
+            min-height: 0;
         }
 
         .st-hybrid-qr {
@@ -276,30 +407,25 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             flex: 1;
             min-width: 0;
             font-size: <?= $hybridMeta ?>pt;
-            line-height: <?= $isLargeRoll ? '1.45' : '1.35' ?>;
+            line-height: <?= $isCompactRoll ? '1.22' : '1.35' ?>;
             font-weight: 600;
         }
 
         .st-hybrid-meta div {
-            <?php if ($isLargeRoll): ?>white-space: normal;
-            word-break: break-word;
-            margin-bottom: 1.2mm;
-            <?php else: ?>white-space: nowrap;
+            white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            <?php endif; ?>
         }
 
         .st-hybrid-bc {
             text-align: center;
             line-height: 1;
-            border-top: <?= $isLargeRoll ? '1.5px solid #cbd5e1' : 'none' ?>;
-            padding-top: <?= $isLargeRoll ? '3mm' : '0' ?>;
+            flex-shrink: 0;
         }
 
         .st-hybrid-bc svg {
-            width: <?= $isLargeRoll ? '88%' : '82%' ?>;
-            max-width: <?= $isLargeRoll ? '88%' : '82%' ?>;
+            width: 82%;
+            max-width: 82%;
             height: <?= $hybridBcH ?>px;
             display: block;
             margin: 0 auto;
@@ -309,8 +435,11 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             font-family: monospace;
             font-size: <?= $hybridBcNum ?>pt;
             font-weight: 700;
-            margin-top: <?= $isLargeRoll ? '4px' : '2px' ?>;
+            line-height: 1.05;
+            margin-top: 1px;
         }
+
+        <?php endif; ?>
 
         /* Template 3: Square QR Property */
         .st-sq-wrap {
@@ -796,24 +925,63 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
                     <div class="sticker-box <?= $style === 'double_border' ? 'is-double-border' : '' ?>">
 
                         <?php if ($style === 'hybrid'): ?>
-                            <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
-                            <div class="st-hybrid-mid">
-                                <?php if ($showQr && $item['qr'] !== ''): ?>
-                                    <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
-                                <?php endif; ?>
-                                <div class="st-hybrid-meta">
-                                    <div><?= e($companyName) ?></div>
-                                    <div><?= e($item['line1']) ?></div>
-                                    <?php if ($showSerial): ?>
-                                        <div><?= e($item['line2']) ?></div>
+                            <?php if ($isLargeRoll): ?>
+                                <div class="st-hybrid-card">
+                                    <div class="st-hybrid-head">
+                                        <div class="st-hybrid-org"><?= e($companyName) ?></div>
+                                        <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
+                                    </div>
+                                    <div class="st-hybrid-mid">
+                                        <?php if ($showQr && $item['qr'] !== ''): ?>
+                                            <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
+                                        <?php endif; ?>
+                                        <div class="st-hybrid-meta">
+                                            <div class="st-hybrid-meta-row">
+                                                <span class="st-hybrid-meta-lbl">Device / Asset</span>
+                                                <span class="st-hybrid-meta-val"><?= e($item['line1']) ?></span>
+                                            </div>
+                                            <?php if ($showSerial): ?>
+                                                <div class="st-hybrid-meta-row">
+                                                    <span class="st-hybrid-meta-lbl">Serial Number</span>
+                                                    <span class="st-hybrid-meta-val font-monospace"><?= e($item['serial']) ?></span>
+                                                </div>
+                                            <?php endif; ?>
+                                            <?php if ($item['branch'] !== ''): ?>
+                                                <div class="st-hybrid-meta-row">
+                                                    <span class="st-hybrid-meta-lbl">Branch / Location</span>
+                                                    <span class="st-hybrid-meta-val"><?= e($item['branch']) ?></span>
+                                                </div>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <?php if ($showBarcode && $item['svg'] !== ''): ?>
+                                        <div class="st-hybrid-bc">
+                                            <?= $item['svg'] ?>
+                                            <div class="st-hybrid-bc-num"><?= e($item['tag']) ?></div>
+                                        </div>
                                     <?php endif; ?>
+                                    <div class="st-hybrid-foot"><?= e($footerText) ?></div>
                                 </div>
-                            </div>
-                            <?php if ($showBarcode && $item['svg'] !== ''): ?>
-                                <div class="st-hybrid-bc">
-                                    <?= $item['svg'] ?>
-                                    <div class="st-hybrid-bc-num"><?= e($item['tag']) ?></div>
+                            <?php else: ?>
+                                <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
+                                <div class="st-hybrid-mid">
+                                    <?php if ($showQr && $item['qr'] !== ''): ?>
+                                        <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
+                                    <?php endif; ?>
+                                    <div class="st-hybrid-meta">
+                                        <div><?= e($companyName) ?></div>
+                                        <div><?= e($item['line1']) ?></div>
+                                        <?php if ($showSerial): ?>
+                                            <div><?= e($item['line2']) ?></div>
+                                        <?php endif; ?>
+                                    </div>
                                 </div>
+                                <?php if ($showBarcode && $item['svg'] !== ''): ?>
+                                    <div class="st-hybrid-bc">
+                                        <?= $item['svg'] ?>
+                                        <div class="st-hybrid-bc-num"><?= e($item['tag']) ?></div>
+                                    </div>
+                                <?php endif; ?>
                             <?php endif; ?>
 
                         <?php elseif ($style === 'square_qr'): ?>
@@ -939,8 +1107,10 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             if (inpPadLeft) {
                 if (mode === 'thermal' && Math.abs(w - ADMIN_THERM_W) < 0.1 && Math.abs(h - ADMIN_THERM_H) < 0.1) {
                     inpPadLeft.value = ADMIN_PAD_LEFT;
+                } else if (mode === 'thermal' && h <= 34) {
+                    inpPadLeft.value = 2.2;
                 } else {
-                    inpPadLeft.value = (mode === 'thermal' && w >= 65) ? 7.5 : 2.5;
+                    inpPadLeft.value = (mode === 'thermal' && w >= 65) ? 6.5 : 2.5;
                 }
             }
 
@@ -948,8 +1118,10 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             if (inpPadTop) {
                 if (mode === 'thermal' && Math.abs(w - ADMIN_THERM_W) < 0.1 && Math.abs(h - ADMIN_THERM_H) < 0.1) {
                     inpPadTop.value = ADMIN_PAD_TOP;
+                } else if (mode === 'thermal' && h <= 34) {
+                    inpPadTop.value = 1.8;
                 } else {
-                    inpPadTop.value = (mode === 'thermal' && h >= 60) ? 6.0 : 2.2;
+                    inpPadTop.value = (mode === 'thermal' && h >= 60) ? 5.5 : 2.2;
                 }
             }
 
