@@ -175,8 +175,9 @@ final class LabelController extends BaseController
     public static function customPrint(): void
     {
         self::requireAuth();
-        $rawItems = $_GET['items'] ?? [];
-        $records  = [];
+        $rawItems  = $_GET['items'] ?? [];
+        $records   = [];
+        $orgPrefix = SettingsController::getIdPrefix();
 
         if (is_array($rawItems)) {
             foreach ($rawItems as $item) {
@@ -187,7 +188,8 @@ final class LabelController extends BaseController
                     continue;
                 }
                 if ($code === '') {
-                    $code = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $title) ?? 'ITEM', 0, 12));
+                    $cleaned = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $title) ?? 'ITEM', 0, 10));
+                    $code    = $orgPrefix . '-' . ($cleaned !== '' ? $cleaned : 'ITEM');
                 }
 
                 $row = [
@@ -240,7 +242,7 @@ final class LabelController extends BaseController
     /**
      * Generate a Base64 PNG QR code for any string payload.
      */
-    private static function generateQrPayloadUri(string $payload, int $size = 160): string
+    private static function generateQrPayloadUri(string $payload, int $size = 240): string
     {
         if (trim($payload) === '') {
             return '';
@@ -255,7 +257,7 @@ final class LabelController extends BaseController
                 ->build();
 
             return 'data:image/png;base64,' . base64_encode($result->getString());
-        } catch (Throwable $e) {
+        } catch (Throwable) {
             return '';
         }
     }
@@ -310,7 +312,7 @@ final class LabelController extends BaseController
         $defaultH      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : 30) : ($isSquareStyle ? 55 : 34);
         $defaultCols   = ($mode === 'thermal') ? 1 : 3;
 
-        $cols     = max(1, min(8, (int)($_GET['cols'] ?? $defaultCols)));
+        $cols     = ($mode === 'thermal') ? 1 : max(1, min(8, (int)($_GET['cols'] ?? $defaultCols)));
         $widthMm  = max(20, min(210, (float)($_GET['w'] ?? $defaultW)));
         $heightMm = max(12, min(297, (float)($_GET['h'] ?? $defaultH)));
         $gapMm    = max(0, min(20, (float)($_GET['gap'] ?? ($mode === 'thermal' ? 0 : 2.5))));
@@ -324,6 +326,12 @@ final class LabelController extends BaseController
         $footerText  = trim((string)($_GET['footer_text'] ?? setting('label_footer_text', 'Property of ' . $companyName)));
         $logoDataUri = self::getLogoDataUri();
 
+        // Proportional scaling factor for large thermal labels (e.g. 75x100mm) vs compact 50x30mm stickers
+        $scaleFactor = max(1.0, min(2.4, min($widthMm / 55.0, $heightMm / 35.0)));
+        $qrPxSize    = ($scaleFactor >= 1.4) ? 280 : 180;
+        $bcBarHeight = (int)round(max(28, min(58, 28 * $scaleFactor)));
+        $bcBarWidth  = ($widthMm >= 70) ? 2 : 1;
+
         $qrCache  = [];
         $svgCache = [];
         $items    = [];
@@ -336,10 +344,10 @@ final class LabelController extends BaseController
                 : ($aid > 0 ? (APP_URL . '/?page=asset&id=' . $aid) : $tag);
 
             if (!isset($qrCache[$qrPayload])) {
-                $qrCache[$qrPayload] = self::generateQrPayloadUri($qrPayload, 180);
+                $qrCache[$qrPayload] = self::generateQrPayloadUri($qrPayload, $qrPxSize);
             }
             if (!isset($svgCache[$tag])) {
-                $svgCache[$tag] = BarcodeService::svg($tag, 1, 28);
+                $svgCache[$tag] = BarcodeService::svg($tag, $bcBarWidth, $bcBarHeight);
             }
 
             $items[] = [
@@ -359,8 +367,10 @@ final class LabelController extends BaseController
 
         $pageSizeCss   = ($mode === 'thermal') ? "{$widthMm}mm {$heightMm}mm" : "A4 portrait";
         $pageMarginCss = ($mode === 'thermal') ? "0mm" : "{$marginMm}mm";
-        $tagFontSize   = ($widthMm <= 55 && $showQr) ? '7.2pt' : (($widthMm <= 65) ? '8.5pt' : '9.5pt');
-        $qrSizeMm      = max(9, min(22, $heightMm - 11));
+        $tagFontSize   = ($widthMm <= 55 && $showQr)
+            ? '7.2pt'
+            : (($widthMm <= 68) ? '8.5pt' : round(9.5 * min(1.65, $scaleFactor), 1) . 'pt');
+        $qrSizeMm      = round(max(9, min(40, min($widthMm * 0.42, $heightMm * 0.38))), 1);
         $styles        = self::STYLES;
 
         require ROOT_PATH . '/app/Views/labels/studio.php';

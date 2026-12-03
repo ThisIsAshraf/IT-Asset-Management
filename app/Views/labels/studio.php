@@ -27,6 +27,19 @@
 /** @var string $pageMarginCss */
 /** @var string $tagFontSize */
 /** @var float|int $qrSizeMm */
+/** @var float $scaleFactor */
+
+$scaleFactor   = $scaleFactor ?? 1.0;
+$isLargeRoll   = ($mode === 'thermal' && $heightMm >= 60);
+$padTop        = max(0, min(25, (float)($_GET['pt'] ?? ($isLargeRoll ? 6.0 : round(2.2 * min(1.8, $scaleFactor), 1)))));
+$padBottom     = $isLargeRoll ? 7.0 : round(2.2 * min(1.8, $scaleFactor), 1);
+$padLeft       = max(0, min(25, (float)($_GET['pl'] ?? (($mode === 'thermal' && $widthMm >= 65) ? 7.5 : round(2.6 * min(1.8, $scaleFactor), 1)))));
+$padRight      = ($mode === 'thermal' && $widthMm >= 65) ? 5.5 : round(2.6 * min(1.8, $scaleFactor), 1);
+$hybridTitle   = round((($widthMm <= 55) ? 8.5 : 10.5) * min(1.55, $scaleFactor), 1);
+$hybridQrMm    = $isLargeRoll ? 23.0 : round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.28))), 1);
+$hybridMeta    = round(6.2 * min(1.4, $scaleFactor), 1);
+$hybridBcH     = $isLargeRoll ? 36 : (int)round(max(14, min(38, $heightMm * 0.18 * 3.78)));
+$hybridBcNum   = round(6.0 * min(1.4, $scaleFactor), 1);
 ?>
 <!doctype html>
 <html lang="en">
@@ -40,7 +53,7 @@
     <style>
         @page {
             size: <?= $pageSizeCss ?>;
-            margin: <?= $pageMarginCss ?>;
+            margin: 0mm !important;
         }
 
         * {
@@ -55,7 +68,7 @@
         }
 
         .studio-panel {
-            max-width: 1040px;
+            max-width: 1080px;
             margin: 0 auto 24px auto;
             background: #ffffff;
             border-radius: 10px;
@@ -86,7 +99,7 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            gap: 10px;
+            gap: 12px;
         }
 
         <?php endif; ?>.sticker-box {
@@ -95,7 +108,7 @@
             background: #ffffff;
             border: 1px dashed #94a3b8;
             border-radius: 2px;
-            padding: 1.5mm 2.2mm;
+            padding: <?= $padTop ?>mm <?= $padRight ?>mm <?= $padBottom ?>mm <?= $padLeft ?>mm;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
@@ -111,18 +124,18 @@
             justify-content: space-between;
             align-items: center;
             border-bottom: 1px solid #cbd5e1;
-            padding-bottom: 1px;
-            font-size: 6pt;
+            padding-bottom: <?= round(1.5 * $scaleFactor, 1) ?>px;
+            font-size: <?= round(6.2 * min(1.4, $scaleFactor), 1) ?>pt;
             font-weight: 800;
             letter-spacing: 0.2px;
-            line-height: 1.1;
+            line-height: 1.15;
         }
 
         .st-classic-mid {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 1.5mm;
+            gap: <?= round(2 * min(1.4, $scaleFactor), 1) ?>mm;
             margin: auto 0;
             overflow: hidden;
         }
@@ -133,6 +146,7 @@
             display: flex;
             flex-direction: column;
             justify-content: center;
+            gap: <?= round(1.5 * $scaleFactor, 1) ?>px;
         }
 
         .st-classic-tag {
@@ -145,34 +159,34 @@
         }
 
         .st-classic-name {
-            font-size: 6.5pt;
+            font-size: <?= round(6.5 * min(1.4, $scaleFactor), 1) ?>pt;
             font-weight: 600;
             color: #1e293b;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            line-height: 1.15;
+            line-height: 1.2;
         }
 
         .st-classic-serial {
             font-family: monospace;
-            font-size: 5.8pt;
+            font-size: <?= round(6.0 * min(1.4, $scaleFactor), 1) ?>pt;
             color: #475569;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            line-height: 1.15;
+            line-height: 1.2;
         }
 
         .st-classic-bc {
-            margin-top: 1.5px;
+            margin-top: <?= round(2 * $scaleFactor, 1) ?>px;
             line-height: 1;
             overflow: hidden;
         }
 
         .st-classic-bc svg {
-            max-width: 100%;
-            height: <?= max(10, min(22, ($heightMm * 0.55))) ?>px;
+            max-width: 88%;
+            height: <?= max(12, min(34, (int)round($heightMm * 0.32))) ?>px;
             width: auto;
             display: block;
         }
@@ -185,43 +199,49 @@
         }
 
         .st-classic-qr img {
-            width: <?= $qrSizeMm ?>mm;
-            height: <?= $qrSizeMm ?>mm;
+            width: <?= round(min(26, (float)$qrSizeMm), 1) ?>mm;
+            height: <?= round(min(26, (float)$qrSizeMm), 1) ?>mm;
             object-fit: contain;
             display: block;
         }
 
         .st-classic-bot {
-            font-size: 5.2pt;
+            font-size: <?= round(5.5 * min(1.4, $scaleFactor), 1) ?>pt;
             color: #64748b;
             text-align: center;
             border-top: 1px solid #f1f5f9;
-            padding-top: 1px;
+            padding-top: <?= round(1.5 * $scaleFactor, 1) ?>px;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            line-height: 1.1;
+            line-height: 1.15;
         }
 
-        /* Template 2: Dual Hybrid */
+        /* Template 2: Dual Hybrid (Top Title + QR + Bottom Barcode) */
         .st-hybrid-title {
-            font-size: <?= ($widthMm <= 55) ? '8.5pt' : '10.5pt' ?>;
+            font-size: <?= $hybridTitle ?>pt;
             font-weight: 900;
             letter-spacing: 0.3px;
-            line-height: 1.05;
+            line-height: 1.15;
             font-family: "Arial Black", Helvetica, sans-serif;
+            border-bottom: <?= $heightMm >= 60 ? '1px solid #e2e8f0' : 'none' ?>;
+            padding-bottom: <?= $heightMm >= 60 ? '2mm' : '0' ?>;
         }
 
         .st-hybrid-mid {
             display: flex;
             align-items: center;
-            gap: 2mm;
+            gap: 2.5mm;
             margin: auto 0;
         }
 
+        .st-hybrid-qr {
+            flex-shrink: 0;
+        }
+
         .st-hybrid-qr img {
-            width: <?= max(11, min(18, $heightMm * 0.42)) ?>mm;
-            height: <?= max(11, min(18, $heightMm * 0.42)) ?>mm;
+            width: <?= $hybridQrMm ?>mm;
+            height: <?= $hybridQrMm ?>mm;
             object-fit: contain;
             display: block;
         }
@@ -229,8 +249,8 @@
         .st-hybrid-meta {
             flex: 1;
             min-width: 0;
-            font-size: 6pt;
-            line-height: 1.25;
+            font-size: <?= $hybridMeta ?>pt;
+            line-height: 1.35;
             font-weight: 600;
         }
 
@@ -243,21 +263,23 @@
         .st-hybrid-bc {
             text-align: center;
             line-height: 1;
+            border-top: <?= $heightMm >= 60 ? '1px solid #e2e8f0' : 'none' ?>;
+            padding-top: <?= $heightMm >= 60 ? '2mm' : '0' ?>;
         }
 
         .st-hybrid-bc svg {
-            width: 92%;
-            max-width: 100%;
-            height: <?= max(11, min(18, $heightMm * 0.32)) ?>px;
+            width: 82%;
+            max-width: 82%;
+            height: <?= $hybridBcH ?>px;
             display: block;
             margin: 0 auto;
         }
 
         .st-hybrid-bc-num {
             font-family: monospace;
-            font-size: 5.5pt;
+            font-size: <?= $hybridBcNum ?>pt;
             font-weight: 700;
-            margin-top: 1px;
+            margin-top: 2px;
         }
 
         /* Template 3: Square QR Property */
@@ -268,29 +290,29 @@
             align-items: center;
             justify-content: center;
             text-align: center;
-            gap: 1mm;
+            gap: <?= round(1.5 * min(1.5, $scaleFactor), 1) ?>mm;
         }
 
         .st-sq-qr img {
-            width: <?= max(14, min(32, $heightMm * 0.54)) ?>mm;
-            height: <?= max(14, min(32, $heightMm * 0.54)) ?>mm;
+            width: <?= round(max(14, min(36, min($widthMm * 0.48, $heightMm * 0.38))), 1) ?>mm;
+            height: <?= round(max(14, min(36, min($widthMm * 0.48, $heightMm * 0.38))), 1) ?>mm;
             object-fit: contain;
         }
 
         .st-sq-prop {
-            font-size: 6pt;
+            font-size: <?= round(6.5 * min(1.45, $scaleFactor), 1) ?>pt;
             font-weight: 800;
             letter-spacing: 0.4px;
             text-transform: uppercase;
-            line-height: 1.1;
+            line-height: 1.15;
         }
 
         .st-sq-comp {
-            font-size: 8.5pt;
+            font-size: <?= round(8.5 * min(1.45, $scaleFactor), 1) ?>pt;
             font-weight: 900;
             letter-spacing: 0.2px;
             text-transform: uppercase;
-            line-height: 1.1;
+            line-height: 1.15;
             max-width: 100%;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -298,7 +320,7 @@
         }
 
         .st-sq-foot {
-            font-size: 5.5pt;
+            font-size: <?= round(6.2 * min(1.45, $scaleFactor), 1) ?>pt;
             color: #334155;
             font-weight: 600;
         }
@@ -313,17 +335,17 @@
         }
 
         .st-ind-top {
-            font-size: 6.5pt;
+            font-size: <?= round(6.8 * min(1.45, $scaleFactor), 1) ?>pt;
             font-weight: 600;
-            line-height: 1.1;
+            line-height: 1.15;
         }
 
         .st-ind-banner {
             background: #000000 !important;
             color: #ffffff !important;
-            font-size: 7.5pt;
+            font-size: <?= round(7.8 * min(1.45, $scaleFactor), 1) ?>pt;
             font-weight: 800;
-            padding: 1.5px 4px;
+            padding: <?= round(2 * $scaleFactor, 1) ?>px 6px;
             letter-spacing: 0.3px;
             white-space: nowrap;
             overflow: hidden;
@@ -333,23 +355,24 @@
         }
 
         .st-ind-bc svg {
-            width: 88%;
-            height: <?= max(12, min(24, $heightMm * 0.42)) ?>px;
+            width: 82%;
+            max-width: 82%;
+            height: <?= max(14, min(40, (int)round($heightMm * 0.28))) ?>px;
             display: block;
-            margin: 1px auto 0 auto;
+            margin: 2px auto 0 auto;
         }
 
         .st-ind-num {
             font-family: monospace;
-            font-size: 6.5pt;
+            font-size: <?= round(7.0 * min(1.45, $scaleFactor), 1) ?>pt;
             font-weight: 800;
-            line-height: 1.1;
+            line-height: 1.15;
         }
 
         .st-ind-bot {
-            font-size: 7pt;
+            font-size: <?= round(7.2 * min(1.4, $scaleFactor), 1) ?>pt;
             font-weight: 700;
-            line-height: 1.1;
+            line-height: 1.15;
         }
 
         /* Template 5: Minimal Logo + QR */
@@ -358,8 +381,7 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 2.5mm;
-            padding: 0 1.5mm;
+            gap: 3mm;
         }
 
         .st-min-left {
@@ -372,12 +394,12 @@
 
         .st-min-left img {
             max-width: 100%;
-            max-height: <?= max(12, $heightMm - 8) ?>mm;
+            max-height: <?= round(max(12, min(36, $heightMm * 0.38)), 1) ?>mm;
             object-fit: contain;
         }
 
         .st-min-brand {
-            font-size: 9pt;
+            font-size: <?= round(9.5 * min(1.45, $scaleFactor), 1) ?>pt;
             font-weight: 900;
             line-height: 1.15;
             letter-spacing: -0.2px;
@@ -389,8 +411,8 @@
         }
 
         .st-min-right img {
-            width: <?= max(13, min(25, $heightMm - 9)) ?>mm;
-            height: <?= max(13, min(25, $heightMm - 9)) ?>mm;
+            width: <?= round(max(13, min(28, min($widthMm * 0.38, $heightMm * 0.38))), 1) ?>mm;
+            height: <?= round(max(13, min(28, min($widthMm * 0.38, $heightMm * 0.38))), 1) ?>mm;
             object-fit: contain;
             display: block;
             margin: 0 auto;
@@ -398,15 +420,15 @@
 
         .st-min-id {
             font-family: monospace;
-            font-size: 6.5pt;
+            font-size: <?= round(7.0 * min(1.45, $scaleFactor), 1) ?>pt;
             font-weight: 800;
-            margin-top: 1px;
+            margin-top: 2px;
         }
 
         /* Template 6: Double-Border Spec Card */
         .sticker-box.is-double-border {
             border: 2px double #0f172a;
-            padding: 1.6mm 2.2mm;
+            padding: <?= $padTop ?>mm <?= $padRight ?>mm <?= $padBottom ?>mm <?= $padLeft ?>mm;
         }
 
         .st-db-top {
@@ -414,26 +436,26 @@
             justify-content: space-between;
             align-items: center;
             gap: 2mm;
-            margin-bottom: 1mm;
+            margin-bottom: 1.5mm;
         }
 
         .st-db-logo img {
-            max-height: 6.5mm;
-            max-width: 24mm;
+            max-height: <?= round(6.5 * min(1.5, $scaleFactor), 1) ?>mm;
+            max-width: <?= round(22 * min(1.4, $scaleFactor), 1) ?>mm;
             object-fit: contain;
         }
 
         .st-db-logo-txt {
-            font-size: 8.5pt;
+            font-size: <?= round(8.5 * min(1.45, $scaleFactor), 1) ?>pt;
             font-weight: 900;
             letter-spacing: -0.3px;
         }
 
         .st-db-prop {
-            font-size: 5.2pt;
+            font-size: <?= round(5.5 * min(1.45, $scaleFactor), 1) ?>pt;
             font-weight: 800;
             text-align: right;
-            line-height: 1.15;
+            line-height: 1.2;
             text-transform: uppercase;
         }
 
@@ -448,8 +470,8 @@
         .st-db-lines {
             flex: 1;
             min-width: 0;
-            font-size: 6pt;
-            line-height: 1.35;
+            font-size: <?= round(6.2 * min(1.45, $scaleFactor), 1) ?>pt;
+            line-height: 1.45;
         }
 
         .st-db-lines div {
@@ -458,9 +480,13 @@
             text-overflow: ellipsis;
         }
 
+        .st-db-qr {
+            flex-shrink: 0;
+        }
+
         .st-db-qr img {
-            width: <?= max(11, min(20, $heightMm * 0.48)) ?>mm;
-            height: <?= max(11, min(20, $heightMm * 0.48)) ?>mm;
+            width: <?= round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.34))), 1) ?>mm;
+            height: <?= round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.34))), 1) ?>mm;
             object-fit: contain;
             display: block;
         }
@@ -472,6 +498,7 @@
                 background: none !important;
                 padding: 0 !important;
                 margin: 0 !important;
+                width: <?= $mode === 'thermal' ? "{$widthMm}mm" : '210mm' ?> !important;
             }
 
             .studio-panel {
@@ -490,17 +517,18 @@
                 margin: 0 !important;
                 padding: 0 !important;
                 gap: 0 !important;
+                width: <?= $widthMm ?>mm !important;
             }
 
             .sticker-box {
-                width: 100vw !important;
-                height: 100vh !important;
-                max-width: <?= $widthMm ?>mm !important;
-                max-height: <?= $heightMm ?>mm !important;
+                width: <?= $widthMm ?>mm !important;
+                height: <?= $isLargeRoll ? ($heightMm - 5) : $heightMm ?>mm !important;
                 border: none !important;
                 box-shadow: none !important;
                 margin: 0 !important;
-                padding: 1.2mm 2mm !important;
+                padding: <?= $padTop ?>mm <?= $padRight ?>mm <?= $padBottom ?>mm <?= $padLeft ?>mm !important;
+                page-break-inside: avoid;
+                break-inside: avoid;
             }
 
             .sticker-box.is-double-border {
@@ -548,7 +576,7 @@
                 <small class="text-secondary">
                     Configure exact millimeter dimensions for Thermal Label Printers or A4 Sticker Sheets.
                     <?php if ($mode === 'thermal'): ?>
-                        <span class="text-primary fw-semibold">(Tip: In browser Print dialog, set Margins to "None" for thermal rolls.)</span>
+                        <span class="text-primary fw-semibold">(Ensure Windows Printer Preferences for <strong>USER</strong> is set to <strong><?= $widthMm ?>×<?= $heightMm ?>mm</strong> with Gap enabled.)</span>
                     <?php endif; ?>
                 </small>
             </div>
@@ -643,28 +671,45 @@
                     </select>
                 </div>
 
-                <div class="col-12 col-md-3">
+                <div class="col-12 col-md-2">
                     <label class="form-label small fw-bold mb-1">Printer / Paper Type</label>
                     <select name="mode" class="form-select form-select-sm" onchange="applyPreset(this.value)">
-                        <option value="thermal" <?= $mode === 'thermal' ? 'selected' : '' ?>>Thermal Label Printer (Roll)</option>
-                        <option value="a4" <?= $mode === 'a4' ? 'selected' : '' ?>>A4 Sticker Sheet (Grid)</option>
+                        <option value="thermal" <?= $mode === 'thermal' ? 'selected' : '' ?>>Thermal Roll</option>
+                        <option value="a4" <?= $mode === 'a4' ? 'selected' : '' ?>>A4 Grid Sheet</option>
                     </select>
                 </div>
 
-                <div class="col-6 col-md-1">
+                <div class="col-4 col-md-1">
                     <label class="form-label small fw-bold mb-1">Width</label>
                     <input type="number" step="0.5" min="20" max="210" name="w" id="inpW" class="form-control form-control-sm" value="<?= $widthMm ?>" title="Label Width (mm)">
                 </div>
 
-                <div class="col-6 col-md-1">
+                <div class="col-4 col-md-1">
                     <label class="form-label small fw-bold mb-1">Height</label>
                     <input type="number" step="0.5" min="12" max="297" name="h" id="inpH" class="form-control form-control-sm" value="<?= $heightMm ?>" title="Label Height (mm)">
                 </div>
 
-                <div class="col-4 col-md-1">
-                    <label class="form-label small fw-bold mb-1">Cols</label>
-                    <input type="number" min="1" max="8" name="cols" id="inpCols" class="form-control form-control-sm" value="<?= $cols ?>" <?= $mode === 'thermal' ? 'readonly' : '' ?> title="Columns (A4 Grid)">
-                </div>
+                <?php if ($mode === 'thermal'): ?>
+                    <div class="col-4 col-md-2">
+                        <label class="form-label small fw-bold mb-1">Left / Top Pad (mm)</label>
+                        <div class="input-group input-group-sm">
+                            <input type="number" step="0.5" min="0" max="25" name="pl" id="inpPadLeft" class="form-control" value="<?= $padLeft ?>" title="Left Inner Safe Offset (mm)">
+                            <input type="number" step="0.5" min="0" max="25" name="pt" id="inpPadTop" class="form-control" value="<?= $padTop ?>" title="Top Inner Safe Offset (mm)">
+                        </div>
+                    </div>
+                <?php else: ?>
+                    <div class="col-4 col-md-1">
+                        <label class="form-label small fw-bold mb-1">Cols</label>
+                        <input type="number" min="1" max="8" name="cols" id="inpCols" class="form-control form-control-sm" value="<?= $cols ?>" title="Columns (A4 Grid)">
+                    </div>
+                    <div class="col-4 col-md-2">
+                        <label class="form-label small fw-bold mb-1">Gap / Margin (mm)</label>
+                        <div class="input-group input-group-sm">
+                            <input type="number" step="0.5" min="0" max="20" name="gap" id="inpGap" class="form-control" value="<?= $gapMm ?>" title="Gap between stickers (mm)">
+                            <input type="number" step="0.5" min="0" max="30" name="m" id="inpMargin" class="form-control" value="<?= $marginMm ?>" title="Page margin (mm)">
+                        </div>
+                    </div>
+                <?php endif; ?>
 
                 <?php if (!$isBatch && !$isCustom): ?>
                     <div class="col-4 col-md-1">
@@ -672,14 +717,6 @@
                         <input type="number" min="1" max="120" name="copies" class="form-control form-control-sm" value="<?= $copies ?>">
                     </div>
                 <?php endif; ?>
-
-                <div class="col-4 col-md-2">
-                    <label class="form-label small fw-bold mb-1">Gap / Margin (mm)</label>
-                    <div class="input-group input-group-sm">
-                        <input type="number" step="0.5" min="0" max="20" name="gap" id="inpGap" class="form-control" value="<?= $gapMm ?>" title="Gap between stickers (mm)">
-                        <input type="number" step="0.5" min="0" max="30" name="m" id="inpMargin" class="form-control" value="<?= $marginMm ?>" title="Page margin (mm)">
-                    </div>
-                </div>
             </div>
 
             <!-- Row 2: Visibility Switches + Dimension Presets -->
@@ -706,6 +743,7 @@
 
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <span class="small text-secondary">Presets:</span>
+                    <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 small fw-semibold" onclick="setSize('thermal', 75, 100, 1, 0, 0)">75×100mm Roll</button>
                     <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('thermal', 50, 30, 1, 0, 0)">50×30mm Roll</button>
                     <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('thermal', 60, 40, 1, 0, 0)">60×40mm Roll</button>
                     <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="setSize('a4', 64, 34, 3, 2.5, 8)">A4 (3×8 = 24)</button>
@@ -844,7 +882,7 @@
     <script>
         function applyPreset(mode) {
             if (mode === 'thermal') {
-                setSize('thermal', 50, 30, 1, 0, 0);
+                setSize('thermal', 75, 100, 1, 0, 0);
             } else {
                 setSize('a4', 64, 34, 3, 2.5, 8);
             }
@@ -855,9 +893,16 @@
             form.querySelector('select[name="mode"]').value = mode;
             document.getElementById('inpW').value = w;
             document.getElementById('inpH').value = h;
-            document.getElementById('inpCols').value = cols;
-            document.getElementById('inpGap').value = gap;
-            document.getElementById('inpMargin').value = margin;
+            const inpCols = document.getElementById('inpCols');
+            if (inpCols) inpCols.value = cols;
+            const inpGap = document.getElementById('inpGap');
+            if (inpGap) inpGap.value = gap;
+            const inpMargin = document.getElementById('inpMargin');
+            if (inpMargin) inpMargin.value = margin;
+            const inpPadLeft = document.getElementById('inpPadLeft');
+            if (inpPadLeft) inpPadLeft.value = (mode === 'thermal' && w >= 65) ? 7.5 : 2.5;
+            const inpPadTop = document.getElementById('inpPadTop');
+            if (inpPadTop) inpPadTop.value = (mode === 'thermal' && h >= 60) ? 6.0 : 2.2;
             form.submit();
         }
 
