@@ -12,6 +12,7 @@ use App\Services\Exports;
 /** @var int $offset */
 /** @var array<string, string> $paginationParams */
 /** @var string $activeTab */
+/** @var array<string, mixed> $mgmtReport */
 /** @var array<int, array<string, mixed>> $branches */
 /** @var array<int, array<string, mixed>> $categories */
 /** @var array<int, array<string, mixed>> $managers */
@@ -43,6 +44,7 @@ $perPageRaw         = (string)($perPageRaw ?? '25');
 $offset             = (int)($offset ?? 0);
 $paginationParams   = $paginationParams ?? [];
 $activeTab          = $activeTab ?? 'register';
+$mgmtReport         = $mgmtReport ?? [];
 $branches           = $branches ?? [];
 $categories         = $categories ?? [];
 $managers           = $managers ?? [];
@@ -284,6 +286,17 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
         </button>
     </li>
     <li class="nav-item" role="presentation">
+        <button class="nav-link fw-semibold <?= $activeTab === 'management' ? 'active' : '' ?>"
+            id="tab-management-btn"
+            data-bs-toggle="tab"
+            data-bs-target="#pane-management"
+            type="button"
+            role="tab"
+            onclick="setReportTab('management')">
+            <i class="bi bi-calendar2-check-fill me-1"></i> Management Summary (Weekly / Bi-Monthly / Monthly)
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
         <button class="nav-link fw-semibold <?= $activeTab === 'analytics' ? 'active' : '' ?>"
             id="tab-analytics-btn"
             data-bs-toggle="tab"
@@ -498,6 +511,11 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                 </div>
             <?php endif; ?>
         </div>
+    </div>
+
+    <!-- TAB 1B: Periodic Management Report (Weekly / Bi-Monthly / Monthly / Quarterly / Custom) -->
+    <div class="tab-pane fade <?= $activeTab === 'management' ? 'show active' : '' ?>" id="pane-management" role="tabpanel">
+        <?php require __DIR__ . '/_periodic_management_report.php'; ?>
     </div>
 
     <!-- TAB 2: Visual Analytics & Interactive Charts (2x2 Enterprise Grid) -->

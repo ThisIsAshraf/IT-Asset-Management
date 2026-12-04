@@ -51,6 +51,8 @@ final class Router
         'api-lookup-tag'             => [ScannerApiController::class, 'apiLookupTag'],
         'api-alerts'                 => [ScannerApiController::class, 'apiAlerts'],
         'export-audit-csv'           => [DashboardReportController::class, 'exportAuditCsv'],
+        'export-management-csv'      => [DashboardReportController::class, 'exportManagementCsv'],
+        'export-management-pdf'      => [DashboardReportController::class, 'exportManagementPdf'],
 
         // Labels & Print Certificates
         'label'                      => [LabelController::class, 'single'],

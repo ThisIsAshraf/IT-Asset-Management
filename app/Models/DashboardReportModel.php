@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Controllers\SettingsController;
 use App\Services\DepreciationService;
 use App\Services\Exports;
+use App\Services\ManagementReportService;
 use App\Services\NotificationService;
 use PDO;
 use Throwable;
@@ -185,7 +186,7 @@ final class DashboardReportModel
     }
 
     /**
-     * Gather filtered Asset Reports, Analytics breakdowns, Manager summaries, and pagination slices.
+     * Gather filtered Asset Reports, Analytics breakdowns, Manager summaries, Periodic Management Report, and pagination slices.
      *
      * @param array<string, mixed> $query
      * @return array<string, mixed>
@@ -330,7 +331,7 @@ final class DashboardReportModel
         $rows   = ($perPageRaw === 'all') ? $allRows : array_slice($allRows, $offset, $perPage);
 
         $activeTab = trim((string)($query['tab'] ?? 'register'));
-        if (!in_array($activeTab, ['register', 'analytics', 'managers'], true)) {
+        if (!in_array($activeTab, ['register', 'management', 'analytics', 'managers'], true)) {
             $activeTab = 'register';
         }
 
@@ -348,6 +349,7 @@ final class DashboardReportModel
 
         $filterQuery      = http_build_query($baseQueryParams);
         $paginationParams = array_merge($baseQueryParams, ['per_page' => $perPageRaw, 'tab' => 'register']);
+        $mgmtReport       = ManagementReportService::buildReport($pdo, $query);
 
         return [
             'rows'              => $rows,
@@ -359,6 +361,7 @@ final class DashboardReportModel
             'offset'            => $offset,
             'paginationParams'  => $paginationParams,
             'activeTab'         => $activeTab,
+            'mgmtReport'        => $mgmtReport,
             'branches'          => $branches,
             'categories'        => $categories,
             'managers'          => $managers,

@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\DashboardReportModel;
+use App\Services\ManagementReportService;
 use PDO;
 
 /**
  * DashboardReportController
  *
- * Thin HTTP controller for executive metrics, filtered asset analytics, and audit log inspection.
+ * Thin HTTP controller for executive metrics, filtered asset analytics, periodic management reports, and audit log inspection.
  */
 final class DashboardReportController extends BaseController
 {
@@ -49,6 +50,34 @@ final class DashboardReportController extends BaseController
     }
 
     /**
+     * Export Periodic Management Summary as CSV (?page=export-management-csv).
+     */
+    public static function exportManagementCsv(): never
+    {
+        self::requireAuth();
+        audit('export_management_csv', 'reports', null, [
+            'period'    => (string)($_GET['period'] ?? 'monthly'),
+            'date_from' => (string)($_GET['date_from'] ?? ''),
+            'date_to'   => (string)($_GET['date_to'] ?? ''),
+        ]);
+        ManagementReportService::exportCsv(self::db(), $_GET);
+    }
+
+    /**
+     * Export Periodic Management Executive Summary as A4 PDF (?page=export-management-pdf).
+     */
+    public static function exportManagementPdf(): never
+    {
+        self::requireAuth();
+        audit('export_management_pdf', 'reports', null, [
+            'period'    => (string)($_GET['period'] ?? 'monthly'),
+            'date_from' => (string)($_GET['date_from'] ?? ''),
+            'date_to'   => (string)($_GET['date_to'] ?? ''),
+        ]);
+        ManagementReportService::exportPdf(self::db(), $_GET);
+    }
+
+    /**
      * Format JSON metadata into readable summary items & enrich IDs where possible.
      * Kept on controller for backwards-compatible calls from app/Views/dashboard/audit_logs.php.
      *
@@ -63,7 +92,7 @@ final class DashboardReportController extends BaseController
 
         $decoded = json_decode($rawMeta, true);
         if (!is_array($decoded)) {
-            return [['key' => 'Note', 'val' => $rawMeta]];
+            return [['key: ' => 'Note', 'val' => $rawMeta]];
         }
 
         $items = [];
