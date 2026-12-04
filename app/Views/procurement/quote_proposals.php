@@ -464,7 +464,7 @@ $activeApproveUrl = $activeProposal
                     </button>
                 <?php else: ?>
                     <button type="button" class="btn btn-sm btn-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#sendQuoteApprovalModal">
-                        <i class="bi bi-envelope-paper me-1"></i> Email Boss for Approval
+                        <i class="bi bi-envelope-paper me-1"></i> Email for Approval
                     </button>
                     <button type="button" class="btn btn-sm btn-outline-secondary" onclick="copyBossApprovalLink()" title="Copy Boss Approval URL">
                         <i class="bi bi-link-45deg"></i> Copy Link
@@ -780,7 +780,7 @@ $activeApproveUrl = $activeProposal
                     <input type="hidden" name="proposal_id" value="<?= (int)$activeProposal['id'] ?>">
                     <div class="modal-body">
                         <div class="mb-2">
-                            <label class="form-label fw-semibold small mb-1">To (Boss / Approver Email) *</label>
+                            <label class="form-label fw-semibold small mb-1">To (Approver Email) *</label>
                             <input type="text" class="form-control form-control-sm" name="to_email"
                                 placeholder="boss@company.com (comma-separated for multiple)" required>
                         </div>
