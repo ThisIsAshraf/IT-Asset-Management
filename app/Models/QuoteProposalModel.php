@@ -209,6 +209,8 @@ final class QuoteProposalModel
 
     /**
      * Create or update a Vendor Quote Comparison Proposal and its vendor option rows.
+     * When updating an existing proposal, automatically synchronizes any already-generated
+     * Vendor Work Orders, Purchase Orders, Accounts Requisitions, and Expense Claims.
      *
      * @param array<string, mixed> $post
      */
@@ -352,7 +354,21 @@ final class QuoteProposalModel
 
         $pdo->beginTransaction();
         try {
+            $oldProposalNo  = $proposalNo;
+            $existingWoIds  = [];
+
             if ($id > 0) {
+                $prevStmt = $pdo->prepare('SELECT proposal_number FROM quote_proposals WHERE id = ? LIMIT 1');
+                $prevStmt->execute([$id]);
+                $prevNo = (string)$prevStmt->fetchColumn();
+                if ($prevNo !== '') {
+                    $oldProposalNo = $prevNo;
+                }
+
+                $woIdStmt = $pdo->prepare('SELECT DISTINCT generated_wo_id FROM quote_proposal_items WHERE proposal_id = ? AND generated_wo_id IS NOT NULL');
+                $woIdStmt->execute([$id]);
+                $existingWoIds = array_map('intval', $woIdStmt->fetchAll(PDO::FETCH_COLUMN));
+
                 $upd = $pdo->prepare('
                     UPDATE quote_proposals SET
                         proposal_number = ?, title = ?, branch_id = ?, local_currency = ?, target_currency = ?,
@@ -426,6 +442,10 @@ final class QuoteProposalModel
                 ]);
             }
 
+            if ($id > 0) {
+                self::syncDownstreamDocuments($pdo, $propId, $oldProposalNo, $existingWoIds);
+            }
+
             $pdo->commit();
             return $propId;
         } catch (Throwable $e) {
@@ -433,6 +453,283 @@ final class QuoteProposalModel
                 $pdo->rollBack();
             }
             throw $e;
+        }
+    }
+
+    /**
+     * Automatically propagate updated Quote Proposal quantities, prices, specs, and totals
+     * to any already-generated Vendor Work Orders, Purchase Orders, Accounts Requisitions,
+     * and Expense Claims linked to this proposal.
+     *
+     * @param array<int, int> $priorWoIds
+     */
+    private static function syncDownstreamDocuments(PDO $pdo, int $proposalId, string $oldProposalNo, array $priorWoIds = []): void
+    {
+        $prop = self::findProposalWithItems($pdo, $proposalId);
+        if (!$prop) {
+            return;
+        }
+
+        $proposalNo    = (string)$prop['proposal_number'];
+        $branchId      = !empty($prop['branch_id']) ? (int)$prop['branch_id'] : null;
+        $localCurr     = strtoupper((string)($prop['local_currency'] ?? 'BDT')) ?: 'BDT';
+        $targetCurr    = strtoupper((string)($prop['target_currency'] ?? 'USD')) ?: 'USD';
+        $rate          = max(0.0001, (float)($prop['conversion_rate'] ?? 1.0));
+        $approvedItems = $prop['approved_items'] ?? [];
+        $subLocal      = round((float)($prop['approved_total_local'] ?? 0), 2);
+        $subHq         = round((float)($prop['approved_total_hq'] ?? 0), 2);
+
+        // 1. Sync Linked Vendor Work Orders & their Linked Purchase Orders
+        $woRows = [];
+        $seenWo = [];
+
+        $refNumbers = array_values(array_unique(array_filter([$proposalNo, $oldProposalNo], static fn(string $v): bool => $v !== '')));
+        if (!empty($refNumbers)) {
+            $ph     = implode(',', array_fill(0, count($refNumbers), '?'));
+            $woStmt = $pdo->prepare("SELECT * FROM work_orders WHERE reference_proposal IN ({$ph}) ORDER BY id ASC");
+            $woStmt->execute($refNumbers);
+            foreach ($woStmt->fetchAll(PDO::FETCH_ASSOC) as $wr) {
+                $wid = (int)$wr['id'];
+                if (!isset($seenWo[$wid])) {
+                    $seenWo[$wid] = true;
+                    $woRows[]     = $wr;
+                }
+            }
+        }
+
+        if (!empty($priorWoIds)) {
+            $ph     = implode(',', array_fill(0, count($priorWoIds), '?'));
+            $woStmt = $pdo->prepare("SELECT * FROM work_orders WHERE id IN ({$ph}) ORDER BY id ASC");
+            $woStmt->execute($priorWoIds);
+            foreach ($woStmt->fetchAll(PDO::FETCH_ASSOC) as $wr) {
+                $wid = (int)$wr['id'];
+                if (!isset($seenWo[$wid])) {
+                    $seenWo[$wid] = true;
+                    $woRows[]     = $wr;
+                }
+            }
+        }
+
+        if (!empty($woRows)) {
+            $byVendor = [];
+            foreach ($approvedItems as $ait) {
+                $vKey = !empty($ait['vendor_id'])
+                    ? ('id_' . (int)$ait['vendor_id'])
+                    : ('name_' . strtolower(trim((string)$ait['vendor_name'])));
+                $byVendor[$vKey]['vendor_id']   = !empty($ait['vendor_id']) ? (int)$ait['vendor_id'] : null;
+                $byVendor[$vKey]['vendor_name'] = trim((string)$ait['vendor_name']);
+                $byVendor[$vKey]['items'][]     = $ait;
+            }
+
+            $delWoItems  = $pdo->prepare('DELETE FROM work_order_items WHERE work_order_id = ?');
+            $insWoItem   = $pdo->prepare('
+                INSERT INTO work_order_items (work_order_id, sort_order, description, quantity, unit_label, unit_price, line_total)
+                VALUES (?, ?, ?, ?, "Unit", ?, ?)
+            ');
+            $updWo       = $pdo->prepare('
+                UPDATE work_orders
+                SET branch_id = ?, reference_proposal = ?, subject = ?, currency = ?,
+                    total_amount = ?, amount_in_words = ?, updated_at = NOW()
+                WHERE id = ?
+            ');
+            $updPo       = $pdo->prepare('
+                UPDATE purchases
+                SET branch_id = ?, vendor_id = COALESCE(?, vendor_id), total_amount = ?, currency = ?
+                WHERE id = ?
+            ');
+            $markItemWo  = $pdo->prepare('UPDATE quote_proposal_items SET generated_wo_id = ? WHERE id = ?');
+
+            foreach ($woRows as $wr) {
+                $woId    = (int)$wr['id'];
+                $woVid   = !empty($wr['vendor_id']) ? (int)$wr['vendor_id'] : null;
+                $woVname = strtolower(trim((string)($wr['vendor_company'] ?? '')));
+
+                $matchedBundle = null;
+                foreach ($byVendor as $bKey => $bundle) {
+                    $bVid   = $bundle['vendor_id'];
+                    $bVname = strtolower(trim((string)$bundle['vendor_name']));
+                    if (($woVid !== null && $bVid === $woVid) || ($woVname !== '' && $bVname === $woVname)) {
+                        $matchedBundle = $bundle;
+                        unset($byVendor[$bKey]);
+                        break;
+                    }
+                }
+
+                $delWoItems->execute([$woId]);
+                $woTotal = 0.0;
+
+                if ($matchedBundle !== null) {
+                    foreach ($matchedBundle['items'] as $idx => $vit) {
+                        $lineTotal = round((float)$vit['total_local'], 2);
+                        $woTotal  += $lineTotal;
+                        $descFull  = $vit['model_name'] . (!empty($vit['specs_summary']) ? ("\n" . $vit['specs_summary']) : '');
+                        $insWoItem->execute([
+                            $woId,
+                            $idx + 1,
+                            $descFull,
+                            (float)$vit['quantity'],
+                            (float)$vit['unit_price_local'],
+                            $lineTotal,
+                        ]);
+                        $markItemWo->execute([$woId, (int)$vit['id']]);
+                    }
+                }
+
+                $woTotal = round($woTotal, 2);
+                $words   = WorkOrderService::amountToWords($woTotal, $localCurr);
+                $updWo->execute([
+                    $branchId,
+                    $proposalNo,
+                    'Work Order — ' . $prop['title'],
+                    $localCurr,
+                    $woTotal,
+                    $words,
+                    $woId,
+                ]);
+
+                // Sync linked Purchase Order (PO) if this Work Order already generated a PO
+                $poId = (int)($wr['purchase_id'] ?? 0);
+                if ($poId > 0) {
+                    $updPo->execute([
+                        $branchId,
+                        $woVid,
+                        $woTotal,
+                        $localCurr,
+                        $poId,
+                    ]);
+                }
+            }
+        }
+
+        // 2. Sync Linked Accounts Requisition Form
+        $reqId = (int)($prop['generated_requisition_id'] ?? 0);
+        if ($reqId > 0) {
+            $reqStmt = $pdo->prepare('SELECT id, cash_advance_bdt, cash_advance_usd FROM requisitions WHERE id = ? LIMIT 1');
+            $reqStmt->execute([$reqId]);
+            $reqRow = $reqStmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($reqRow) {
+                $advLocal = round((float)($reqRow['cash_advance_bdt'] ?? 0), 2);
+                $advHq    = $localCurr === $targetCurr
+                    ? $advLocal
+                    : round($advLocal / $rate, 2);
+                $totLocal = round(max(0.0, $subLocal - $advLocal), 2);
+                $totHq    = round(max(0.0, $subHq - $advHq), 2);
+
+                $updReq = $pdo->prepare('
+                    UPDATE requisitions
+                    SET branch_id = ?, local_currency = ?, target_currency = ?,
+                        requestor_name = ?, department_name = ?, business_purpose = ?,
+                        conversion_rate = ?, subtotal_bdt = ?, subtotal_usd = ?,
+                        cash_advance_usd = ?, total_bdt = ?, total_usd = ?, updated_at = NOW()
+                    WHERE id = ?
+                ');
+                $updReq->execute([
+                    $branchId,
+                    $localCurr,
+                    $targetCurr,
+                    $prop['requested_by'],
+                    $prop['department_name'] ?? null,
+                    $prop['title'] . ' (' . $proposalNo . ')',
+                    $rate,
+                    $subLocal,
+                    $subHq,
+                    $advHq,
+                    $totLocal,
+                    $totHq,
+                    $reqId,
+                ]);
+
+                $pdo->prepare('DELETE FROM requisition_items WHERE requisition_id = ?')->execute([$reqId]);
+                $reqItemIns = $pdo->prepare('
+                    INSERT INTO requisition_items (requisition_id, sort_order, description, vendor_name, quantity, unit_price, currency, total_bdt, total_usd)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ');
+                foreach ($approvedItems as $idx => $ait) {
+                    $label = '[' . $ait['item_group'] . '] ' . $ait['model_name'];
+                    $reqItemIns->execute([
+                        $reqId,
+                        $idx + 1,
+                        $label,
+                        $ait['vendor_name'],
+                        (float)$ait['quantity'],
+                        (float)$ait['unit_price_local'],
+                        $localCurr,
+                        (float)$ait['total_local'],
+                        (float)$ait['total_hq'],
+                    ]);
+                }
+            }
+        }
+
+        // 3. Sync Any Linked Expense Claims referencing this Proposal Number
+        if (!empty($refNumbers)) {
+            $expWhere  = [];
+            $expParams = [];
+            foreach ($refNumbers as $rn) {
+                $expWhere[]  = 'business_purpose LIKE ?';
+                $expParams[] = '%(' . $rn . ')%';
+            }
+            $expStmt = $pdo->prepare('SELECT id, cash_advance_bdt FROM expense_claims WHERE ' . implode(' OR ', $expWhere));
+            $expStmt->execute($expParams);
+            $expClaims = $expStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            if (!empty($expClaims)) {
+                $updExp = $pdo->prepare('
+                    UPDATE expense_claims
+                    SET branch_id = ?, local_currency = ?, target_currency = ?,
+                        employee_name = ?, department_name = ?, business_purpose = ?,
+                        conversion_rate = ?, subtotal_bdt = ?, subtotal_usd = ?,
+                        cash_advance_usd = ?, total_due_bdt = ?, total_due_usd = ?, updated_at = NOW()
+                    WHERE id = ?
+                ');
+                $delExpItems = $pdo->prepare('DELETE FROM expense_items WHERE expense_claim_id = ?');
+                $insExpItem  = $pdo->prepare('
+                    INSERT INTO expense_items (expense_claim_id, sort_order, expense_date, description, category, quantity, unit_price, currency, total_bdt, total_usd)
+                    VALUES (?, ?, ?, ?, "IT Equipment & Supplies", ?, ?, ?, ?, ?)
+                ');
+                $today = date('Y-m-d');
+
+                foreach ($expClaims as $ec) {
+                    $claimId  = (int)$ec['id'];
+                    $advLocal = round((float)($ec['cash_advance_bdt'] ?? 0), 2);
+                    $advHq    = $localCurr === $targetCurr ? $advLocal : round($advLocal / $rate, 2);
+                    $dueLocal = round(max(0.0, $subLocal - $advLocal), 2);
+                    $dueHq    = round(max(0.0, $subHq - $advHq), 2);
+
+                    $updExp->execute([
+                        $branchId,
+                        $localCurr,
+                        $targetCurr,
+                        $prop['requested_by'],
+                        $prop['department_name'] ?? null,
+                        $prop['title'] . ' (' . $proposalNo . ')',
+                        $rate,
+                        $subLocal,
+                        $subHq,
+                        $advHq,
+                        $dueLocal,
+                        $dueHq,
+                        $claimId,
+                    ]);
+
+                    $delExpItems->execute([$claimId]);
+                    foreach ($approvedItems as $idx => $ait) {
+                        $label = '[' . $ait['item_group'] . '] ' . $ait['model_name'] . ' (' . $ait['vendor_name'] . ')';
+                        $insExpItem->execute([
+                            $claimId,
+                            $idx + 1,
+                            $today,
+                            $label,
+                            (float)$ait['quantity'],
+                            (float)$ait['unit_price_local'],
+                            $localCurr,
+                            (float)$ait['total_local'],
+                            (float)$ait['total_hq'],
+                        ]);
+                    }
+                }
+            }
         }
     }
 
@@ -694,7 +991,7 @@ final class QuoteProposalModel
                     $woId = (int)$pdo->lastInsertId();
 
                     $woItemIns = $pdo->prepare('
-                        INSERT INTO work_order_items(work_order_id, sort_order, description, quantity, unit_label, unit_price, line_total)
+                        INSERT INTO work_order_items (work_order_id, sort_order, description, quantity, unit_label, unit_price, line_total)
                         VALUES (?, ?, ?, ?, "Unit", ?, ?)
                     ');
                     $markItemWo = $pdo->prepare('UPDATE quote_proposal_items SET generated_wo_id = ? WHERE id = ?');
@@ -752,7 +1049,7 @@ final class QuoteProposalModel
                 $reqId = (int)$pdo->lastInsertId();
 
                 $reqItemIns = $pdo->prepare('
-                    INSERT INTO requisition_items(requisition_id, sort_order, description, vendor_name, quantity, unit_price, currency, total_bdt, total_usd)
+                    INSERT INTO requisition_items (requisition_id, sort_order, description, vendor_name, quantity, unit_price, currency, total_bdt, total_usd)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ');
                 foreach ($approvedItems as $idx => $ait) {
@@ -810,7 +1107,7 @@ final class QuoteProposalModel
                 $claimId = (int)$pdo->lastInsertId();
 
                 $expItemIns = $pdo->prepare('
-                    INSERT INTO expense_items(expense_claim_id, sort_order, expense_date, description, category, quantity, unit_price, currency, total_bdt, total_usd)
+                    INSERT INTO expense_items (expense_claim_id, sort_order, expense_date, description, category, quantity, unit_price, currency, total_bdt, total_usd)
                     VALUES (?, ?, ?, ?, "IT Equipment & Supplies", ?, ?, ?, ?, ?)
                 ');
                 foreach ($approvedItems as $idx => $ait) {
