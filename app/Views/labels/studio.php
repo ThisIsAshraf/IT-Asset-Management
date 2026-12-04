@@ -20,6 +20,7 @@
 /** @var bool $showQr */
 /** @var bool $showBarcode */
 /** @var bool $showSerial */
+/** @var bool $showInfo */
 /** @var string $companyName */
 /** @var string $footerText */
 /** @var string $logoDataUri */
@@ -38,6 +39,10 @@ $adminPadLeft  = max(0, min(25, (float)setting('default_thermal_pad_left_mm', '3
 $isLargeRoll   = ($mode === 'thermal' && $heightMm >= 60);
 $isMicroRoll   = ($heightMm <= 26 || $widthMm <= 42);
 $isCompactRoll = (!$isMicroRoll && $heightMm <= 34);
+
+// Minimalist mode activates automatically whenever extra details, barcode, and serial are all turned off
+$isMinimalMode = in_array($style, ['micro_qr_id', 'micro_qr_only'], true)
+    || (!$showInfo && !$showBarcode && !$showSerial);
 
 $defaultThermTop  = $isLargeRoll ? max(5.5, $adminPadTop) : ($isMicroRoll ? 1.2 : ($isCompactRoll ? 1.8 : $adminPadTop));
 $defaultThermLeft = ($mode === 'thermal' && $widthMm >= 65) ? max(6.5, $adminPadLeft) : ($isMicroRoll ? 1.5 : ($isCompactRoll ? 2.2 : $adminPadLeft));
@@ -63,12 +68,14 @@ $hybridBcNum   = $isLargeRoll
     ? 8.0
     : ($isCompactRoll ? 5.2 : round(6.0 * min(1.4, $scaleFactor), 1));
 
-// Micro QR sizing (automatically maximizes QR code within available inner height/width)
+// Micro / Minimalist sizing (automatically maximizes QR and/or Asset ID within available inner height/width)
 $innerW        = max(10.0, $widthMm - ($padLeft + $padRight));
 $innerH        = max(8.0, $heightMm - ($padTop + $padBottom));
-$microTextMm   = ($style === 'micro_qr_id' && $showTagId) ? 3.8 : 0.0;
+$microTextMm   = ($showTagId && $showQr) ? 4.2 : 0.0;
 $microQrMm     = round(max(8.0, min($innerW * 0.92, ($innerH - $microTextMm) * 0.95)), 1);
-$microFontPt   = ($widthMm <= 26) ? 5.2 : (($widthMm <= 34) ? 6.0 : 7.0);
+$microFontPt   = (!$showQr && $showTagId)
+    ? round(max(7.5, min(14.0, $innerW * 0.24)), 1)
+    : (($widthMm <= 26) ? 5.2 : (($widthMm <= 34) ? 6.0 : 7.5));
 
 $isPreset30x20  = ($mode === 'thermal' && abs($widthMm - 30) < 0.1 && abs($heightMm - 20) < 0.1);
 $isPreset25x25  = ($mode === 'thermal' && abs($widthMm - 25) < 0.1 && abs($heightMm - 25) < 0.1);
@@ -150,7 +157,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             padding: <?= $padTop ?>mm <?= $padRight ?>mm <?= $padBottom ?>mm <?= $padLeft ?>mm;
             display: flex;
             flex-direction: column;
-            justify-content: space-between;
+            justify-content: <?= $isMinimalMode ? 'center' : 'space-between' ?>;
             overflow: hidden;
             color: #0f172a;
             <?php if ($mode === 'thermal'): ?>box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
@@ -663,7 +670,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             display: block;
         }
 
-        /* Template 7 & 8: Micro Accessory (QR + Asset ID / QR Only) */
+        /* Template 7 & 8 / Minimalist Auto-Center (QR + Asset ID, QR Only, or Asset ID Only) */
         .st-micro-wrap {
             height: 100%;
             width: 100%;
@@ -673,6 +680,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             justify-content: center;
             text-align: center;
             gap: 0.8mm;
+            margin: auto;
         }
 
         .st-micro-qr img {
@@ -688,7 +696,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             font-size: <?= $microFontPt ?>pt;
             font-weight: 900;
             color: #000000;
-            letter-spacing: 0.2px;
+            letter-spacing: 0.25px;
             line-height: 1.05;
             max-width: 100%;
             white-space: nowrap;
@@ -950,6 +958,12 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                         <input class="form-check-input" type="checkbox" role="switch" id="swSn" name="sn" value="1" <?= $showSerial ? 'checked' : '' ?> onchange="this.form.submit()">
                         <label class="form-check-label small fw-semibold" for="swSn">Show Serial #</label>
                     </div>
+
+                    <div class="form-check form-switch mb-0">
+                        <input type="hidden" name="inf" value="0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="swInf" name="inf" value="1" <?= $showInfo ? 'checked' : '' ?> onchange="this.form.submit()">
+                        <label class="form-check-label small fw-semibold" for="swInf">Show Details</label>
+                    </div>
                 </div>
 
                 <div class="d-flex flex-wrap align-items-center gap-1">
@@ -980,12 +994,13 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                 <?php foreach ($items as $item): ?>
                     <div class="sticker-box <?= $style === 'double_border' ? 'is-double-border' : '' ?>">
 
-                        <?php if ($style === 'micro_qr_id' || $style === 'micro_qr_only'): ?>
+                        <?php if ($isMinimalMode): ?>
+                            <!-- Universal Minimalist Layout (QR + Asset ID, QR Only, or Asset ID Only — zero extra text or whitespace) -->
                             <div class="st-micro-wrap">
                                 <?php if ($showQr && $item['qr'] !== ''): ?>
                                     <div class="st-micro-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
                                 <?php endif; ?>
-                                <?php if ($style === 'micro_qr_id' && $showTagId): ?>
+                                <?php if ($showTagId && $style !== 'micro_qr_only'): ?>
                                     <div class="st-micro-id"><?= e($item['tag']) ?></div>
                                 <?php endif; ?>
                             </div>
@@ -993,34 +1008,42 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                         <?php elseif ($style === 'hybrid'): ?>
                             <?php if ($isLargeRoll): ?>
                                 <div class="st-hybrid-card">
-                                    <div class="st-hybrid-head">
-                                        <div class="st-hybrid-org"><?= e($companyName) ?></div>
-                                        <?php if ($showTagId): ?>
-                                            <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
-                                        <?php endif; ?>
-                                    </div>
+                                    <?php if ($showInfo || $showTagId): ?>
+                                        <div class="st-hybrid-head">
+                                            <?php if ($showInfo): ?>
+                                                <div class="st-hybrid-org"><?= e($companyName) ?></div>
+                                            <?php endif; ?>
+                                            <?php if ($showTagId): ?>
+                                                <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endif; ?>
                                     <div class="st-hybrid-mid">
                                         <?php if ($showQr && $item['qr'] !== ''): ?>
                                             <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
                                         <?php endif; ?>
-                                        <div class="st-hybrid-meta">
-                                            <div class="st-hybrid-meta-row">
-                                                <span class="st-hybrid-meta-lbl">Device / Asset</span>
-                                                <span class="st-hybrid-meta-val"><?= e($item['line1']) ?></span>
+                                        <?php if ($showInfo || $showSerial): ?>
+                                            <div class="st-hybrid-meta">
+                                                <?php if ($showInfo): ?>
+                                                    <div class="st-hybrid-meta-row">
+                                                        <span class="st-hybrid-meta-lbl">Device / Asset</span>
+                                                        <span class="st-hybrid-meta-val"><?= e($item['line1']) ?></span>
+                                                    </div>
+                                                <?php endif; ?>
+                                                <?php if ($showSerial): ?>
+                                                    <div class="st-hybrid-meta-row">
+                                                        <span class="st-hybrid-meta-lbl">Serial Number</span>
+                                                        <span class="st-hybrid-meta-val font-monospace"><?= e($item['serial']) ?></span>
+                                                    </div>
+                                                <?php endif; ?>
+                                                <?php if ($showInfo && $item['branch'] !== ''): ?>
+                                                    <div class="st-hybrid-meta-row">
+                                                        <span class="st-hybrid-meta-lbl">Branch / Location</span>
+                                                        <span class="st-hybrid-meta-val"><?= e($item['branch']) ?></span>
+                                                    </div>
+                                                <?php endif; ?>
                                             </div>
-                                            <?php if ($showSerial): ?>
-                                                <div class="st-hybrid-meta-row">
-                                                    <span class="st-hybrid-meta-lbl">Serial Number</span>
-                                                    <span class="st-hybrid-meta-val font-monospace"><?= e($item['serial']) ?></span>
-                                                </div>
-                                            <?php endif; ?>
-                                            <?php if ($item['branch'] !== ''): ?>
-                                                <div class="st-hybrid-meta-row">
-                                                    <span class="st-hybrid-meta-lbl">Branch / Location</span>
-                                                    <span class="st-hybrid-meta-val"><?= e($item['branch']) ?></span>
-                                                </div>
-                                            <?php endif; ?>
-                                        </div>
+                                        <?php endif; ?>
                                     </div>
                                     <?php if ($showBarcode && $item['svg'] !== ''): ?>
                                         <div class="st-hybrid-bc">
@@ -1030,7 +1053,9 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                                             <?php endif; ?>
                                         </div>
                                     <?php endif; ?>
-                                    <div class="st-hybrid-foot"><?= e($footerText) ?></div>
+                                    <?php if ($showInfo): ?>
+                                        <div class="st-hybrid-foot"><?= e($footerText) ?></div>
+                                    <?php endif; ?>
                                 </div>
                             <?php else: ?>
                                 <?php if ($showTagId): ?>
@@ -1040,13 +1065,17 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                                     <?php if ($showQr && $item['qr'] !== ''): ?>
                                         <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
                                     <?php endif; ?>
-                                    <div class="st-hybrid-meta">
-                                        <div><?= e($companyName) ?></div>
-                                        <div><?= e($item['line1']) ?></div>
-                                        <?php if ($showSerial): ?>
-                                            <div><?= e($item['line2']) ?></div>
-                                        <?php endif; ?>
-                                    </div>
+                                    <?php if ($showInfo || $showSerial): ?>
+                                        <div class="st-hybrid-meta">
+                                            <?php if ($showInfo): ?>
+                                                <div><?= e($companyName) ?></div>
+                                                <div><?= e($item['line1']) ?></div>
+                                            <?php endif; ?>
+                                            <?php if ($showSerial): ?>
+                                                <div><?= e($item['line2']) ?></div>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endif; ?>
                                 </div>
                                 <?php if ($showBarcode && $item['svg'] !== ''): ?>
                                     <div class="st-hybrid-bc">
@@ -1063,36 +1092,44 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                                 <?php if ($showQr && $item['qr'] !== ''): ?>
                                     <div class="st-sq-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
                                 <?php endif; ?>
-                                <div class="st-sq-prop">PROPERTY OF:</div>
-                                <div class="st-sq-comp"><?= e($companyName) ?></div>
+                                <?php if ($showInfo): ?>
+                                    <div class="st-sq-prop">PROPERTY OF:</div>
+                                    <div class="st-sq-comp"><?= e($companyName) ?></div>
+                                <?php endif; ?>
                                 <?php if ($showTagId): ?>
-                                    <div class="st-sq-foot">ID: <strong class="font-monospace"><?= e($item['tag']) ?></strong></div>
+                                    <div class="st-sq-foot"><?= $showInfo ? 'ID: ' : '' ?><strong class="font-monospace"><?= e($item['tag']) ?></strong></div>
                                 <?php endif; ?>
                             </div>
 
                         <?php elseif ($style === 'industrial'): ?>
                             <div class="st-ind-wrap">
-                                <div class="st-ind-top">Property of</div>
-                                <div class="st-ind-banner"><?= e($companyName) ?></div>
+                                <?php if ($showInfo): ?>
+                                    <div class="st-ind-top">Property of</div>
+                                    <div class="st-ind-banner"><?= e($companyName) ?></div>
+                                <?php endif; ?>
                                 <?php if ($showBarcode && $item['svg'] !== ''): ?>
                                     <div class="st-ind-bc"><?= $item['svg'] ?></div>
                                 <?php endif; ?>
                                 <?php if ($showTagId): ?>
                                     <div class="st-ind-num"><?= e($item['tag']) ?></div>
                                 <?php endif; ?>
-                                <div class="st-ind-bot">Do not remove</div>
+                                <?php if ($showInfo): ?>
+                                    <div class="st-ind-bot">Do not remove</div>
+                                <?php endif; ?>
                             </div>
 
                         <?php elseif ($style === 'minimal_logo'): ?>
                             <div class="st-min-wrap">
-                                <div class="st-min-left">
-                                    <?php if ($logoDataUri !== ''): ?>
-                                        <img src="<?= $logoDataUri ?>" alt="Logo">
-                                    <?php else: ?>
-                                        <div class="st-min-brand"><?= e($companyName) ?></div>
-                                    <?php endif; ?>
-                                </div>
-                                <div class="st-min-right">
+                                <?php if ($showInfo): ?>
+                                    <div class="st-min-left">
+                                        <?php if ($logoDataUri !== ''): ?>
+                                            <img src="<?= $logoDataUri ?>" alt="Logo">
+                                        <?php else: ?>
+                                            <div class="st-min-brand"><?= e($companyName) ?></div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                                <div class="st-min-right" style="<?= !$showInfo ? 'margin: 0 auto;' : '' ?>">
                                     <?php if ($showQr && $item['qr'] !== ''): ?>
                                         <img src="<?= e($item['qr']) ?>" alt="QR">
                                     <?php endif; ?>
@@ -1103,24 +1140,30 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                             </div>
 
                         <?php elseif ($style === 'double_border'): ?>
-                            <div class="st-db-top">
-                                <div class="st-db-logo">
-                                    <?php if ($logoDataUri !== ''): ?>
-                                        <img src="<?= $logoDataUri ?>" alt="Logo">
-                                    <?php else: ?>
-                                        <span class="st-db-logo-txt"><?= e($companyName) ?></span>
-                                    <?php endif; ?>
+                            <?php if ($showInfo): ?>
+                                <div class="st-db-top">
+                                    <div class="st-db-logo">
+                                        <?php if ($logoDataUri !== ''): ?>
+                                            <img src="<?= $logoDataUri ?>" alt="Logo">
+                                        <?php else: ?>
+                                            <span class="st-db-logo-txt"><?= e($companyName) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="st-db-prop">PROPERTY OF<br><?= e($companyName) ?></div>
                                 </div>
-                                <div class="st-db-prop">PROPERTY OF<br><?= e($companyName) ?></div>
-                            </div>
+                            <?php endif; ?>
                             <div class="st-db-body">
-                                <div class="st-db-lines">
-                                    <div><strong>Item:</strong> <?= e($item['name']) ?></div>
-                                    <div><strong>Date:</strong> <?= e($item['date']) ?></div>
-                                    <?php if ($showTagId): ?>
-                                        <div><strong>Tag / Div:</strong> <?= e($item['tag']) ?><?= $item['branch'] !== '' ? ' (' . e($item['branch']) . ')' : '' ?></div>
-                                    <?php endif; ?>
-                                </div>
+                                <?php if ($showInfo || $showTagId): ?>
+                                    <div class="st-db-lines">
+                                        <?php if ($showInfo): ?>
+                                            <div><strong>Item:</strong> <?= e($item['name']) ?></div>
+                                            <div><strong>Date:</strong> <?= e($item['date']) ?></div>
+                                        <?php endif; ?>
+                                        <?php if ($showTagId): ?>
+                                            <div><strong>Tag<?= $showInfo ? ' / Div' : '' ?>:</strong> <?= e($item['tag']) ?><?= ($showInfo && $item['branch'] !== '') ? ' (' . e($item['branch']) . ')' : '' ?></div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
                                 <?php if ($showQr && $item['qr'] !== ''): ?>
                                     <div class="st-db-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
                                 <?php endif; ?>
@@ -1128,18 +1171,22 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
 
                         <?php else: ?>
                             <!-- STYLE 1: Classic Enterprise Header -->
-                            <div class="st-classic-top">
-                                <span class="text-truncate" style="max-width: 75%;"><?= e($companyName) ?></span>
-                                <?php if ($item['branch'] !== ''): ?>
-                                    <span class="badge bg-dark text-white" style="font-size: 5pt; padding: 1px 3px;"><?= e($item['branch']) ?></span>
-                                <?php endif; ?>
-                            </div>
+                            <?php if ($showInfo): ?>
+                                <div class="st-classic-top">
+                                    <span class="text-truncate" style="max-width: 75%;"><?= e($companyName) ?></span>
+                                    <?php if ($item['branch'] !== ''): ?>
+                                        <span class="badge bg-dark text-white" style="font-size: 5pt; padding: 1px 3px;"><?= e($item['branch']) ?></span>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endif; ?>
                             <div class="st-classic-mid">
                                 <div class="st-classic-info">
                                     <?php if ($showTagId): ?>
                                         <div class="st-classic-tag"><?= e($item['tag']) ?></div>
                                     <?php endif; ?>
-                                    <div class="st-classic-name"><?= e($item['name']) ?></div>
+                                    <?php if ($showInfo): ?>
+                                        <div class="st-classic-name"><?= e($item['name']) ?></div>
+                                    <?php endif; ?>
                                     <?php if ($showSerial): ?>
                                         <div class="st-classic-serial"><?= e($item['line2']) ?></div>
                                     <?php endif; ?>
@@ -1151,7 +1198,9 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                                     <div class="st-classic-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
                                 <?php endif; ?>
                             </div>
-                            <div class="st-classic-bot"><?= e($footerText) ?></div>
+                            <?php if ($showInfo): ?>
+                                <div class="st-classic-bot"><?= e($footerText) ?></div>
+                            <?php endif; ?>
                         <?php endif; ?>
 
                     </div>
@@ -1174,12 +1223,14 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             const swQr = document.getElementById('swQr');
             const swBc = document.getElementById('swBc');
             const swSn = document.getElementById('swSn');
+            const swInf = document.getElementById('swInf');
 
             if (styleVal === 'micro_qr_only') {
                 if (swTid) swTid.checked = false;
                 if (swQr) swQr.checked = true;
                 if (swBc) swBc.checked = false;
                 if (swSn) swSn.checked = false;
+                if (swInf) swInf.checked = false;
                 if (mode === 'thermal') {
                     setSize('thermal', 25, 25, 1, 0, 0);
                     return;
@@ -1192,6 +1243,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                 if (swQr) swQr.checked = true;
                 if (swBc) swBc.checked = false;
                 if (swSn) swSn.checked = false;
+                if (swInf) swInf.checked = false;
                 if (mode === 'thermal') {
                     setSize('thermal', 30, 20, 1, 0, 0);
                     return;
@@ -1223,6 +1275,16 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             if (inpGap) inpGap.value = gap;
             const inpMargin = document.getElementById('inpMargin');
             if (inpMargin) inpMargin.value = margin;
+
+            const isMicro = (mode === 'thermal' && (h <= 26 || w <= 42)) || (mode === 'a4' && w <= 42);
+            const swBc = document.getElementById('swBc');
+            const swSn = document.getElementById('swSn');
+            const swInf = document.getElementById('swInf');
+            if (isMicro) {
+                if (swBc) swBc.checked = false;
+                if (swSn) swSn.checked = false;
+                if (swInf) swInf.checked = false;
+            }
 
             const inpPadLeft = document.getElementById('inpPadLeft');
             if (inpPadLeft) {

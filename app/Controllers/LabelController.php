@@ -137,6 +137,7 @@ final class LabelController extends BaseController
             $filterParams['bc'],
             $filterParams['sn'],
             $filterParams['tid'],
+            $filterParams['inf'],
             $filterParams['copies'],
             $filterParams['asset_ids'],
             $filterParams['ids']
@@ -235,7 +236,8 @@ final class LabelController extends BaseController
             $filterParams['qr'],
             $filterParams['bc'],
             $filterParams['sn'],
-            $filterParams['tid']
+            $filterParams['tid'],
+            $filterParams['inf']
         );
         $defaultMode = setting('default_label_mode', 'thermal') === 'a4' ? 'a4' : 'thermal';
 
@@ -362,10 +364,12 @@ final class LabelController extends BaseController
         $gapMm    = max(0, min(20, (float)($_GET['gap'] ?? ($mode === 'thermal' ? 0 : ($isMicroStyle ? 1.5 : 2.5)))));
         $marginMm = max(0, min(30, (float)($_GET['m'] ?? ($mode === 'thermal' ? 0 : 6))));
 
+        $isMicroDimensions = ($heightMm <= 26 || $widthMm <= 42);
         $showTagId   = isset($_GET['tid']) ? ($_GET['tid'] === '1') : ($style !== 'micro_qr_only');
         $showQr      = isset($_GET['qr']) ? ($_GET['qr'] === '1') : true;
-        $showBarcode = isset($_GET['bc']) ? ($_GET['bc'] === '1') : !$isMicroStyle;
-        $showSerial  = isset($_GET['sn']) ? ($_GET['sn'] === '1') : !$isMicroStyle;
+        $showBarcode = isset($_GET['bc']) ? ($_GET['bc'] === '1') : (!$isMicroStyle && !$isMicroDimensions);
+        $showSerial  = isset($_GET['sn']) ? ($_GET['sn'] === '1') : (!$isMicroStyle && !$isMicroDimensions);
+        $showInfo    = isset($_GET['inf']) ? ($_GET['inf'] === '1') : (!$isMicroStyle && !$isMicroDimensions);
 
         $companyName = strtoupper(trim((string)setting('app_name', 'NOOR STAFFING GROUP')));
         $footerText  = trim((string)($_GET['footer_text'] ?? setting('label_footer_text', 'Property of ' . $companyName)));
