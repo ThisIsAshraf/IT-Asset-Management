@@ -44,6 +44,8 @@ $isCompactRoll = (!$isMicroRoll && $heightMm <= 34);
 $isMinimalMode = in_array($style, ['micro_qr_id', 'micro_qr_only'], true)
     || (!$showInfo && !$showBarcode && !$showSerial);
 
+$hasSideText   = ($showInfo || $showSerial);
+
 $defaultThermTop  = $isLargeRoll ? max(5.5, $adminPadTop) : ($isMicroRoll ? 1.2 : ($isCompactRoll ? 1.8 : $adminPadTop));
 $defaultThermLeft = ($mode === 'thermal' && $widthMm >= 65) ? max(6.5, $adminPadLeft) : ($isMicroRoll ? 1.5 : ($isCompactRoll ? 2.2 : $adminPadLeft));
 
@@ -52,25 +54,31 @@ $padBottom     = $isLargeRoll ? 5.5 : ($isMicroRoll ? 1.2 : ($isCompactRoll ? 1.
 $padLeft       = max(0, min(25, (float)($_GET['pl'] ?? ($mode === 'thermal' ? $defaultThermLeft : ($isMicroRoll ? 1.5 : round(2.6 * min(1.8, $scaleFactor), 1))))));
 $padRight      = ($mode === 'thermal' && $widthMm >= 65) ? 5.5 : ($isMicroRoll ? 1.5 : ($isCompactRoll ? 2.2 : ($mode === 'thermal' ? $adminPadLeft : round(2.6 * min(1.8, $scaleFactor), 1))));
 
+$innerW        = max(10.0, $widthMm - ($padLeft + $padRight));
+$innerH        = max(8.0, $heightMm - ($padTop + $padBottom));
+
 $hybridTitle   = $isLargeRoll
     ? 13.5
-    : ($isCompactRoll ? 7.8 : round((($widthMm <= 55) ? 8.5 : 10.5) * min(1.55, $scaleFactor), 1));
+    : ($isMicroRoll ? 6.8 : ($isCompactRoll ? 7.8 : round((($widthMm <= 55) ? 8.5 : 10.5) * min(1.55, $scaleFactor), 1)));
+
+// When side text is hidden, let the QR expand cleanly into the freed horizontal space
 $hybridQrMm    = $isLargeRoll
     ? round(min($widthMm * 0.36, 26.0), 1)
-    : ($isCompactRoll ? 9.5 : round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.28))), 1));
+    : (!$hasSideText
+        ? round(max(8.5, min($innerW * 0.85, $innerH * ($showBarcode ? 0.48 : 0.72))), 1)
+        : ($isMicroRoll ? 8.5 : ($isCompactRoll ? 9.5 : round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.28))), 1))));
+
 $hybridMeta    = $isLargeRoll
     ? 8.5
     : ($isCompactRoll ? 5.4 : round(6.2 * min(1.4, $scaleFactor), 1));
 $hybridBcH     = $isLargeRoll
     ? 46
-    : ($isCompactRoll ? 15 : (int)round(max(14, min(38, $heightMm * 0.18 * 3.78))));
+    : ($isMicroRoll ? 12 : ($isCompactRoll ? 15 : (int)round(max(14, min(38, $heightMm * 0.18 * 3.78)))));
 $hybridBcNum   = $isLargeRoll
     ? 8.0
     : ($isCompactRoll ? 5.2 : round(6.0 * min(1.4, $scaleFactor), 1));
 
 // Micro / Minimalist sizing (automatically maximizes QR and/or Asset ID within available inner height/width)
-$innerW        = max(10.0, $widthMm - ($padLeft + $padRight));
-$innerH        = max(8.0, $heightMm - ($padTop + $padBottom));
 $microTextMm   = ($showTagId && $showQr) ? 4.2 : 0.0;
 $microQrMm     = round(max(8.0, min($innerW * 0.92, ($innerH - $microTextMm) * 0.95)), 1);
 $microFontPt   = (!$showQr && $showTagId)
@@ -157,7 +165,9 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             padding: <?= $padTop ?>mm <?= $padRight ?>mm <?= $padBottom ?>mm <?= $padLeft ?>mm;
             display: flex;
             flex-direction: column;
-            justify-content: <?= $isMinimalMode ? 'center' : 'space-between' ?>;
+            justify-content: <?= ($isMinimalMode || !$hasSideText) ? 'center' : 'space-between' ?>;
+            align-items: <?= ($isMinimalMode || !$hasSideText) ? 'center' : 'stretch' ?>;
+            gap: <?= ($isMinimalMode || !$hasSideText) ? '1mm' : '0' ?>;
             overflow: hidden;
             color: #0f172a;
             <?php if ($mode === 'thermal'): ?>box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
@@ -166,6 +176,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
 
         /* Template 1: Classic Enterprise Header */
         .st-classic-top {
+            width: 100%;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -179,9 +190,10 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         }
 
         .st-classic-mid {
+            width: 100%;
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            justify-content: <?= (!$hasSideText && !$showBarcode && !$showTagId) ? 'center' : 'space-between' ?>;
             gap: <?= round(2 * min(1.4, $scaleFactor), 1) ?>mm;
             margin: auto 0;
             overflow: hidden;
@@ -193,6 +205,8 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             display: flex;
             flex-direction: column;
             justify-content: center;
+            align-items: <?= !$showQr ? 'center' : 'flex-start' ?>;
+            text-align: <?= !$showQr ? 'center' : 'left' ?>;
             gap: <?= $isCompactRoll ? '1px' : round(1.5 * $scaleFactor, 1) . 'px' ?>;
         }
 
@@ -213,6 +227,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             overflow: hidden;
             text-overflow: ellipsis;
             line-height: 1.2;
+            max-width: 100%;
         }
 
         .st-classic-serial {
@@ -223,19 +238,22 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             overflow: hidden;
             text-overflow: ellipsis;
             line-height: 1.15;
+            max-width: 100%;
         }
 
         .st-classic-bc {
             margin-top: <?= $isCompactRoll ? '1px' : round(2 * $scaleFactor, 1) . 'px' ?>;
             line-height: 1;
             overflow: hidden;
+            width: 100%;
         }
 
         .st-classic-bc svg {
-            max-width: 88%;
+            max-width: 90%;
             height: <?= $isCompactRoll ? 13 : max(12, min(38, (int)round($heightMm * 0.32))) ?>px;
             width: auto;
             display: block;
+            margin: <?= !$showQr ? '0 auto' : '0' ?>;
         }
 
         .st-classic-qr {
@@ -243,6 +261,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             display: flex;
             align-items: center;
             justify-content: center;
+            margin: <?= (!$hasSideText && !$showBarcode && !$showTagId) ? '0 auto' : '0' ?>;
         }
 
         .st-classic-qr img {
@@ -253,6 +272,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         }
 
         .st-classic-bot {
+            width: 100%;
             font-size: <?= round(5.5 * min(1.4, $scaleFactor), 1) ?>pt;
             color: #64748b;
             text-align: center;
@@ -267,6 +287,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
 
         /* Template 2: Dual Hybrid (Top Title + QR + Bottom Barcode) */
         <?php if ($isLargeRoll): ?>.st-hybrid-card {
+            width: 100%;
             height: 100%;
             border: 1.5px solid #0f172a;
             border-radius: 3px;
@@ -306,8 +327,10 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         }
 
         .st-hybrid-mid {
+            width: 100%;
             display: flex;
             align-items: center;
+            justify-content: <?= !$hasSideText ? 'center' : 'flex-start' ?>;
             gap: 3.5mm;
             margin: auto 0;
             padding: 2mm 0;
@@ -318,6 +341,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
             padding: 1.5mm;
             border: 1px solid #cbd5e1;
             border-radius: 2px;
+            margin: <?= !$hasSideText ? '0 auto' : '0' ?>;
         }
 
         .st-hybrid-qr img {
@@ -360,6 +384,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         }
 
         .st-hybrid-bc {
+            width: 100%;
             text-align: center;
             line-height: 1;
             border-top: 1.5px solid #0f172a;
@@ -394,6 +419,8 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         }
 
         <?php else: ?>.st-hybrid-title {
+            width: 100%;
+            text-align: <?= !$hasSideText ? 'center' : 'left' ?>;
             font-size: <?= $hybridTitle ?>pt;
             font-weight: 900;
             letter-spacing: 0.3px;
@@ -406,14 +433,17 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         }
 
         .st-hybrid-mid {
+            width: 100%;
             display: flex;
             align-items: center;
+            justify-content: <?= !$hasSideText ? 'center' : 'flex-start' ?>;
             gap: <?= $isCompactRoll ? '1.8mm' : '2.5mm' ?>;
             min-height: 0;
         }
 
         .st-hybrid-qr {
             flex-shrink: 0;
+            margin: <?= !$hasSideText ? '0 auto' : '0' ?>;
         }
 
         .st-hybrid-qr img {
@@ -438,14 +468,15 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         }
 
         .st-hybrid-bc {
+            width: 100%;
             text-align: center;
             line-height: 1;
             flex-shrink: 0;
         }
 
         .st-hybrid-bc svg {
-            width: 82%;
-            max-width: 82%;
+            width: 85%;
+            max-width: 85%;
             height: <?= $hybridBcH ?>px;
             display: block;
             margin: 0 auto;
@@ -464,6 +495,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         /* Template 3: Square QR Property */
         .st-sq-wrap {
             height: 100%;
+            width: 100%;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -507,6 +539,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         /* Template 4: Industrial High-Contrast */
         .st-ind-wrap {
             height: 100%;
+            width: 100%;
             display: flex;
             flex-direction: column;
             justify-content: <?= $isLargeRoll ? 'space-evenly' : 'space-between' ?>;
@@ -557,9 +590,10 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         /* Template 5: Minimal Logo + QR */
         .st-min-wrap {
             height: 100%;
+            width: 100%;
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            justify-content: <?= !$showInfo ? 'center' : 'space-between' ?>;
             gap: 3mm;
         }
 
@@ -587,6 +621,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         .st-min-right {
             flex-shrink: 0;
             text-align: center;
+            margin: <?= !$showInfo ? '0 auto' : '0' ?>;
         }
 
         .st-min-right img {
@@ -611,6 +646,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         }
 
         .st-db-top {
+            width: 100%;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -639,9 +675,10 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
         }
 
         .st-db-body {
+            width: 100%;
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            justify-content: <?= !$hasSideText ? 'center' : 'space-between' ?>;
             gap: 2mm;
             margin: auto 0;
         }
@@ -661,6 +698,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
 
         .st-db-qr {
             flex-shrink: 0;
+            margin: <?= !$hasSideText ? '0 auto' : '0' ?>;
         }
 
         .st-db-qr img {
@@ -1018,33 +1056,35 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                                             <?php endif; ?>
                                         </div>
                                     <?php endif; ?>
-                                    <div class="st-hybrid-mid">
-                                        <?php if ($showQr && $item['qr'] !== ''): ?>
-                                            <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
-                                        <?php endif; ?>
-                                        <?php if ($showInfo || $showSerial): ?>
-                                            <div class="st-hybrid-meta">
-                                                <?php if ($showInfo): ?>
-                                                    <div class="st-hybrid-meta-row">
-                                                        <span class="st-hybrid-meta-lbl">Device / Asset</span>
-                                                        <span class="st-hybrid-meta-val"><?= e($item['line1']) ?></span>
-                                                    </div>
-                                                <?php endif; ?>
-                                                <?php if ($showSerial): ?>
-                                                    <div class="st-hybrid-meta-row">
-                                                        <span class="st-hybrid-meta-lbl">Serial Number</span>
-                                                        <span class="st-hybrid-meta-val font-monospace"><?= e($item['serial']) ?></span>
-                                                    </div>
-                                                <?php endif; ?>
-                                                <?php if ($showInfo && $item['branch'] !== ''): ?>
-                                                    <div class="st-hybrid-meta-row">
-                                                        <span class="st-hybrid-meta-lbl">Branch / Location</span>
-                                                        <span class="st-hybrid-meta-val"><?= e($item['branch']) ?></span>
-                                                    </div>
-                                                <?php endif; ?>
-                                            </div>
-                                        <?php endif; ?>
-                                    </div>
+                                    <?php if ($showQr || $hasSideText): ?>
+                                        <div class="st-hybrid-mid">
+                                            <?php if ($showQr && $item['qr'] !== ''): ?>
+                                                <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
+                                            <?php endif; ?>
+                                            <?php if ($hasSideText): ?>
+                                                <div class="st-hybrid-meta">
+                                                    <?php if ($showInfo): ?>
+                                                        <div class="st-hybrid-meta-row">
+                                                            <span class="st-hybrid-meta-lbl">Device / Asset</span>
+                                                            <span class="st-hybrid-meta-val"><?= e($item['line1']) ?></span>
+                                                        </div>
+                                                    <?php endif; ?>
+                                                    <?php if ($showSerial): ?>
+                                                        <div class="st-hybrid-meta-row">
+                                                            <span class="st-hybrid-meta-lbl">Serial Number</span>
+                                                            <span class="st-hybrid-meta-val font-monospace"><?= e($item['serial']) ?></span>
+                                                        </div>
+                                                    <?php endif; ?>
+                                                    <?php if ($showInfo && $item['branch'] !== ''): ?>
+                                                        <div class="st-hybrid-meta-row">
+                                                            <span class="st-hybrid-meta-lbl">Branch / Location</span>
+                                                            <span class="st-hybrid-meta-val"><?= e($item['branch']) ?></span>
+                                                        </div>
+                                                    <?php endif; ?>
+                                                </div>
+                                            <?php endif; ?>
+                                        </div>
+                                    <?php endif; ?>
                                     <?php if ($showBarcode && $item['svg'] !== ''): ?>
                                         <div class="st-hybrid-bc">
                                             <?= $item['svg'] ?>
@@ -1061,22 +1101,24 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                                 <?php if ($showTagId): ?>
                                     <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
                                 <?php endif; ?>
-                                <div class="st-hybrid-mid">
-                                    <?php if ($showQr && $item['qr'] !== ''): ?>
-                                        <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
-                                    <?php endif; ?>
-                                    <?php if ($showInfo || $showSerial): ?>
-                                        <div class="st-hybrid-meta">
-                                            <?php if ($showInfo): ?>
-                                                <div><?= e($companyName) ?></div>
-                                                <div><?= e($item['line1']) ?></div>
-                                            <?php endif; ?>
-                                            <?php if ($showSerial): ?>
-                                                <div><?= e($item['line2']) ?></div>
-                                            <?php endif; ?>
-                                        </div>
-                                    <?php endif; ?>
-                                </div>
+                                <?php if ($showQr || $hasSideText): ?>
+                                    <div class="st-hybrid-mid">
+                                        <?php if ($showQr && $item['qr'] !== ''): ?>
+                                            <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
+                                        <?php endif; ?>
+                                        <?php if ($hasSideText): ?>
+                                            <div class="st-hybrid-meta">
+                                                <?php if ($showInfo): ?>
+                                                    <div><?= e($companyName) ?></div>
+                                                    <div><?= e($item['line1']) ?></div>
+                                                <?php endif; ?>
+                                                <?php if ($showSerial): ?>
+                                                    <div><?= e($item['line2']) ?></div>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
                                 <?php if ($showBarcode && $item['svg'] !== ''): ?>
                                     <div class="st-hybrid-bc">
                                         <?= $item['svg'] ?>
@@ -1129,7 +1171,7 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                                         <?php endif; ?>
                                     </div>
                                 <?php endif; ?>
-                                <div class="st-min-right" style="<?= !$showInfo ? 'margin: 0 auto;' : '' ?>">
+                                <div class="st-min-right">
                                     <?php if ($showQr && $item['qr'] !== ''): ?>
                                         <img src="<?= e($item['qr']) ?>" alt="QR">
                                     <?php endif; ?>
@@ -1180,20 +1222,22 @@ $isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
                                 </div>
                             <?php endif; ?>
                             <div class="st-classic-mid">
-                                <div class="st-classic-info">
-                                    <?php if ($showTagId): ?>
-                                        <div class="st-classic-tag"><?= e($item['tag']) ?></div>
-                                    <?php endif; ?>
-                                    <?php if ($showInfo): ?>
-                                        <div class="st-classic-name"><?= e($item['name']) ?></div>
-                                    <?php endif; ?>
-                                    <?php if ($showSerial): ?>
-                                        <div class="st-classic-serial"><?= e($item['line2']) ?></div>
-                                    <?php endif; ?>
-                                    <?php if ($showBarcode && $item['svg'] !== ''): ?>
-                                        <div class="st-classic-bc"><?= $item['svg'] ?></div>
-                                    <?php endif; ?>
-                                </div>
+                                <?php if ($showTagId || $hasSideText || $showBarcode): ?>
+                                    <div class="st-classic-info">
+                                        <?php if ($showTagId): ?>
+                                            <div class="st-classic-tag"><?= e($item['tag']) ?></div>
+                                        <?php endif; ?>
+                                        <?php if ($showInfo): ?>
+                                            <div class="st-classic-name"><?= e($item['name']) ?></div>
+                                        <?php endif; ?>
+                                        <?php if ($showSerial): ?>
+                                            <div class="st-classic-serial"><?= e($item['line2']) ?></div>
+                                        <?php endif; ?>
+                                        <?php if ($showBarcode && $item['svg'] !== ''): ?>
+                                            <div class="st-classic-bc"><?= $item['svg'] ?></div>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
                                 <?php if ($showQr && $item['qr'] !== ''): ?>
                                     <div class="st-classic-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
                                 <?php endif; ?>
