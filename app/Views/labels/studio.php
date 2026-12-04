@@ -16,6 +16,7 @@
 /** @var float $heightMm */
 /** @var float $gapMm */
 /** @var float $marginMm */
+/** @var bool $showTagId */
 /** @var bool $showQr */
 /** @var bool $showBarcode */
 /** @var bool $showSerial */
@@ -30,20 +31,21 @@
 /** @var float $scaleFactor */
 
 $scaleFactor   = $scaleFactor ?? 1.0;
-$adminThermW   = max(20, min(210, (float)setting('default_thermal_width_mm', '60')));
-$adminThermH   = max(12, min(297, (float)setting('default_thermal_height_mm', '40')));
+$adminThermW   = max(15, min(210, (float)setting('default_thermal_width_mm', '60')));
+$adminThermH   = max(10, min(297, (float)setting('default_thermal_height_mm', '40')));
 $adminPadTop   = max(0, min(25, (float)setting('default_thermal_pad_top_mm', '2.5')));
 $adminPadLeft  = max(0, min(25, (float)setting('default_thermal_pad_left_mm', '3.0')));
 $isLargeRoll   = ($mode === 'thermal' && $heightMm >= 60);
-$isCompactRoll = ($heightMm <= 34);
+$isMicroRoll   = ($heightMm <= 26 || $widthMm <= 42);
+$isCompactRoll = (!$isMicroRoll && $heightMm <= 34);
 
-$defaultThermTop  = $isLargeRoll ? max(5.5, $adminPadTop) : ($isCompactRoll ? 1.8 : $adminPadTop);
-$defaultThermLeft = ($mode === 'thermal' && $widthMm >= 65) ? max(6.5, $adminPadLeft) : ($isCompactRoll ? 2.2 : $adminPadLeft);
+$defaultThermTop  = $isLargeRoll ? max(5.5, $adminPadTop) : ($isMicroRoll ? 1.2 : ($isCompactRoll ? 1.8 : $adminPadTop));
+$defaultThermLeft = ($mode === 'thermal' && $widthMm >= 65) ? max(6.5, $adminPadLeft) : ($isMicroRoll ? 1.5 : ($isCompactRoll ? 2.2 : $adminPadLeft));
 
-$padTop        = max(0, min(25, (float)($_GET['pt'] ?? ($mode === 'thermal' ? $defaultThermTop : round(2.2 * min(1.8, $scaleFactor), 1)))));
-$padBottom     = $isLargeRoll ? 5.5 : ($isCompactRoll ? 1.6 : ($mode === 'thermal' ? $adminPadTop : round(2.2 * min(1.8, $scaleFactor), 1)));
-$padLeft       = max(0, min(25, (float)($_GET['pl'] ?? ($mode === 'thermal' ? $defaultThermLeft : round(2.6 * min(1.8, $scaleFactor), 1)))));
-$padRight      = ($mode === 'thermal' && $widthMm >= 65) ? 5.5 : ($isCompactRoll ? 2.2 : ($mode === 'thermal' ? $adminPadLeft : round(2.6 * min(1.8, $scaleFactor), 1)));
+$padTop        = max(0, min(25, (float)($_GET['pt'] ?? ($mode === 'thermal' ? $defaultThermTop : ($isMicroRoll ? 1.2 : round(2.2 * min(1.8, $scaleFactor), 1))))));
+$padBottom     = $isLargeRoll ? 5.5 : ($isMicroRoll ? 1.2 : ($isCompactRoll ? 1.6 : ($mode === 'thermal' ? $adminPadTop : round(2.2 * min(1.8, $scaleFactor), 1))));
+$padLeft       = max(0, min(25, (float)($_GET['pl'] ?? ($mode === 'thermal' ? $defaultThermLeft : ($isMicroRoll ? 1.5 : round(2.6 * min(1.8, $scaleFactor), 1))))));
+$padRight      = ($mode === 'thermal' && $widthMm >= 65) ? 5.5 : ($isMicroRoll ? 1.5 : ($isCompactRoll ? 2.2 : ($mode === 'thermal' ? $adminPadLeft : round(2.6 * min(1.8, $scaleFactor), 1))));
 
 $hybridTitle   = $isLargeRoll
     ? 13.5
@@ -61,11 +63,22 @@ $hybridBcNum   = $isLargeRoll
     ? 8.0
     : ($isCompactRoll ? 5.2 : round(6.0 * min(1.4, $scaleFactor), 1));
 
-$isPreset75x100 = ($mode === 'thermal' && abs($widthMm - 75) < 0.1 && abs($heightMm - 100) < 0.1);
-$isPreset50x30  = ($mode === 'thermal' && abs($widthMm - 50) < 0.1 && abs($heightMm - 30) < 0.1);
+// Micro QR sizing (automatically maximizes QR code within available inner height/width)
+$innerW        = max(10.0, $widthMm - ($padLeft + $padRight));
+$innerH        = max(8.0, $heightMm - ($padTop + $padBottom));
+$microTextMm   = ($style === 'micro_qr_id' && $showTagId) ? 3.8 : 0.0;
+$microQrMm     = round(max(8.0, min($innerW * 0.92, ($innerH - $microTextMm) * 0.95)), 1);
+$microFontPt   = ($widthMm <= 26) ? 5.2 : (($widthMm <= 34) ? 6.0 : 7.0);
+
+$isPreset30x20  = ($mode === 'thermal' && abs($widthMm - 30) < 0.1 && abs($heightMm - 20) < 0.1);
+$isPreset25x25  = ($mode === 'thermal' && abs($widthMm - 25) < 0.1 && abs($heightMm - 25) < 0.1);
+$isPreset40x20  = ($mode === 'thermal' && abs($widthMm - 40) < 0.1 && abs($heightMm - 20) < 0.1);
 $isPreset60x40  = ($mode === 'thermal' && abs($widthMm - 60) < 0.1 && abs($heightMm - 40) < 0.1);
+$isPreset50x30  = ($mode === 'thermal' && abs($widthMm - 50) < 0.1 && abs($heightMm - 30) < 0.1);
+$isPreset75x100 = ($mode === 'thermal' && abs($widthMm - 75) < 0.1 && abs($heightMm - 100) < 0.1);
 $isPresetA424   = ($mode === 'a4' && $cols === 3 && abs($widthMm - 64) < 0.1);
 $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
+$isPresetA465   = ($mode === 'a4' && $cols === 5 && abs($widthMm - 38) < 0.1);
 ?>
 <!doctype html>
 <html lang="en">
@@ -94,7 +107,7 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
         }
 
         .studio-panel {
-            max-width: 1080px;
+            max-width: 1120px;
             margin: 0 auto 24px auto;
             background: #ffffff;
             border-radius: 10px;
@@ -453,8 +466,8 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
         }
 
         .st-sq-qr img {
-            width: <?= round(max(14, min(36, min($widthMm * 0.48, $heightMm * 0.38))), 1) ?>mm;
-            height: <?= round(max(14, min(36, min($widthMm * 0.48, $heightMm * 0.38))), 1) ?>mm;
+            width: <?= round(max(12, min(36, min($widthMm * 0.48, $heightMm * 0.38))), 1) ?>mm;
+            height: <?= round(max(12, min(36, min($widthMm * 0.48, $heightMm * 0.38))), 1) ?>mm;
             object-fit: contain;
         }
 
@@ -553,7 +566,7 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
 
         .st-min-left img {
             max-width: 100%;
-            max-height: <?= round(max(12, min(36, $heightMm * 0.38)), 1) ?>mm;
+            max-height: <?= round(max(10, min(36, $heightMm * 0.38)), 1) ?>mm;
             object-fit: contain;
         }
 
@@ -570,8 +583,8 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
         }
 
         .st-min-right img {
-            width: <?= round(max(13, min(28, min($widthMm * 0.38, $heightMm * 0.38))), 1) ?>mm;
-            height: <?= round(max(13, min(28, min($widthMm * 0.38, $heightMm * 0.38))), 1) ?>mm;
+            width: <?= round(max(11, min(28, min($widthMm * 0.38, $heightMm * 0.38))), 1) ?>mm;
+            height: <?= round(max(11, min(28, min($widthMm * 0.38, $heightMm * 0.38))), 1) ?>mm;
             object-fit: contain;
             display: block;
             margin: 0 auto;
@@ -644,10 +657,43 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
         }
 
         .st-db-qr img {
-            width: <?= round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.34))), 1) ?>mm;
-            height: <?= round(max(11, min(26, min($widthMm * 0.34, $heightMm * 0.34))), 1) ?>mm;
+            width: <?= round(max(10, min(26, min($widthMm * 0.34, $heightMm * 0.34))), 1) ?>mm;
+            height: <?= round(max(10, min(26, min($widthMm * 0.34, $heightMm * 0.34))), 1) ?>mm;
             object-fit: contain;
             display: block;
+        }
+
+        /* Template 7 & 8: Micro Accessory (QR + Asset ID / QR Only) */
+        .st-micro-wrap {
+            height: 100%;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            gap: 0.8mm;
+        }
+
+        .st-micro-qr img {
+            width: <?= $microQrMm ?>mm;
+            height: <?= $microQrMm ?>mm;
+            object-fit: contain;
+            display: block;
+            margin: 0 auto;
+        }
+
+        .st-micro-id {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: <?= $microFontPt ?>pt;
+            font-weight: 900;
+            color: #000000;
+            letter-spacing: 0.2px;
+            line-height: 1.05;
+            max-width: 100%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         @media print {
@@ -823,7 +869,7 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             <div class="row g-2 align-items-end mb-3">
                 <div class="col-12 col-md-3">
                     <label class="form-label small fw-bold mb-1">Sticker Style</label>
-                    <select name="style" class="form-select form-select-sm fw-semibold" onchange="this.form.submit()">
+                    <select name="style" class="form-select form-select-sm fw-semibold" onchange="onStyleChange(this.value)">
                         <?php foreach ($styles as $sKey => $sLabel): ?>
                             <option value="<?= e($sKey) ?>" <?= $style === $sKey ? 'selected' : '' ?>><?= e($sLabel) ?></option>
                         <?php endforeach; ?>
@@ -840,12 +886,12 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
 
                 <div class="col-4 col-md-1">
                     <label class="form-label small fw-bold mb-1">Width</label>
-                    <input type="number" step="0.5" min="20" max="210" name="w" id="inpW" class="form-control form-control-sm" value="<?= $widthMm ?>" title="Label Width (mm)">
+                    <input type="number" step="0.5" min="15" max="210" name="w" id="inpW" class="form-control form-control-sm" value="<?= $widthMm ?>" title="Label Width (mm)">
                 </div>
 
                 <div class="col-4 col-md-1">
                     <label class="form-label small fw-bold mb-1">Height</label>
-                    <input type="number" step="0.5" min="12" max="297" name="h" id="inpH" class="form-control form-control-sm" value="<?= $heightMm ?>" title="Label Height (mm)">
+                    <input type="number" step="0.5" min="10" max="297" name="h" id="inpH" class="form-control form-control-sm" value="<?= $heightMm ?>" title="Label Height (mm)">
                 </div>
 
                 <?php if ($mode === 'thermal'): ?>
@@ -859,7 +905,7 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
                 <?php else: ?>
                     <div class="col-4 col-md-1">
                         <label class="form-label small fw-bold mb-1">Cols</label>
-                        <input type="number" min="1" max="8" name="cols" id="inpCols" class="form-control form-control-sm" value="<?= $cols ?>" title="Columns (A4 Grid)">
+                        <input type="number" min="1" max="10" name="cols" id="inpCols" class="form-control form-control-sm" value="<?= $cols ?>" title="Columns (A4 Grid)">
                     </div>
                     <div class="col-4 col-md-2">
                         <label class="form-label small fw-bold mb-1">Gap / Margin (mm)</label>
@@ -882,6 +928,12 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 pt-2 border-top">
                 <div class="d-flex flex-wrap align-items-center gap-3">
                     <div class="form-check form-switch mb-0">
+                        <input type="hidden" name="tid" value="0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="swTid" name="tid" value="1" <?= $showTagId ? 'checked' : '' ?> onchange="this.form.submit()">
+                        <label class="form-check-label small fw-semibold" for="swTid">Show Asset ID</label>
+                    </div>
+
+                    <div class="form-check form-switch mb-0">
                         <input type="hidden" name="qr" value="0">
                         <input class="form-check-input" type="checkbox" role="switch" id="swQr" name="qr" value="1" <?= $showQr ? 'checked' : '' ?> onchange="this.form.submit()">
                         <label class="form-check-label small fw-semibold" for="swQr">Show QR Code</label>
@@ -900,14 +952,18 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
                     </div>
                 </div>
 
-                <div class="d-flex flex-wrap align-items-center gap-2">
-                    <span class="small text-secondary">Presets:</span>
-                    <button type="button" class="btn btn-xs <?= $isPreset60x40 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 60, 40, 1, 0, 0)">60×40mm Roll</button>
-                    <button type="button" class="btn btn-xs <?= $isPreset50x30 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 50, 30, 1, 0, 0)">50×30mm Roll</button>
-                    <button type="button" class="btn btn-xs <?= $isPreset75x100 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 75, 100, 1, 0, 0)">75×100mm Roll</button>
+                <div class="d-flex flex-wrap align-items-center gap-1">
+                    <span class="small text-secondary me-1">Presets:</span>
+                    <button type="button" class="btn btn-xs <?= $isPreset30x20 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 30, 20, 1, 0, 0)" title="Small Accessory Tag (Mouse / Headphone)">30×20mm</button>
+                    <button type="button" class="btn btn-xs <?= $isPreset25x25 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 25, 25, 1, 0, 0)" title="Square Micro QR Sticker">25×25mm</button>
+                    <button type="button" class="btn btn-xs <?= $isPreset40x20 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 40, 20, 1, 0, 0)" title="Cable / Adapter Tag">40×20mm</button>
+                    <button type="button" class="btn btn-xs <?= $isPreset60x40 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 60, 40, 1, 0, 0)">60×40mm</button>
+                    <button type="button" class="btn btn-xs <?= $isPreset50x30 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 50, 30, 1, 0, 0)">50×30mm</button>
+                    <button type="button" class="btn btn-xs <?= $isPreset75x100 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('thermal', 75, 100, 1, 0, 0)">75×100mm</button>
+                    <button type="button" class="btn btn-xs <?= $isPresetA465 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('a4', 38, 21, 5, 1.5, 6)">A4 (5×13 = 65)</button>
                     <button type="button" class="btn btn-xs <?= $isPresetA424 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('a4', 64, 34, 3, 2.5, 8)">A4 (3×8 = 24)</button>
                     <button type="button" class="btn btn-xs <?= $isPresetA440 ? 'btn-outline-primary fw-semibold' : 'btn-outline-secondary' ?> py-0 px-2 small" onclick="setSize('a4', 48, 25, 4, 2, 8)">A4 (4×10 = 40)</button>
-                    <button type="submit" class="btn btn-sm btn-dark ms-2">
+                    <button type="submit" class="btn btn-sm btn-dark ms-1">
                         <i class="bi bi-arrow-clockwise me-1"></i> Update Preview
                     </button>
                 </div>
@@ -924,12 +980,24 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
                 <?php foreach ($items as $item): ?>
                     <div class="sticker-box <?= $style === 'double_border' ? 'is-double-border' : '' ?>">
 
-                        <?php if ($style === 'hybrid'): ?>
+                        <?php if ($style === 'micro_qr_id' || $style === 'micro_qr_only'): ?>
+                            <div class="st-micro-wrap">
+                                <?php if ($showQr && $item['qr'] !== ''): ?>
+                                    <div class="st-micro-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
+                                <?php endif; ?>
+                                <?php if ($style === 'micro_qr_id' && $showTagId): ?>
+                                    <div class="st-micro-id"><?= e($item['tag']) ?></div>
+                                <?php endif; ?>
+                            </div>
+
+                        <?php elseif ($style === 'hybrid'): ?>
                             <?php if ($isLargeRoll): ?>
                                 <div class="st-hybrid-card">
                                     <div class="st-hybrid-head">
                                         <div class="st-hybrid-org"><?= e($companyName) ?></div>
-                                        <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
+                                        <?php if ($showTagId): ?>
+                                            <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
+                                        <?php endif; ?>
                                     </div>
                                     <div class="st-hybrid-mid">
                                         <?php if ($showQr && $item['qr'] !== ''): ?>
@@ -957,13 +1025,17 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
                                     <?php if ($showBarcode && $item['svg'] !== ''): ?>
                                         <div class="st-hybrid-bc">
                                             <?= $item['svg'] ?>
-                                            <div class="st-hybrid-bc-num"><?= e($item['tag']) ?></div>
+                                            <?php if ($showTagId): ?>
+                                                <div class="st-hybrid-bc-num"><?= e($item['tag']) ?></div>
+                                            <?php endif; ?>
                                         </div>
                                     <?php endif; ?>
                                     <div class="st-hybrid-foot"><?= e($footerText) ?></div>
                                 </div>
                             <?php else: ?>
-                                <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
+                                <?php if ($showTagId): ?>
+                                    <div class="st-hybrid-title"><?= e($item['tag']) ?></div>
+                                <?php endif; ?>
                                 <div class="st-hybrid-mid">
                                     <?php if ($showQr && $item['qr'] !== ''): ?>
                                         <div class="st-hybrid-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
@@ -979,29 +1051,35 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
                                 <?php if ($showBarcode && $item['svg'] !== ''): ?>
                                     <div class="st-hybrid-bc">
                                         <?= $item['svg'] ?>
-                                        <div class="st-hybrid-bc-num"><?= e($item['tag']) ?></div>
+                                        <?php if ($showTagId): ?>
+                                            <div class="st-hybrid-bc-num"><?= e($item['tag']) ?></div>
+                                        <?php endif; ?>
                                     </div>
                                 <?php endif; ?>
                             <?php endif; ?>
 
                         <?php elseif ($style === 'square_qr'): ?>
                             <div class="st-sq-wrap">
-                                <?php if ($item['qr'] !== ''): ?>
+                                <?php if ($showQr && $item['qr'] !== ''): ?>
                                     <div class="st-sq-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
                                 <?php endif; ?>
                                 <div class="st-sq-prop">PROPERTY OF:</div>
                                 <div class="st-sq-comp"><?= e($companyName) ?></div>
-                                <div class="st-sq-foot">ID: <strong class="font-monospace"><?= e($item['tag']) ?></strong></div>
+                                <?php if ($showTagId): ?>
+                                    <div class="st-sq-foot">ID: <strong class="font-monospace"><?= e($item['tag']) ?></strong></div>
+                                <?php endif; ?>
                             </div>
 
                         <?php elseif ($style === 'industrial'): ?>
                             <div class="st-ind-wrap">
                                 <div class="st-ind-top">Property of</div>
                                 <div class="st-ind-banner"><?= e($companyName) ?></div>
-                                <?php if ($item['svg'] !== ''): ?>
+                                <?php if ($showBarcode && $item['svg'] !== ''): ?>
                                     <div class="st-ind-bc"><?= $item['svg'] ?></div>
                                 <?php endif; ?>
-                                <div class="st-ind-num"><?= e($item['tag']) ?></div>
+                                <?php if ($showTagId): ?>
+                                    <div class="st-ind-num"><?= e($item['tag']) ?></div>
+                                <?php endif; ?>
                                 <div class="st-ind-bot">Do not remove</div>
                             </div>
 
@@ -1015,10 +1093,12 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
                                     <?php endif; ?>
                                 </div>
                                 <div class="st-min-right">
-                                    <?php if ($item['qr'] !== ''): ?>
+                                    <?php if ($showQr && $item['qr'] !== ''): ?>
                                         <img src="<?= e($item['qr']) ?>" alt="QR">
                                     <?php endif; ?>
-                                    <div class="st-min-id"><?= e($item['tag']) ?></div>
+                                    <?php if ($showTagId): ?>
+                                        <div class="st-min-id"><?= e($item['tag']) ?></div>
+                                    <?php endif; ?>
                                 </div>
                             </div>
 
@@ -1037,7 +1117,9 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
                                 <div class="st-db-lines">
                                     <div><strong>Item:</strong> <?= e($item['name']) ?></div>
                                     <div><strong>Date:</strong> <?= e($item['date']) ?></div>
-                                    <div><strong>Tag / Div:</strong> <?= e($item['tag']) ?><?= $item['branch'] !== '' ? ' (' . e($item['branch']) . ')' : '' ?></div>
+                                    <?php if ($showTagId): ?>
+                                        <div><strong>Tag / Div:</strong> <?= e($item['tag']) ?><?= $item['branch'] !== '' ? ' (' . e($item['branch']) . ')' : '' ?></div>
+                                    <?php endif; ?>
                                 </div>
                                 <?php if ($showQr && $item['qr'] !== ''): ?>
                                     <div class="st-db-qr"><img src="<?= e($item['qr']) ?>" alt="QR"></div>
@@ -1054,7 +1136,9 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
                             </div>
                             <div class="st-classic-mid">
                                 <div class="st-classic-info">
-                                    <div class="st-classic-tag"><?= e($item['tag']) ?></div>
+                                    <?php if ($showTagId): ?>
+                                        <div class="st-classic-tag"><?= e($item['tag']) ?></div>
+                                    <?php endif; ?>
                                     <div class="st-classic-name"><?= e($item['name']) ?></div>
                                     <?php if ($showSerial): ?>
                                         <div class="st-classic-serial"><?= e($item['line2']) ?></div>
@@ -1083,6 +1167,43 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
         const ADMIN_PAD_LEFT = <?= json_encode($adminPadLeft) ?>;
         const ADMIN_PAD_TOP = <?= json_encode($adminPadTop) ?>;
 
+        function onStyleChange(styleVal) {
+            const form = document.getElementById('labelConfigForm');
+            const mode = form.querySelector('select[name="mode"]').value;
+            const swTid = document.getElementById('swTid');
+            const swQr = document.getElementById('swQr');
+            const swBc = document.getElementById('swBc');
+            const swSn = document.getElementById('swSn');
+
+            if (styleVal === 'micro_qr_only') {
+                if (swTid) swTid.checked = false;
+                if (swQr) swQr.checked = true;
+                if (swBc) swBc.checked = false;
+                if (swSn) swSn.checked = false;
+                if (mode === 'thermal') {
+                    setSize('thermal', 25, 25, 1, 0, 0);
+                    return;
+                } else {
+                    setSize('a4', 38, 21, 5, 1.5, 6);
+                    return;
+                }
+            } else if (styleVal === 'micro_qr_id') {
+                if (swTid) swTid.checked = true;
+                if (swQr) swQr.checked = true;
+                if (swBc) swBc.checked = false;
+                if (swSn) swSn.checked = false;
+                if (mode === 'thermal') {
+                    setSize('thermal', 30, 20, 1, 0, 0);
+                    return;
+                } else {
+                    setSize('a4', 38, 21, 5, 1.5, 6);
+                    return;
+                }
+            }
+
+            form.submit();
+        }
+
         function applyPreset(mode) {
             if (mode === 'thermal') {
                 setSize('thermal', ADMIN_THERM_W, ADMIN_THERM_H, 1, 0, 0);
@@ -1107,6 +1228,8 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             if (inpPadLeft) {
                 if (mode === 'thermal' && Math.abs(w - ADMIN_THERM_W) < 0.1 && Math.abs(h - ADMIN_THERM_H) < 0.1) {
                     inpPadLeft.value = ADMIN_PAD_LEFT;
+                } else if (mode === 'thermal' && (h <= 26 || w <= 42)) {
+                    inpPadLeft.value = 1.5;
                 } else if (mode === 'thermal' && h <= 34) {
                     inpPadLeft.value = 2.2;
                 } else {
@@ -1118,6 +1241,8 @@ $isPresetA440   = ($mode === 'a4' && $cols === 4 && abs($widthMm - 48) < 0.1);
             if (inpPadTop) {
                 if (mode === 'thermal' && Math.abs(w - ADMIN_THERM_W) < 0.1 && Math.abs(h - ADMIN_THERM_H) < 0.1) {
                     inpPadTop.value = ADMIN_PAD_TOP;
+                } else if (mode === 'thermal' && (h <= 26 || w <= 42)) {
+                    inpPadTop.value = 1.2;
                 } else if (mode === 'thermal' && h <= 34) {
                     inpPadTop.value = 1.8;
                 } else {

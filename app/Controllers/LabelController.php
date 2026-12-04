@@ -18,7 +18,7 @@ use Throwable;
  * 1. Single Device Label Mode (?page=label&id=X)
  * 2. Filtered & Selective Batch Sheet Mode (?page=label-sheet)
  * 3. Custom Product / General Label Studio (?page=custom-labels & ?page=custom-label-print)
- * 4. Six selectable sticker templates (classic, hybrid, square_qr, industrial, minimal_logo, double_border)
+ * 4. Eight selectable sticker templates (classic, hybrid, square_qr, industrial, minimal_logo, double_border, micro_qr_id, micro_qr_only)
  */
 final class LabelController extends BaseController
 {
@@ -29,6 +29,8 @@ final class LabelController extends BaseController
         'industrial'    => '4. Industrial High-Contrast Banner',
         'minimal_logo'  => '5. Minimal Logo + QR',
         'double_border' => '6. Double-Border Spec Card',
+        'micro_qr_id'   => '7. Micro Accessory (QR + Asset ID)',
+        'micro_qr_only' => '8. Micro QR Only (Ultra-Compact)',
     ];
 
     /**
@@ -134,6 +136,7 @@ final class LabelController extends BaseController
             $filterParams['qr'],
             $filterParams['bc'],
             $filterParams['sn'],
+            $filterParams['tid'],
             $filterParams['copies'],
             $filterParams['asset_ids'],
             $filterParams['ids']
@@ -162,11 +165,13 @@ final class LabelController extends BaseController
     {
         self::requireAuth();
         $defaultStyle = setting('default_label_style', 'hybrid') ?: 'hybrid';
+        $defaultMode  = setting('default_label_mode', 'thermal') === 'a4' ? 'a4' : 'thermal';
         $companyName  = setting('app_name', 'Noor Staffing Group');
         $footerText   = setting('label_footer_text', 'Property of ' . $companyName);
 
         self::view('labels/custom_builder', [
             'defaultStyle' => $defaultStyle,
+            'defaultMode'  => $defaultMode,
             'companyName'  => $companyName,
             'footerText'   => $footerText,
             'styles'       => self::STYLES,
@@ -229,7 +234,8 @@ final class LabelController extends BaseController
             $filterParams['m'],
             $filterParams['qr'],
             $filterParams['bc'],
-            $filterParams['sn']
+            $filterParams['sn'],
+            $filterParams['tid']
         );
         $defaultMode = setting('default_label_mode', 'thermal') === 'a4' ? 'a4' : 'thermal';
 
@@ -314,31 +320,61 @@ final class LabelController extends BaseController
             $style = 'hybrid';
         }
 
-        $adminThermW   = max(20, min(210, (float)setting('default_thermal_width_mm', '60')));
-        $adminThermH   = max(12, min(297, (float)setting('default_thermal_height_mm', '40')));
+        $adminThermW   = max(15, min(210, (float)setting('default_thermal_width_mm', '60')));
+        $adminThermH   = max(10, min(297, (float)setting('default_thermal_height_mm', '40')));
         $isSquareStyle = ($style === 'square_qr');
-        $defaultW      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : $adminThermW) : ($isSquareStyle ? 55 : 64);
-        $defaultH      = ($mode === 'thermal') ? ($isSquareStyle ? 45 : $adminThermH) : ($isSquareStyle ? 55 : 34);
-        $defaultCols   = ($mode === 'thermal') ? 1 : 3;
+        $isMicroStyle  = in_array($style, ['micro_qr_id', 'micro_qr_only'], true);
 
-        $cols     = ($mode === 'thermal') ? 1 : max(1, min(8, (int)($_GET['cols'] ?? $defaultCols)));
-        $widthMm  = max(20, min(210, (float)($_GET['w'] ?? $defaultW)));
-        $heightMm = max(12, min(297, (float)($_GET['h'] ?? $defaultH)));
-        $gapMm    = max(0, min(20, (float)($_GET['gap'] ?? ($mode === 'thermal' ? 0 : 2.5))));
-        $marginMm = max(0, min(30, (float)($_GET['m'] ?? ($mode === 'thermal' ? 0 : 8))));
+        if ($mode === 'thermal') {
+            if ($style === 'micro_qr_only') {
+                $defaultW = 25;
+                $defaultH = 25;
+            } elseif ($style === 'micro_qr_id') {
+                $defaultW = 30;
+                $defaultH = 20;
+            } elseif ($isSquareStyle) {
+                $defaultW = 45;
+                $defaultH = 45;
+            } else {
+                $defaultW = $adminThermW;
+                $defaultH = $adminThermH;
+            }
+            $defaultCols = 1;
+        } else {
+            if ($isMicroStyle) {
+                $defaultW    = 38;
+                $defaultH    = 21;
+                $defaultCols = 5;
+            } elseif ($isSquareStyle) {
+                $defaultW    = 55;
+                $defaultH    = 55;
+                $defaultCols = 3;
+            } else {
+                $defaultW    = 64;
+                $defaultH    = 34;
+                $defaultCols = 3;
+            }
+        }
 
+        $cols     = ($mode === 'thermal') ? 1 : max(1, min(10, (int)($_GET['cols'] ?? $defaultCols)));
+        $widthMm  = max(15, min(210, (float)($_GET['w'] ?? $defaultW)));
+        $heightMm = max(10, min(297, (float)($_GET['h'] ?? $defaultH)));
+        $gapMm    = max(0, min(20, (float)($_GET['gap'] ?? ($mode === 'thermal' ? 0 : ($isMicroStyle ? 1.5 : 2.5)))));
+        $marginMm = max(0, min(30, (float)($_GET['m'] ?? ($mode === 'thermal' ? 0 : 6))));
+
+        $showTagId   = isset($_GET['tid']) ? ($_GET['tid'] === '1') : ($style !== 'micro_qr_only');
         $showQr      = isset($_GET['qr']) ? ($_GET['qr'] === '1') : true;
-        $showBarcode = isset($_GET['bc']) ? ($_GET['bc'] === '1') : true;
-        $showSerial  = isset($_GET['sn']) ? ($_GET['sn'] === '1') : true;
+        $showBarcode = isset($_GET['bc']) ? ($_GET['bc'] === '1') : !$isMicroStyle;
+        $showSerial  = isset($_GET['sn']) ? ($_GET['sn'] === '1') : !$isMicroStyle;
 
         $companyName = strtoupper(trim((string)setting('app_name', 'NOOR STAFFING GROUP')));
         $footerText  = trim((string)($_GET['footer_text'] ?? setting('label_footer_text', 'Property of ' . $companyName)));
         $logoDataUri = self::getLogoDataUri();
 
-        // Proportional scaling factor for large thermal labels (e.g. 75x100mm) vs compact 50x30mm stickers
-        $scaleFactor = max(1.0, min(2.4, min($widthMm / 55.0, $heightMm / 35.0)));
-        $qrPxSize    = ($scaleFactor >= 1.4) ? 280 : 180;
-        $bcBarHeight = (int)round(max(28, min(58, 28 * $scaleFactor)));
+        // Proportional scaling factor for large thermal labels (e.g. 75x100mm) vs compact 50x30mm / micro stickers
+        $scaleFactor = max(0.75, min(2.4, min($widthMm / 55.0, $heightMm / 35.0)));
+        $qrPxSize    = ($scaleFactor >= 1.4) ? 280 : 200;
+        $bcBarHeight = (int)round(max(24, min(58, 28 * $scaleFactor)));
         $bcBarWidth  = ($widthMm >= 70) ? 2 : 1;
 
         $qrCache  = [];
@@ -379,7 +415,7 @@ final class LabelController extends BaseController
         $tagFontSize   = ($widthMm <= 55 && $showQr)
             ? '7.2pt'
             : (($widthMm <= 68) ? '8.5pt' : round(9.5 * min(1.65, $scaleFactor), 1) . 'pt');
-        $qrSizeMm      = round(max(9, min(40, min($widthMm * 0.42, $heightMm * 0.38))), 1);
+        $qrSizeMm      = round(max(8, min(40, min($widthMm * 0.42, $heightMm * 0.38))), 1);
         $styles        = self::STYLES;
 
         require ROOT_PATH . '/app/Views/labels/studio.php';

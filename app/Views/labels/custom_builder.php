@@ -1,10 +1,12 @@
 <?php
 
 /** @var string $defaultStyle */
+/** @var string $defaultMode */
 /** @var string $companyName */
 /** @var string $footerText */
 /** @var array<string, string> $styles */
 $defaultStyle = $defaultStyle ?? 'hybrid';
+$defaultMode  = $defaultMode ?? 'thermal';
 $companyName  = $companyName ?? 'Noor Staffing Group';
 $footerText   = $footerText ?? ('Property of ' . $companyName);
 $styles       = $styles ?? \App\Controllers\LabelController::STYLES;
@@ -15,7 +17,7 @@ $styles       = $styles ?? \App\Controllers\LabelController::STYLES;
             <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div>
                     <h6 class="mb-0 fw-bold">Custom Product &amp; Item Label Generator</h6>
-                    <small class="text-secondary">Create and bulk-print QR &amp; barcode labels for any non-asset items, boxes, cables, or peripherals.</small>
+                    <small class="text-secondary">Create and bulk-print QR &amp; barcode labels for any non-asset items, boxes, cables, mice, headphones, or peripherals.</small>
                 </div>
                 <button type="button" class="btn btn-sm btn-outline-primary" onclick="addCustomLabelRow()">
                     <i class="bi bi-plus-lg me-1"></i> Add Another Item
@@ -37,8 +39,8 @@ $styles       = $styles ?? \App\Controllers\LabelController::STYLES;
                         <div class="col-6 col-md-4">
                             <label class="form-label small fw-bold">Printer Output Mode</label>
                             <select class="form-select form-select-sm" name="mode">
-                                <option value="a4" selected>A4 Sticker Sheet (Grid)</option>
-                                <option value="thermal">Thermal Roll Printer</option>
+                                <option value="thermal" <?= $defaultMode === 'thermal' ? 'selected' : '' ?>>Thermal Roll Printer</option>
+                                <option value="a4" <?= $defaultMode === 'a4' ? 'selected' : '' ?>>A4 Sticker Sheet (Grid)</option>
                             </select>
                         </div>
                         <div class="col-6 col-md-3">
@@ -60,7 +62,7 @@ $styles       = $styles ?? \App\Controllers\LabelController::STYLES;
                                 </div>
                                 <div class="col-12 col-md-5">
                                     <label class="form-label small mb-1">Product / Item Title *</label>
-                                    <input class="form-control form-control-sm" name="items[0][title]" placeholder="e.g. USB-C Docking Station" required>
+                                    <input class="form-control form-control-sm" name="items[0][title]" placeholder="e.g. Logitech Wireless Mouse" required>
                                 </div>
                                 <div class="col-12 col-md-3">
                                     <label class="form-label small mb-1">Print Copies *</label>
@@ -123,6 +125,14 @@ $styles       = $styles ?? \App\Controllers\LabelController::STYLES;
                 <div class="list-group-item">
                     <div class="fw-bold">6. Double-Border Spec Card</div>
                     <div class="text-secondary">Classic double-lined border with logo, ownership header, and 3 key-value spec lines next to a QR code.</div>
+                </div>
+                <div class="list-group-item">
+                    <div class="fw-bold">7. Micro Accessory (QR + Asset ID)</div>
+                    <div class="text-secondary">Compact centered QR code with crisp Asset ID below—built for mice, headphones, and dongles (<code>30×20mm</code>).</div>
+                </div>
+                <div class="list-group-item">
+                    <div class="fw-bold">8. Micro QR Only (Ultra-Compact)</div>
+                    <div class="text-secondary">Full-size scannable QR code with zero text—ideal for tiny <code>25×25mm</code> or <code>20×20mm</code> micro stickers.</div>
                 </div>
             </div>
         </div>

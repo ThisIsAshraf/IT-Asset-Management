@@ -33,6 +33,8 @@
                                 <option value="industrial" <?= $curStyle === 'industrial' ? 'selected' : '' ?>>4. Industrial High-Contrast (Black Banner + Barcode + Do Not Remove)</option>
                                 <option value="minimal_logo" <?= $curStyle === 'minimal_logo' ? 'selected' : '' ?>>5. Minimal Logo + QR (Company Logo Left + QR Right)</option>
                                 <option value="double_border" <?= $curStyle === 'double_border' ? 'selected' : '' ?>>6. Double-Border Spec Card (Framed Item / Date / Division + QR)</option>
+                                <option value="micro_qr_id" <?= $curStyle === 'micro_qr_id' ? 'selected' : '' ?>>7. Micro Accessory (QR + Asset ID — Mouse / Headphone)</option>
+                                <option value="micro_qr_only" <?= $curStyle === 'micro_qr_only' ? 'selected' : '' ?>>8. Micro QR Only (Ultra-Compact Square)</option>
                             </select>
                         </div>
                         <div class="col-12 col-md-6">
@@ -48,6 +50,9 @@
                                 <div class="text-secondary" style="font-size: 0.78rem;">Eliminates edge clipping on Rongta / Xprinter thermal label printers by applying saved inner padding automatically.</div>
                             </div>
                             <div class="d-flex flex-wrap gap-1">
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="fillThermalPreset(30, 20, 1.5, 1.2)">30×20mm Micro</button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="fillThermalPreset(25, 25, 1.5, 1.2)">25×25mm Micro</button>
+                                <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="fillThermalPreset(40, 20, 1.5, 1.2)">40×20mm Cable</button>
                                 <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 small" onclick="fillThermalPreset(60, 40, 3.0, 2.5)">60×40mm Roll</button>
                                 <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="fillThermalPreset(50, 30, 2.5, 2.0)">50×30mm Roll</button>
                                 <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2 small" onclick="fillThermalPreset(75, 100, 7.5, 6.0)">75×100mm Roll</button>
@@ -64,11 +69,11 @@
                             </div>
                             <div class="col-6 col-md-2">
                                 <label class="form-label small fw-semibold">Roll Width (mm)</label>
-                                <input type="number" step="0.5" min="20" max="210" class="form-control form-control-sm" id="setThermW" name="default_thermal_width_mm" value="<?= e($curThermW) ?>">
+                                <input type="number" step="0.5" min="15" max="210" class="form-control form-control-sm" id="setThermW" name="default_thermal_width_mm" value="<?= e($curThermW) ?>">
                             </div>
                             <div class="col-6 col-md-2">
                                 <label class="form-label small fw-semibold">Roll Height (mm)</label>
-                                <input type="number" step="0.5" min="12" max="297" class="form-control form-control-sm" id="setThermH" name="default_thermal_height_mm" value="<?= e($curThermH) ?>">
+                                <input type="number" step="0.5" min="10" max="297" class="form-control form-control-sm" id="setThermH" name="default_thermal_height_mm" value="<?= e($curThermH) ?>">
                             </div>
                             <div class="col-6 col-md-2">
                                 <label class="form-label small fw-semibold">Left Offset (mm)</label>
