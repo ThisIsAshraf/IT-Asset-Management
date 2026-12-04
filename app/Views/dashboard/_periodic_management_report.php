@@ -61,8 +61,8 @@ $exportMgmtQuery = http_build_query($baseMgmtParams);
                     </a>
                 </div>
 
-                <a class="btn btn-sm btn-outline-primary" href="<?= url('export-management-csv') . '&' . $exportMgmtQuery ?>">
-                    <i class="bi bi-filetype-csv me-1"></i> Export CSV
+                <a class="btn btn-sm btn-outline-success fw-semibold" href="<?= url('export-management-csv') . '&' . $exportMgmtQuery ?>">
+                    <i class="bi bi-file-earmark-excel-fill me-1"></i> Excel (.xlsx)
                 </a>
                 <a class="btn btn-sm btn-primary fw-semibold" href="<?= url('export-management-pdf') . '&' . $exportMgmtQuery ?>">
                     <i class="bi bi-file-earmark-pdf-fill me-1"></i> Executive PDF
