@@ -350,8 +350,8 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                 <a class="btn btn-sm btn-outline-dark" href="<?= url('label-sheet') . '&' . $filterQuery ?>" target="_blank">
                     Print All Labels (<?= number_format($totalRows) ?>)
                 </a>
-                <a class="btn btn-sm btn-outline-primary" href="<?= url('export-csv') . '&' . $filterQuery ?>">
-                    <i class="bi bi-filetype-csv me-1"></i> CSV
+                <a class="btn btn-sm btn-outline-success fw-semibold" href="<?= url('export-csv') . '&' . $filterQuery ?>">
+                    <i class="bi bi-file-earmark-excel-fill me-1"></i> Excel (.xlsx)
                 </a>
                 <a class="btn btn-sm btn-primary" href="<?= url('export-pdf') . '&' . $filterQuery ?>">
                     <i class="bi bi-file-earmark-pdf me-1"></i> PDF Report

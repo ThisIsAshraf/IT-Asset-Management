@@ -2,10 +2,17 @@
 
 namespace App\Services;
 
+use App\Controllers\SettingsController;
 use App\Database;
 use Dompdf\Dompdf;
 use Dompdf\Options;
 use PDO;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 final class Exports
 {
@@ -90,7 +97,7 @@ final class Exports
     }
 
     /**
-     * Extract plain-text cell value for a row & column key (used by CSV & PDF).
+     * Extract plain-text cell value for a row & column key (used by PDF & fallback).
      */
     public static function formatCellPlain(array $r, string $colKey, ?array $dep = null): string
     {
@@ -344,51 +351,341 @@ final class Exports
             . '</div>';
     }
 
+    /**
+     * Export filtered Asset Register + Executive Breakdown as a formatted 2-Sheet Excel Workbook (.xlsx).
+     */
     public static function csv(): never
     {
         $reportType   = self::getReportType();
+        $customSub    = trim((string)setting('report_sub_' . $reportType, ''));
+        $reportTitle  = $customSub !== '' ? $customSub : strtoupper(self::REPORT_TYPES[$reportType]);
         $selectedCols = self::getSelectedColumns();
+        $pdfCfg       = self::getPdfBrandingConfig();
+        $baseCurrency = SettingsController::getBaseCurrency();
+        $rates        = SettingsController::getCurrencyRates();
+
+        $hexMain = ltrim($pdfCfg['accent_color'], '#');
+        if (!preg_match('/^[0-9A-Fa-f]{6}$/', $hexMain)) {
+            $hexMain = '0D6EFD';
+        }
+
         [$sql, $params] = self::buildFilterQuery();
         $stmt = Database::pdo()->prepare($sql);
         $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        header('Content-Type: text/csv; charset=utf-8');
-        header('Content-Disposition: attachment; filename="nsg_' . $reportType . '_report_' . date('Ymd_His') . '.csv"');
+        $spreadsheet = new Spreadsheet();
+        $spreadsheet->getProperties()
+            ->setCreator($pdfCfg['header_title'])
+            ->setTitle($reportTitle)
+            ->setSubject('Asset Register & Executive Breakdown');
 
-        $out = fopen('php://output', 'w');
-        fwrite($out, "\xEF\xBB\xBF");
+        $headerStyle = [
+            'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 10],
+            'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => $hexMain]],
+            'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
+            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
+        ];
+        $cellBorder = [
+            'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'E2E8F0']]],
+            'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
+        ];
+        $totalRowStyle = [
+            'font'    => ['bold' => true, 'color' => ['rgb' => '0F172A']],
+            'fill'    => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F1F5F9']],
+            'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '94A3B8']]],
+        ];
+
+        // =====================================================================
+        // SHEET 1: ASSET REGISTER
+        // =====================================================================
+        $s1 = $spreadsheet->getActiveSheet();
+        $s1->setTitle('Asset Register');
+        $s1->setShowGridlines(true);
+
+        $colCount    = max(1, count($selectedCols));
+        $lastColLett = Coordinate::stringFromColumnIndex($colCount);
+
+        $s1->setCellValue('A1', $pdfCfg['header_title'] . ' — ' . $reportTitle);
+        $s1->mergeCells("A1:{$lastColLett}1");
+        $s1->getStyle('A1')->getFont()->setBold(true)->setSize(14)->getColor()->setRGB($hexMain);
+        $s1->getRowDimension(1)->setRowHeight(24);
+
+        $s1->setCellValue('A2', 'Generated: ' . format_dt(gmdate('Y-m-d H:i:s')) . ' (' . tz_label() . ')  |  Total Matching Assets: ' . count($rows) . '  |  Base Reporting Currency: ' . $baseCurrency);
+        $s1->mergeCells("A2:{$lastColLett}2");
+        $s1->getStyle('A2')->getFont()->setBold(true)->setSize(9.5)->getColor()->setRGB('475569');
+        $s1->getRowDimension(2)->setRowHeight(18);
 
         $headers = [];
         foreach ($selectedCols as $colKey) {
-            $headers[] = self::AVAILABLE_COLUMNS[$colKey]['label'];
+            $label     = self::AVAILABLE_COLUMNS[$colKey]['label'];
+            $headers[] = in_array($colKey, ['unit_cost', 'accum_deprec', 'book_value'], true)
+                ? "{$label} ({$baseCurrency})"
+                : $label;
         }
-        fputcsv($out, $headers);
+        $s1->fromArray($headers, null, 'A4');
+        $s1->getStyle("A4:{$lastColLett}4")->applyFromArray($headerStyle);
+        $s1->getRowDimension(4)->setRowHeight(22);
+        $s1->freezePane('A5');
 
-        $needsDep = in_array('accum_deprec', $selectedCols, true) || in_array('book_value', $selectedCols, true);
+        $statusCounts   = ['available' => 0, 'assigned' => 0, 'maintenance' => 0, 'retired' => 0, 'missing' => 0];
+        $totInitialBase = 0.0;
+        $totBookBase    = 0.0;
+        $totAccumBase   = 0.0;
+        $branchAgg      = [];
+        $catAgg         = [];
 
-        while ($r = $stmt->fetch(PDO::FETCH_ASSOC)) {
-            $dep = null;
-            if ($needsDep) {
-                $cost       = (float)($r['unit_cost'] ?? 0);
-                $startDate  = $r['purchase_date'] ?: $r['created_at'];
-                $customLife = !empty($r['useful_life_months']) ? (int)$r['useful_life_months'] : null;
-                $dep        = DepreciationService::calculate(
-                    $cost,
-                    $startDate,
-                    (int)$r['category_code'],
-                    (string)($r['condition_status'] ?? 'good'),
-                    $customLife
-                );
+        $rIdx = 5;
+        foreach ($rows as $r) {
+            $st = strtolower(trim((string)($r['status'] ?? 'available')));
+            if (isset($statusCounts[$st])) {
+                $statusCounts[$st]++;
             }
+
+            $rawCost    = (float)($r['unit_cost'] ?? 0);
+            $curr       = strtoupper(trim((string)($r['currency'] ?: $baseCurrency)));
+            $startDate  = $r['purchase_date'] ?: $r['created_at'];
+            $customLife = !empty($r['useful_life_months']) ? (int)$r['useful_life_months'] : null;
+
+            $dep = DepreciationService::calculate(
+                $rawCost,
+                $startDate,
+                (int)$r['category_code'],
+                (string)($r['condition_status'] ?? 'good'),
+                $customLife
+            );
+
+            $rateDiv     = ($curr === $baseCurrency) ? 1.0 : ((isset($rates[$curr]) && $rates[$curr] > 0) ? (float)$rates[$curr] : 1.0);
+            $initialBase = round($rawCost / $rateDiv, 2);
+            $bookBase    = round((float)$dep['current_value'] / $rateDiv, 2);
+            $accumBase   = round((float)$dep['accumulated'] / $rateDiv, 2);
+
+            $totInitialBase += $initialBase;
+            $totBookBase    += $bookBase;
+            $totAccumBase   += $accumBase;
+
+            $bKey = trim((string)($r['branch_code'] ?? 'UNASSIGNED'));
+            $bNam = trim((string)($r['branch_name'] ?? $bKey));
+            if (!isset($branchAgg[$bKey])) {
+                $branchAgg[$bKey] = ['code' => $bKey, 'name' => $bNam, 'total' => 0, 'avail' => 0, 'assign' => 0, 'maint' => 0, 'cost' => 0.0, 'book' => 0.0];
+            }
+            $branchAgg[$bKey]['total']++;
+            if ($st === 'available') $branchAgg[$bKey]['avail']++;
+            if ($st === 'assigned') $branchAgg[$bKey]['assign']++;
+            if ($st === 'maintenance' || $st === 'missing') $branchAgg[$bKey]['maint']++;
+            $branchAgg[$bKey]['cost'] += $initialBase;
+            $branchAgg[$bKey]['book'] += $bookBase;
+
+            $cKey = trim((string)($r['category'] ?? 'Uncategorized'));
+            if (!isset($catAgg[$cKey])) {
+                $catAgg[$cKey] = ['name' => $cKey, 'total' => 0, 'avail' => 0, 'assign' => 0, 'maint' => 0, 'cost' => 0.0, 'book' => 0.0];
+            }
+            $catAgg[$cKey]['total']++;
+            if ($st === 'available') $catAgg[$cKey]['avail']++;
+            if ($st === 'assigned') $catAgg[$cKey]['assign']++;
+            if ($st === 'maintenance' || $st === 'missing') $catAgg[$cKey]['maint']++;
+            $catAgg[$cKey]['cost'] += $initialBase;
+            $catAgg[$cKey]['book'] += $bookBase;
 
             $line = [];
             foreach ($selectedCols as $colKey) {
-                $line[] = self::formatCellPlain($r, $colKey, $dep);
+                if ($colKey === 'unit_cost') {
+                    $line[] = $initialBase;
+                } elseif ($colKey === 'accum_deprec') {
+                    $line[] = $accumBase;
+                } elseif ($colKey === 'book_value') {
+                    $line[] = $bookBase;
+                } else {
+                    $line[] = self::formatCellPlain($r, $colKey, $dep);
+                }
             }
-            fputcsv($out, $line);
+            $s1->fromArray($line, null, "A{$rIdx}");
+            $s1->getStyle("A{$rIdx}:{$lastColLett}{$rIdx}")->applyFromArray($cellBorder);
+            if ($rIdx % 2 === 0) {
+                $s1->getStyle("A{$rIdx}:{$lastColLett}{$rIdx}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F8FAFC');
+            }
+
+            foreach ($selectedCols as $cIdx => $colKey) {
+                $cLett = Coordinate::stringFromColumnIndex($cIdx + 1);
+                if ($colKey === 'asset_tag') {
+                    $s1->getStyle("{$cLett}{$rIdx}")->getFont()->setBold(true);
+                } elseif (in_array($colKey, ['unit_cost', 'accum_deprec', 'book_value'], true)) {
+                    $s1->getStyle("{$cLett}{$rIdx}")->getNumberFormat()->setFormatCode('#,##0.00');
+                    $s1->getStyle("{$cLett}{$rIdx}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                } elseif ($colKey === 'status') {
+                    $statusFill = match ($st) {
+                        'available'   => 'DCFCE7',
+                        'assigned'    => 'DBEAFE',
+                        'maintenance' => 'FEF3C7',
+                        default       => 'F1F5F9',
+                    };
+                    $s1->getStyle("{$cLett}{$rIdx}")->getFont()->setBold(true);
+                    $s1->getStyle("{$cLett}{$rIdx}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                    $s1->getStyle("{$cLett}{$rIdx}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB($statusFill);
+                }
+            }
+
+            $s1->getRowDimension($rIdx)->setRowHeight(19);
+            $rIdx++;
         }
 
-        fclose($out);
+        if ($rIdx > 5) {
+            $endDataRow = $rIdx - 1;
+            $s1->setAutoFilter("A4:{$lastColLett}{$endDataRow}");
+
+            $s1->setCellValue("A{$rIdx}", 'TOTAL (' . count($rows) . ' Assets)');
+            foreach ($selectedCols as $cIdx => $colKey) {
+                if (in_array($colKey, ['unit_cost', 'accum_deprec', 'book_value'], true)) {
+                    $cLett = Coordinate::stringFromColumnIndex($cIdx + 1);
+                    $s1->setCellValue("{$cLett}{$rIdx}", "=SUM({$cLett}5:{$cLett}{$endDataRow})");
+                    $s1->getStyle("{$cLett}{$rIdx}")->getNumberFormat()->setFormatCode('#,##0.00');
+                    $s1->getStyle("{$cLett}{$rIdx}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                }
+            }
+            $s1->getStyle("A{$rIdx}:{$lastColLett}{$rIdx}")->applyFromArray($totalRowStyle);
+            $s1->getRowDimension($rIdx)->setRowHeight(21);
+        }
+
+        for ($i = 1; $i <= $colCount; $i++) {
+            $s1->getColumnDimension(Coordinate::stringFromColumnIndex($i))->setAutoSize(true);
+        }
+
+        // =====================================================================
+        // SHEET 2: EXECUTIVE BREAKDOWN
+        // =====================================================================
+        $s2 = $spreadsheet->createSheet();
+        $s2->setTitle('Executive Breakdown');
+        $s2->setShowGridlines(true);
+
+        $s2->setCellValue('A1', $pdfCfg['header_title'] . ' — EXECUTIVE SUMMARY');
+        $s2->mergeCells('A1:G1');
+        $s2->getStyle('A1')->getFont()->setBold(true)->setSize(14)->getColor()->setRGB($hexMain);
+        $s2->getRowDimension(1)->setRowHeight(24);
+
+        $s2->setCellValue('A2', $reportTitle . '  |  Reporting Currency: ' . $baseCurrency);
+        $s2->mergeCells('A2:G2');
+        $s2->getStyle('A2')->getFont()->setBold(true)->setSize(10)->getColor()->setRGB('475569');
+
+        $s2->setCellValue('A4', '1. FLEET STATUS & VALUATION SCORECARD');
+        $s2->getStyle('A4')->getFont()->setBold(true)->setSize(11);
+
+        $s2->fromArray(['Metric', 'Value', 'Share / Financial Notes'], null, 'A5');
+        $s2->getStyle('A5:C5')->applyFromArray($headerStyle);
+        $s2->getRowDimension(5)->setRowHeight(21);
+
+        $totCount = max(1, count($rows));
+        $scoreRows = [
+            ['Total Matching Fleet', count($rows), '100% of filtered report scope'],
+            ['Available in Stock', $statusCounts['available'], round(($statusCounts['available'] / $totCount) * 100, 1) . '% ready for deployment'],
+            ['Assigned to Staff', $statusCounts['assigned'], round(($statusCounts['assigned'] / $totCount) * 100, 1) . '% active utilization'],
+            ['In Maintenance / Repair', $statusCounts['maintenance'], round(($statusCounts['maintenance'] / $totCount) * 100, 1) . '% under service'],
+            ['Retired / Missing', $statusCounts['retired'] + $statusCounts['missing'], 'Inactive / written-off units'],
+            ['Total Initial Acquisition Cost (' . $baseCurrency . ')', round($totInitialBase, 2), 'Converted to base reporting currency'],
+            ['Total Accumulated Depreciation (' . $baseCurrency . ')', round($totAccumBase, 2), 'Straight-line lifecycle depreciation'],
+            ['Total Current Net Book Value (' . $baseCurrency . ')', round($totBookBase, 2), 'Current carrying asset value'],
+        ];
+
+        $sr = 6;
+        foreach ($scoreRows as $idx => $sc) {
+            $s2->fromArray($sc, null, "A{$sr}");
+            $s2->getStyle("A{$sr}:C{$sr}")->applyFromArray($cellBorder);
+            $s2->getStyle("A{$sr}")->getFont()->setBold(true);
+            $s2->getStyle("B{$sr}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            if ($idx >= 5) {
+                $s2->getStyle("B{$sr}")->getNumberFormat()->setFormatCode('#,##0.00');
+                $s2->getStyle("B{$sr}")->getFont()->setBold(true);
+            } else {
+                $s2->getStyle("B{$sr}")->getNumberFormat()->setFormatCode('#,##0');
+            }
+            $s2->getRowDimension($sr)->setRowHeight(19);
+            $sr++;
+        }
+
+        // Branch Breakdown Table
+        $sr += 1;
+        $s2->setCellValue("A{$sr}", '2. BREAKDOWN BY BRANCH / LOCATION');
+        $s2->getStyle("A{$sr}")->getFont()->setBold(true)->setSize(11);
+        $sr++;
+
+        $s2->fromArray(['Branch Code', 'Branch Name', 'Total Assets', 'Available', 'Assigned', 'Initial Cost (' . $baseCurrency . ')', 'Net Book Value (' . $baseCurrency . ')'], null, "A{$sr}");
+        $s2->getStyle("A{$sr}:G{$sr}")->applyFromArray($headerStyle);
+        $s2->getRowDimension($sr)->setRowHeight(21);
+        $bStart = $sr + 1;
+        $sr++;
+
+        foreach ($branchAgg as $ba) {
+            $s2->fromArray([$ba['code'], $ba['name'], $ba['total'], $ba['avail'], $ba['assign'], round($ba['cost'], 2), round($ba['book'], 2)], null, "A{$sr}");
+            $s2->getStyle("A{$sr}:G{$sr}")->applyFromArray($cellBorder);
+            $s2->getStyle("A{$sr}")->getFont()->setBold(true);
+            $s2->getStyle("C{$sr}:E{$sr}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $s2->getStyle("C{$sr}:E{$sr}")->getNumberFormat()->setFormatCode('#,##0');
+            $s2->getStyle("F{$sr}:G{$sr}")->getNumberFormat()->setFormatCode('#,##0.00');
+            $s2->getRowDimension($sr)->setRowHeight(19);
+            $sr++;
+        }
+        $bEnd = max($bStart, $sr - 1);
+        $s2->setCellValue("A{$sr}", 'TOTAL');
+        $s2->setCellValue("B{$sr}", 'All Branches');
+        foreach (['C', 'D', 'E'] as $cl) {
+            $s2->setCellValue("{$cl}{$sr}", "=SUM({$cl}{$bStart}:{$cl}{$bEnd})");
+            $s2->getStyle("{$cl}{$sr}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $s2->getStyle("{$cl}{$sr}")->getNumberFormat()->setFormatCode('#,##0');
+        }
+        foreach (['F', 'G'] as $cl) {
+            $s2->setCellValue("{$cl}{$sr}", "=SUM({$cl}{$bStart}:{$cl}{$bEnd})");
+            $s2->getStyle("{$cl}{$sr}")->getNumberFormat()->setFormatCode('#,##0.00');
+        }
+        $s2->getStyle("A{$sr}:G{$sr}")->applyFromArray($totalRowStyle);
+        $s2->getRowDimension($sr)->setRowHeight(20);
+
+        // Category Breakdown Table
+        $sr += 2;
+        $s2->setCellValue("A{$sr}", '3. BREAKDOWN BY HARDWARE CATEGORY');
+        $s2->getStyle("A{$sr}")->getFont()->setBold(true)->setSize(11);
+        $sr++;
+
+        $s2->fromArray(['Category', 'Total Assets', 'Available', 'Assigned', 'Maintenance', 'Initial Cost (' . $baseCurrency . ')', 'Net Book Value (' . $baseCurrency . ')'], null, "A{$sr}");
+        $s2->getStyle("A{$sr}:G{$sr}")->applyFromArray($headerStyle);
+        $s2->getRowDimension($sr)->setRowHeight(21);
+        $cStart = $sr + 1;
+        $sr++;
+
+        foreach ($catAgg as $ca) {
+            $s2->fromArray([$ca['name'], $ca['total'], $ca['avail'], $ca['assign'], $ca['maint'], round($ca['cost'], 2), round($ca['book'], 2)], null, "A{$sr}");
+            $s2->getStyle("A{$sr}:G{$sr}")->applyFromArray($cellBorder);
+            $s2->getStyle("A{$sr}")->getFont()->setBold(true);
+            $s2->getStyle("B{$sr}:E{$sr}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $s2->getStyle("B{$sr}:E{$sr}")->getNumberFormat()->setFormatCode('#,##0');
+            $s2->getStyle("F{$sr}:G{$sr}")->getNumberFormat()->setFormatCode('#,##0.00');
+            $s2->getRowDimension($sr)->setRowHeight(19);
+            $sr++;
+        }
+        $cEnd = max($cStart, $sr - 1);
+        $s2->setCellValue("A{$sr}", 'TOTAL');
+        foreach (['B', 'C', 'D', 'E'] as $cl) {
+            $s2->setCellValue("{$cl}{$sr}", "=SUM({$cl}{$cStart}:{$cl}{$cEnd})");
+            $s2->getStyle("{$cl}{$sr}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $s2->getStyle("{$cl}{$sr}")->getNumberFormat()->setFormatCode('#,##0');
+        }
+        foreach (['F', 'G'] as $cl) {
+            $s2->setCellValue("{$cl}{$sr}", "=SUM({$cl}{$cStart}:{$cl}{$cEnd})");
+            $s2->getStyle("{$cl}{$sr}")->getNumberFormat()->setFormatCode('#,##0.00');
+        }
+        $s2->getStyle("A{$sr}:G{$sr}")->applyFromArray($totalRowStyle);
+        $s2->getRowDimension($sr)->setRowHeight(20);
+
+        for ($i = 1; $i <= 7; $i++) {
+            $s2->getColumnDimension(Coordinate::stringFromColumnIndex($i))->setAutoSize(true);
+        }
+
+        $spreadsheet->setActiveSheetIndex(0);
+
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="nsg_' . $reportType . '_report_' . date('Ymd_His') . '.xlsx"');
+        header('Cache-Control: max-age=0');
+
+        $writer = new Xlsx($spreadsheet);
+        $writer->save('php://output');
         exit;
     }
 
