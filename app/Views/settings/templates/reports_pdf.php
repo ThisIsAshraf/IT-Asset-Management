@@ -19,7 +19,7 @@
                     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <div>
                             <h6 class="mb-0 fw-bold">Exported PDF Reports — Header, Title &amp; Subtitles</h6>
-                            <small class="text-secondary">Control banner, logo, colors, footer, and subtitles across all PDF exports.</small>
+                            <small class="text-secondary">Control banner, logo, colors, footer, default period, and subtitles across all PDF exports.</small>
                         </div>
                         <button type="submit" class="btn btn-sm btn-primary px-3 fw-semibold">
                             <i class="bi bi-check2 me-1"></i> Save Report Headers
@@ -78,7 +78,7 @@
                         </div>
 
                         <div class="border-top pt-3">
-                            <div class="small fw-bold text-uppercase text-secondary mb-2">Individual Report Subtitles</div>
+                            <div class="small fw-bold text-uppercase text-secondary mb-2">Individual Report Subtitles &amp; Management Defaults</div>
                             <div class="row g-2">
                                 <div class="col-12 col-md-6">
                                     <label class="form-label small mb-1">Complete Asset Register</label>
@@ -105,9 +105,25 @@
                                     <label class="form-label small mb-1">Decommissioned &amp; Retired</label>
                                     <input class="form-control form-control-sm" name="report_sub_decommission" value="<?= e($settings['report_sub_decommission'] ?? 'DECOMMISSIONED & RETIRED ASSETS') ?>">
                                 </div>
-                                <div class="col-12">
+                                <div class="col-12 col-md-6">
                                     <label class="form-label small mb-1">Employee &amp; Manager Directory</label>
                                     <input class="form-control form-control-sm" name="report_sub_employees" value="<?= e($settings['report_sub_employees'] ?? 'CORPORATE EMPLOYEE & REPORTING MANAGER DIRECTORY') ?>">
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label small mb-1 fw-semibold text-primary">Default Management Report Frequency</label>
+                                    <?php $curMgmtPeriod = $settings['default_management_period'] ?? 'monthly'; ?>
+                                    <select class="form-select form-select-sm" name="default_management_period">
+                                        <option value="weekly" <?= $curMgmtPeriod === 'weekly' ? 'selected' : '' ?>>Weekly (7 Days)</option>
+                                        <option value="bimonthly" <?= $curMgmtPeriod === 'bimonthly' ? 'selected' : '' ?>>Bi-Monthly (15 Days)</option>
+                                        <option value="monthly" <?= $curMgmtPeriod === 'monthly' ? 'selected' : '' ?>>Monthly (Calendar Month)</option>
+                                        <option value="quarterly" <?= $curMgmtPeriod === 'quarterly' ? 'selected' : '' ?>>Quarterly (3 Months)</option>
+                                    </select>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small mb-1 fw-semibold text-primary">Periodic Management Executive Report Subtitle</label>
+                                    <input class="form-control form-control-sm" name="report_sub_management"
+                                        value="<?= e($settings['report_sub_management'] ?? 'EXECUTIVE IT ASSET MANAGEMENT REPORT') ?>"
+                                        placeholder="EXECUTIVE IT ASSET MANAGEMENT REPORT">
                                 </div>
                             </div>
                         </div>

@@ -229,6 +229,8 @@ final class SettingsController extends BaseController
             'report_sub_maintenance'      => 'MAINTENANCE, REPAIR & MISSING WATCHLIST',
             'report_sub_decommission'     => 'DECOMMISSIONED & RETIRED ASSETS',
             'report_sub_employees'        => 'CORPORATE EMPLOYEE & REPORTING MANAGER DIRECTORY',
+            'report_sub_management'       => 'EXECUTIVE IT ASSET MANAGEMENT REPORT',
+            'default_management_period'   => 'monthly',
             'email_sig_enabled'           => '1',
             'email_sig_closing'           => 'Should you have any questions, please let me know.',
             'email_sig_name'              => 'Ashraful Alam Shihab',
@@ -606,14 +608,14 @@ final class SettingsController extends BaseController
 
         // Section 5A: Label & Sticker Style Defaults
         if ($section === 'labels' || $section === 'all') {
-            $allowedStyles = ['classic', 'hybrid', 'square_qr', 'industrial', 'minimal_logo', 'double_border'];
+            $allowedStyles = ['classic', 'hybrid', 'square_qr', 'industrial', 'minimal_logo', 'double_border', 'micro_qr_id', 'micro_qr_only'];
             $style = trim((string)($_POST['default_label_style'] ?? 'hybrid'));
             if (!in_array($style, $allowedStyles, true)) {
                 $style = 'hybrid';
             }
             $labelMode = ($_POST['default_label_mode'] ?? 'thermal') === 'a4' ? 'a4' : 'thermal';
-            $thermW    = max(20, min(210, (float)($_POST['default_thermal_width_mm'] ?? 60)));
-            $thermH    = max(12, min(297, (float)($_POST['default_thermal_height_mm'] ?? 40)));
+            $thermW    = max(15, min(210, (float)($_POST['default_thermal_width_mm'] ?? 60)));
+            $thermH    = max(10, min(297, (float)($_POST['default_thermal_height_mm'] ?? 40)));
             $padLeft   = max(0, min(25, (float)($_POST['default_thermal_pad_left_mm'] ?? 3.0)));
             $padTop    = max(0, min(25, (float)($_POST['default_thermal_pad_top_mm'] ?? 2.5)));
 
@@ -647,10 +649,18 @@ final class SettingsController extends BaseController
                 'report_sub_maintenance',
                 'report_sub_decommission',
                 'report_sub_employees',
+                'report_sub_management',
             ];
             foreach ($reportPdfKeys as $k) {
                 $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);
             }
+
+            $mgmtPeriod = trim((string)($_POST['default_management_period'] ?? 'monthly'));
+            if (!in_array($mgmtPeriod, ['weekly', 'bimonthly', 'monthly', 'quarterly'], true)) {
+                $mgmtPeriod = 'monthly';
+            }
+            $stmt->execute(['default_management_period', $mgmtPeriod]);
+
             if ($section === 'reports_pdf') {
                 $tab = 'templates';
                 flash('success', 'PDF Report Header, Titles & Subtitles saved.');
