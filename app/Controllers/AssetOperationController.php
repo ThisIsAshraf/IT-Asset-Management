@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Models\AssetOperationModel;
 use App\Services\UploadService;
+use App\Services\WarrantySyncService;
 use RuntimeException;
 use Throwable;
 
@@ -552,13 +553,50 @@ final class AssetOperationController extends BaseController
     }
 
     /**
+     * Auto-fetch PO-linked assets (Laptops, Monitors, Headphones, Keyboards/Mice)
+     * and create/sync warranty policies using Admin Panel category durations (?page=warranties-sync-po).
+     */
+    public static function syncWarrantiesFromPo(): void
+    {
+        self::requireRoles(['Super Admin', 'IT Administrator']);
+
+        $overwrite      = !empty($_POST['overwrite_existing']);
+        $includeAdapter = !empty($_POST['include_laptop_adapter']);
+
+        try {
+            $res = WarrantySyncService::syncFromPurchaseOrders(self::db(), $overwrite, $includeAdapter);
+
+            audit('sync_warranties_po', 'warranty', null, $res);
+
+            $msg = "PO Warranty Sync complete ({$res['scanned']} PO-linked assets scanned): "
+                . "{$res['inserted']} device warrant" . ($res['inserted'] === 1 ? 'y' : 'ies') . " created";
+            if ($res['adapters_created'] > 0) {
+                $msg .= ", {$res['adapters_created']} Laptop Charging Adapter warrant" . ($res['adapters_created'] === 1 ? 'y' : 'ies') . " created";
+            }
+            if ($res['updated'] > 0) {
+                $msg .= ", {$res['updated']} updated";
+            }
+            if ($res['skipped'] > 0) {
+                $msg .= " ({$res['skipped']} already synced / skipped)";
+            }
+            flash('success', $msg . '.');
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to sync warranties from POs: ' . $e->getMessage());
+        }
+
+        redirect(url('warranties'));
+    }
+
+    /**
      * Render the Warranty Policies & Expirations view (?page=warranties).
      */
     public static function warrantiesView(): void
     {
         self::requireAuth();
 
-        $data = AssetOperationModel::getWarrantiesData(self::db());
+        $page    = max(1, (int)($_GET['wp'] ?? 1));
+        $perPage = max(10, min(100, (int)($_GET['per_page'] ?? 20)));
+        $data    = AssetOperationModel::getWarrantiesData(self::db(), $page, $perPage);
 
         self::view('operations/warranties', $data, 'Warranty Policies & Expirations');
     }

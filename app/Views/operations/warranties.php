@@ -4,27 +4,28 @@
 /** @var array<int, array<string, mixed>> $assets */
 /** @var array<int, array<string, mixed>> $branches */
 /** @var int $uninsuredCount */
-$warranties     = $warranties ?? [];
-$assets         = $assets ?? [];
-$branches       = $branches ?? [];
-$uninsuredCount = (int)($uninsuredCount ?? 0);
-
-$totalPolicies = count($warranties);
-$activeCount   = 0;
-$expiringCount = 0;
-$expiredCount  = 0;
-
-foreach ($warranties as $w) {
-    $d = (int)($w['days_left'] ?? 0);
-    if ($d < 0) {
-        $expiredCount++;
-    } elseif ($d <= 30) {
-        $expiringCount++;
-        $activeCount++;
-    } else {
-        $activeCount++;
-    }
-}
+/** @var int $poEligibleCount */
+/** @var int $totalPolicies */
+/** @var int $activeCount */
+/** @var int $expiringCount */
+/** @var int $expiredCount */
+/** @var int $currentPage */
+/** @var int $totalPages */
+/** @var int $perPage */
+$warranties      = $warranties ?? [];
+$assets          = $assets ?? [];
+$branches        = $branches ?? [];
+$uninsuredCount  = (int)($uninsuredCount ?? 0);
+$poEligibleCount = (int)($poEligibleCount ?? 0);
+$totalPolicies   = (int)($totalPolicies ?? count($warranties));
+$activeCount     = (int)($activeCount ?? 0);
+$expiringCount   = (int)($expiringCount ?? 0);
+$expiredCount    = (int)($expiredCount ?? 0);
+$currentPage     = max(1, (int)($currentPage ?? 1));
+$totalPages      = max(1, (int)($totalPages ?? 1));
+$perPage         = max(10, (int)($perPage ?? 20));
+$isSuperAdmin    = (string)(\App\Auth::user()['role'] ?? '') === 'Super Admin';
+$wRules          = \App\Services\WarrantySyncService::getWarrantyRules();
 ?>
 
 <!-- Top Executive KPI Strip -->
@@ -72,13 +73,22 @@ foreach ($warranties as $w) {
     </div>
 </div>
 
-<!-- Toolbar: Import & Export Actions -->
+<!-- Toolbar: Sync from POs, Configure Rules, Import & Export Actions -->
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <div class="small text-secondary">
         <i class="bi bi-shield-check text-primary me-1"></i>
-        Track OEM &amp; extended support contracts, expiration alerts, and bulk CSV records.
+        Auto-sync warranties from PO-linked assets (Laptops: <?= (int)($wRules['laptop_months'] / 12) ?>y + Adapter: <?= (int)($wRules['laptop_adapter_months'] / 12) ?>y, Monitors: <?= (int)($wRules['monitor_months'] / 12) ?>y, Peripherals: <?= (int)($wRules['headphone_months'] / 12) ?>y).
     </div>
     <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-success fw-semibold" data-bs-toggle="modal" data-bs-target="#syncPoWarrantyModal">
+            <i class="bi bi-arrow-repeat me-1"></i> Auto-Fetch from POs
+            <?php if ($poEligibleCount > 0): ?>
+                <span class="badge bg-light text-success ms-1"><?= $poEligibleCount ?> New</span>
+            <?php endif; ?>
+        </button>
+        <a href="<?= e(url('settings', ['tab' => 'templates', 'form' => 'warranty_rules'])) ?>" class="btn btn-sm btn-outline-secondary bg-white">
+            <i class="bi bi-sliders me-1"></i> Warranty Rules
+        </a>
         <a href="<?= e(url('warranties-template')) ?>" class="btn btn-sm btn-outline-secondary bg-white">
             <i class="bi bi-file-earmark-spreadsheet me-1"></i> CSV Template
         </a>
@@ -92,7 +102,7 @@ foreach ($warranties as $w) {
 </div>
 
 <div class="row g-4">
-    <!-- Left Column: Register Asset Warranty with Searchable Asset Picker -->
+    <!-- Left Column: Register Asset Warranty with Auto-Fill from PO -->
     <div class="col-lg-4">
         <div class="card shadow-sm">
             <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
@@ -107,26 +117,39 @@ foreach ($warranties as $w) {
                         <div class="input-group input-group-sm mb-1.5">
                             <span class="input-group-text bg-white text-secondary"><i class="bi bi-search"></i></span>
                             <input type="text" class="form-control" id="warrantyAssetSearchInput"
-                                placeholder="Type tag, device name, or serial..."
+                                placeholder="Type tag, device name, PO #, or serial..."
                                 oninput="filterWarrantyAssetOptions(this.value)">
                             <button type="button" class="btn btn-outline-secondary" title="Clear search"
                                 onclick="document.getElementById('warrantyAssetSearchInput').value=''; filterWarrantyAssetOptions('');">
                                 <i class="bi bi-x-lg"></i>
                             </button>
                         </div>
-                        <select class="form-select form-select-sm" name="asset_id" id="warrantyAssetSelect" required>
+                        <select class="form-select form-select-sm" name="asset_id" id="warrantyAssetSelect" onchange="autoFillWarrantyFromAsset(this)" required>
                             <option value="">Select Asset (<?= count($assets) ?> available)...</option>
                             <?php foreach ($assets as $a): ?>
                                 <?php
-                                $aTag    = (string)($a['asset_tag'] ?? '');
-                                $aPrev   = (string)($a['previous_asset_tag'] ?? '');
-                                $aName   = (string)($a['name'] ?? '');
-                                $aSerial = (string)($a['serial_number'] ?? '');
-                                $aBranch = (string)($a['branch_code'] ?? '');
-                                $hay     = strtolower(trim("{$aTag} {$aPrev} {$aName} {$aSerial} {$aBranch}"));
-                                $label   = $aTag . ' — ' . $aName . ($aSerial !== '' ? " (SN: {$aSerial})" : '');
+                                $aTag     = (string)($a['asset_tag'] ?? '');
+                                $aPrev    = (string)($a['previous_asset_tag'] ?? '');
+                                $aName    = (string)($a['name'] ?? '');
+                                $aCat     = (string)($a['category_name'] ?? '');
+                                $aBrand   = \App\Services\AllocationFormService::normalizeBrand((string)($a['manufacturer'] ?? ''));
+                                $aSerial  = (string)($a['serial_number'] ?? '');
+                                $aBranch  = (string)($a['branch_code'] ?? '');
+                                $aPo      = (string)($a['po_number'] ?? '');
+                                $aVendor  = (string)($a['vendor_name'] ?? '');
+                                $aStart   = (string)($a['po_purchase_date'] ?? '');
+                                $aMonths  = \App\Services\WarrantySyncService::resolveMonthsForCategory($aCat);
+                                $hay      = strtolower(trim("{$aTag} {$aPrev} {$aName} {$aCat} {$aSerial} {$aBranch} {$aPo}"));
+                                $label    = $aTag . ' — ' . $aName . ($aPo !== '' ? " [{$aPo}]" : '') . ($aSerial !== '' ? " (SN: {$aSerial})" : '');
                                 ?>
-                                <option value="<?= (int)$a['id'] ?>" data-search="<?= e($hay) ?>">
+                                <option value="<?= (int)$a['id'] ?>"
+                                    data-search="<?= e($hay) ?>"
+                                    data-brand="<?= e($aBrand) ?>"
+                                    data-vendor="<?= e($aVendor) ?>"
+                                    data-po="<?= e($aPo) ?>"
+                                    data-start="<?= e($aStart) ?>"
+                                    data-months="<?= (int)$aMonths ?>"
+                                    data-category="<?= e($aCat) ?>">
                                     <?= e($label) ?>
                                 </option>
                             <?php endforeach; ?>
@@ -136,12 +159,12 @@ foreach ($warranties as $w) {
 
                     <div class="mb-3">
                         <label class="form-label fw-semibold small">Warranty Provider / OEM</label>
-                        <input class="form-control form-control-sm" name="provider" placeholder="e.g. Dell ProSupport, AppleCare, Lenovo">
+                        <input class="form-control form-control-sm" name="provider" id="warrantyProviderInput" placeholder="e.g. Dell ProSupport, Lenovo, Acer">
                     </div>
 
                     <div class="mb-3">
-                        <label class="form-label fw-semibold small">Policy / Service Contract #</label>
-                        <input class="form-control form-control-sm font-monospace" name="policy_number" placeholder="e.g. DEL-PS-99214">
+                        <label class="form-label fw-semibold small">Policy / PO Contract #</label>
+                        <input class="form-control form-control-sm font-monospace" name="policy_number" id="warrantyPolicyInput" placeholder="e.g. NSG-PO-2026-0001">
                     </div>
 
                     <div class="row g-2 mb-2">
@@ -167,7 +190,7 @@ foreach ($warranties as $w) {
 
                     <div class="mb-3">
                         <label class="form-label fw-semibold small">Coverage Terms &amp; Notes</label>
-                        <textarea class="form-control form-control-sm" name="notes" rows="2" placeholder="e.g. Next business day on-site repair."></textarea>
+                        <textarea class="form-control form-control-sm" name="notes" id="warrantyNotesInput" rows="2" placeholder="e.g. Next business day on-site repair."></textarea>
                     </div>
 
                     <button class="btn btn-primary w-100 fw-semibold">
@@ -178,13 +201,13 @@ foreach ($warranties as $w) {
         </div>
     </div>
 
-    <!-- Right Column: Searchable & Filterable Tracked Hardware Warranties -->
+    <!-- Right Column: Searchable, Filterable & Paginated Tracked Hardware Warranties -->
     <div class="col-lg-8">
         <div class="card shadow-sm">
             <div class="card-header bg-white py-2.5">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                     <span class="fw-bold">Tracked Hardware Warranties</span>
-                    <span class="badge bg-secondary" id="warrantyVisibleCountBadge"><?= $totalPolicies ?> Policies</span>
+                    <span class="badge bg-secondary" id="warrantyVisibleCountBadge"><?= count($warranties) ?> of <?= $totalPolicies ?> Policies</span>
                 </div>
 
                 <!-- Search & Status/Branch Filter Bar -->
@@ -193,7 +216,7 @@ foreach ($warranties as $w) {
                         <div class="input-group input-group-sm">
                             <span class="input-group-text bg-light text-secondary"><i class="bi bi-search"></i></span>
                             <input type="text" class="form-control" id="warrantyTableSearch"
-                                placeholder="Search tag, device, serial, provider, policy #..."
+                                placeholder="Search tag, device, serial, provider, PO #..."
                                 oninput="filterWarrantyTable()">
                         </div>
                     </div>
@@ -207,10 +230,10 @@ foreach ($warranties as $w) {
                     </div>
                     <div class="col-6 col-md-4">
                         <select class="form-select form-select-sm" id="warrantyStatusFilter" onchange="filterWarrantyTable()">
-                            <option value="">All Statuses (<?= $totalPolicies ?>)</option>
-                            <option value="active">Active (&gt; 30d) (<?= max(0, $activeCount - $expiringCount) ?>)</option>
-                            <option value="expiring">Expiring &le; 30d (<?= $expiringCount ?>)</option>
-                            <option value="expired">Expired (<?= $expiredCount ?>)</option>
+                            <option value="">All Statuses (Page)</option>
+                            <option value="active">Active (&gt; 30d)</option>
+                            <option value="expiring">Expiring &le; 30d</option>
+                            <option value="expired">Expired</option>
                         </select>
                     </div>
                 </div>
@@ -223,7 +246,7 @@ foreach ($warranties as $w) {
                             <th>Asset Tag</th>
                             <th>Device</th>
                             <th>Provider</th>
-                            <th>Policy #</th>
+                            <th>Policy / PO #</th>
                             <th>Expiry Date</th>
                             <th>Status</th>
                             <th class="text-end">Actions</th>
@@ -233,7 +256,7 @@ foreach ($warranties as $w) {
                         <?php if (empty($warranties)): ?>
                             <tr>
                                 <td colspan="7" class="text-center text-secondary py-5">
-                                    No warranty contracts logged yet. Register a policy on the left or use <strong>Bulk Import CSV</strong>.
+                                    No warranty contracts logged yet. Click <strong>Auto-Fetch from POs</strong> above or register a policy on the left.
                                 </td>
                             </tr>
                         <?php endif; ?>
@@ -241,14 +264,16 @@ foreach ($warranties as $w) {
                             <?php
                             $days      = (int)($w['days_left'] ?? 0);
                             $stBucket  = $days < 0 ? 'expired' : ($days <= 30 ? 'expiring' : 'active');
+                            $isAdapter = str_ends_with((string)($w['policy_number'] ?? ''), '-ADAPTER');
                             $rowSearch = strtolower(trim(
                                 ($w['asset_tag'] ?? '') . ' ' .
-                                ($w['previous_asset_tag'] ?? '') . ' ' .
-                                ($w['asset_name'] ?? '') . ' ' .
-                                ($w['serial_number'] ?? '') . ' ' .
-                                ($w['provider'] ?? '') . ' ' .
-                                ($w['policy_number'] ?? '') . ' ' .
-                                ($w['notes'] ?? '')
+                                    ($w['previous_asset_tag'] ?? '') . ' ' .
+                                    ($w['asset_name'] ?? '') . ' ' .
+                                    ($w['category_name'] ?? '') . ' ' .
+                                    ($w['serial_number'] ?? '') . ' ' .
+                                    ($w['provider'] ?? '') . ' ' .
+                                    ($w['policy_number'] ?? '') . ' ' .
+                                    ($w['notes'] ?? '')
                             ));
                             ?>
                             <tr class="warranty-row"
@@ -264,8 +289,16 @@ foreach ($warranties as $w) {
                                     <?php endif; ?>
                                 </td>
                                 <td>
-                                    <div class="fw-medium"><?= e($w['asset_name']) ?></div>
+                                    <div class="fw-medium">
+                                        <?= e($w['asset_name']) ?>
+                                        <?php if ($isAdapter): ?>
+                                            <span class="badge text-bg-info text-dark ms-1">Charging Adapter</span>
+                                        <?php endif; ?>
+                                    </div>
                                     <span class="badge text-bg-light border font-monospace"><?= e($w['branch_code']) ?></span>
+                                    <?php if (!empty($w['category_name'])): ?>
+                                        <span class="badge text-bg-light border text-secondary"><?= e($w['category_name']) ?></span>
+                                    <?php endif; ?>
                                 </td>
                                 <td><?= e($w['provider'] ?? 'OEM') ?></td>
                                 <td class="font-monospace small"><?= e($w['policy_number'] ?? '—') ?></td>
@@ -290,25 +323,27 @@ foreach ($warranties as $w) {
                                     <div class="btn-group btn-group-sm">
                                         <button type="button" class="btn btn-outline-secondary" title="Edit / Renew Policy"
                                             onclick='openEditWarrantyModal(<?= json_encode([
-                                                "id"            => (int)$w["id"],
-                                                "asset_tag"     => (string)$w["asset_tag"],
-                                                "asset_name"    => (string)$w["asset_name"],
-                                                "provider"      => (string)($w["provider"] ?? ""),
-                                                "policy_number" => (string)($w["policy_number"] ?? ""),
-                                                "start_date"    => (string)($w["start_date"] ?? ""),
-                                                "expiry_date"   => (string)($w["expiry_date"] ?? ""),
-                                                "notes"         => (string)($w["notes"] ?? ""),
-                                            ], JSON_HEX_APOS | JSON_HEX_QUOT) ?>)'>
+                                                                                "id"            => (int)$w["id"],
+                                                                                "asset_tag"     => (string)$w["asset_tag"],
+                                                                                "asset_name"    => (string)$w["asset_name"],
+                                                                                "provider"      => (string)($w["provider"] ?? ""),
+                                                                                "policy_number" => (string)($w["policy_number"] ?? ""),
+                                                                                "start_date"    => (string)($w["start_date"] ?? ""),
+                                                                                "expiry_date"   => (string)($w["expiry_date"] ?? ""),
+                                                                                "notes"         => (string)($w["notes"] ?? ""),
+                                                                            ], JSON_HEX_APOS | JSON_HEX_QUOT) ?>)'>
                                             <i class="bi bi-pencil"></i>
                                         </button>
-                                        <form method="post" action="<?= url('warranty-delete') ?>" class="d-inline"
-                                            onsubmit="return confirm('Delete warranty policy for <?= e($w['asset_tag']) ?>?');">
-                                            <?= csrf_field() ?>
-                                            <input type="hidden" name="warranty_id" value="<?= (int)$w['id'] ?>">
-                                            <button type="submit" class="btn btn-outline-danger" title="Delete Policy">
-                                                <i class="bi bi-trash"></i>
-                                            </button>
-                                        </form>
+                                        <?php if ($isSuperAdmin): ?>
+                                            <form method="post" action="<?= url('warranty-delete') ?>" class="d-inline"
+                                                onsubmit="return confirm('Delete warranty policy for <?= e($w['asset_tag']) ?>?');">
+                                                <?= csrf_field() ?>
+                                                <input type="hidden" name="warranty_id" value="<?= (int)$w['id'] ?>">
+                                                <button type="submit" class="btn btn-outline-danger" title="Delete Policy (Super Admin Only)">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                             </tr>
@@ -316,6 +351,66 @@ foreach ($warranties as $w) {
                     </tbody>
                 </table>
             </div>
+
+            <?php if ($totalPages > 1): ?>
+                <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2.5">
+                    <span class="small text-secondary">
+                        Showing page <strong><?= $currentPage ?></strong> of <strong><?= $totalPages ?></strong> (<?= number_format($totalPolicies) ?> total policies)
+                    </span>
+                    <div class="btn-group btn-group-sm">
+                        <a href="<?= e(url('warranties', ['wp' => max(1, $currentPage - 1), 'per_page' => $perPage])) ?>"
+                            class="btn btn-outline-secondary <?= $currentPage <= 1 ? 'disabled' : '' ?>">Previous</a>
+                        <a href="<?= e(url('warranties', ['wp' => min($totalPages, $currentPage + 1), 'per_page' => $perPage])) ?>"
+                            class="btn btn-outline-secondary <?= $currentPage >= $totalPages ? 'disabled' : '' ?>">Next</a>
+                    </div>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<!-- Auto-Fetch Warranties from Purchase Orders Modal -->
+<div class="modal fade" id="syncPoWarrantyModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-arrow-repeat text-success me-2"></i>Auto-Fetch Warranties from Purchase Orders</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('warranties-sync-po') ?>">
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <p class="small text-secondary mb-3">
+                        Scans all PO-linked hardware assets and automatically registers warranty policies using their PO purchase date, vendor/OEM, and Admin Panel category terms:
+                    </p>
+                    <ul class="small mb-3">
+                        <li><strong>Laptops:</strong> <?= (int)$wRules['laptop_months'] ?> months (<?= round($wRules['laptop_months'] / 12, 1) ?> yrs)</li>
+                        <li><strong>Laptop Charging Adapters:</strong> <?= (int)$wRules['laptop_adapter_months'] ?> months (<?= round($wRules['laptop_adapter_months'] / 12, 1) ?> yr)</li>
+                        <li><strong>Monitors / Displays:</strong> <?= (int)$wRules['monitor_months'] ?> months (<?= round($wRules['monitor_months'] / 12, 1) ?> yrs)</li>
+                        <li><strong>Headphones &amp; Keyboards/Mice:</strong> <?= (int)$wRules['headphone_months'] ?> months (<?= round($wRules['headphone_months'] / 12, 1) ?> yr)</li>
+                    </ul>
+
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="syncIncludeAdapter" name="include_laptop_adapter" value="1" <?= $wRules['include_laptop_adapter'] ? 'checked' : '' ?>>
+                        <label class="form-check-label small fw-semibold" for="syncIncludeAdapter">
+                            Also create separate 1-Year Charging Adapter warranty policies for Laptops
+                        </label>
+                    </div>
+
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="syncOverwriteExisting" name="overwrite_existing" value="1">
+                        <label class="form-check-label small fw-semibold" for="syncOverwriteExisting">
+                            Recalculate &amp; overwrite dates on already synced PO warranties
+                        </label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-success fw-semibold">
+                        <i class="bi bi-check2-circle me-1"></i> Run PO Warranty Sync Now
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -399,6 +494,48 @@ foreach ($warranties as $w) {
 </div>
 
 <script>
+    function addMonthsToIso(isoDate, months) {
+        const dt = new Date(isoDate + 'T00:00:00');
+        if (isNaN(dt.getTime())) return '';
+        dt.setMonth(dt.getMonth() + months);
+        dt.setDate(dt.getDate() - 1);
+        return dt.toISOString().slice(0, 10);
+    }
+
+    function autoFillWarrantyFromAsset(selectEl) {
+        const opt = selectEl?.options?.[selectEl.selectedIndex];
+        if (!opt || !opt.value) return;
+
+        const brand = opt.dataset.brand || '';
+        const vendor = opt.dataset.vendor || '';
+        const po = opt.dataset.po || '';
+        const start = opt.dataset.start || '';
+        const months = parseInt(opt.dataset.months || '12', 10);
+        const cat = opt.dataset.category || '';
+
+        const provInp = document.getElementById('warrantyProviderInput');
+        const polInp = document.getElementById('warrantyPolicyInput');
+        const startInp = document.getElementById('warrantyStartDate');
+        const expInp = document.getElementById('warrantyExpiryDate');
+        const notesInp = document.getElementById('warrantyNotesInput');
+
+        if (provInp) {
+            provInp.value = brand ? (vendor ? `${brand} (${vendor})` : `${brand} OEM`) : vendor;
+        }
+        if (polInp && po) {
+            polInp.value = po;
+        }
+        if (startInp && start) {
+            startInp.value = start;
+        }
+        if (expInp && start && months > 0) {
+            expInp.value = addMonthsToIso(start, months);
+        }
+        if (notesInp && po) {
+            notesInp.value = `${cat} warranty linked to ${po} (${months} months coverage).`;
+        }
+    }
+
     function filterWarrantyAssetOptions(query) {
         const q = (query || '').trim().toLowerCase();
         const select = document.getElementById('warrantyAssetSelect');
@@ -421,6 +558,7 @@ foreach ($warranties as $w) {
 
         if (q !== '' && firstMatch) {
             select.value = firstMatch.value;
+            autoFillWarrantyFromAsset(select);
         } else if (q === '') {
             select.value = '';
         }
@@ -455,15 +593,15 @@ foreach ($warranties as $w) {
             const rBr = row.dataset.branch || '';
             const rSt = row.dataset.status || '';
             const match = (q === '' || hay.includes(q)) &&
-                          (branch === '' || rBr === branch) &&
-                          (status === '' || rSt === status);
+                (branch === '' || rBr === branch) &&
+                (status === '' || rSt === status);
             row.classList.toggle('d-none', !match);
             if (match) shown++;
         });
 
         const badge = document.getElementById('warrantyVisibleCountBadge');
         if (badge) {
-            badge.textContent = shown + ' ' + (shown === 1 ? 'Policy' : 'Policies');
+            badge.textContent = shown + ' Shown';
         }
     }
 

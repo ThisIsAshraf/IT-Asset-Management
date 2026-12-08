@@ -471,6 +471,26 @@ final class SettingsController extends BaseController
             }
         }
 
+        if ($section === 'warranty_rules' || $section === 'all') {
+            $stmt->execute(['warranty_include_laptop_adapter', !empty($_POST['warranty_include_laptop_adapter']) ? '1' : '0']);
+            $wRuleKeys = [
+                'warranty_laptop_months',
+                'warranty_laptop_adapter_months',
+                'warranty_monitor_months',
+                'warranty_headphone_months',
+                'warranty_keyboard_mouse_months',
+                'warranty_default_other_months',
+            ];
+            foreach ($wRuleKeys as $k) {
+                $val = max(1, min(120, (int)($_POST[$k] ?? 12)));
+                $stmt->execute([$k, (string)$val]);
+            }
+            if ($section === 'warranty_rules') {
+                $tab = 'templates';
+                flash('success', 'Category warranty rules saved.');
+            }
+        }
+
         // Section 4: Offboarding IT Clearance Certificate Design
         if ($section === 'clearance' || $section === 'all') {
             $stmt->execute(['clearance_show_logo', !empty($_POST['clearance_show_logo']) ? '1' : '0']);
@@ -768,7 +788,7 @@ final class SettingsController extends BaseController
         }
 
         $redirectParams = ['tab' => $tab];
-        if ($tab === 'templates' && in_array($section, ['reports_pdf', 'allocation', 'clearance', 'gatepass', 'workorder', 'req_exp', 'quote_prop'], true)) {
+        if ($tab === 'templates' && in_array($section, ['warranty_rules', 'reports_pdf', 'allocation', 'clearance', 'gatepass', 'workorder', 'req_exp', 'quote_prop'], true)) {
             $redirectParams['form'] = $section;
         }
         redirect(url('settings', $redirectParams));

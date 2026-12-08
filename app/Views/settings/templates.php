@@ -2,7 +2,7 @@
 
 /** @var array<string, string> $settings */
 $selectedForm = trim((string)($_GET['form'] ?? 'allocation'));
-$validForms   = ['allocation', 'clearance', 'gatepass', 'workorder', 'req_exp', 'quote_prop', 'reports_pdf'];
+$validForms   = ['allocation', 'clearance', 'gatepass', 'workorder', 'req_exp', 'quote_prop', 'reports_pdf', 'warranty_rules'];
 if (!in_array($selectedForm, $validForms, true)) {
     $selectedForm = 'allocation';
 }
@@ -128,6 +128,9 @@ $templatesDir    = __DIR__ . '/templates';
                     <option value="reports_pdf" <?= $selectedForm === 'reports_pdf' ? 'selected' : '' ?>>
                         7. Exported PDF Reports — Header, Colors &amp; Subtitles
                     </option>
+                    <option value="warranty_rules" <?= $selectedForm === 'warranty_rules' ? 'selected' : '' ?>>
+                        8. Category Warranty Rules &amp; PO Auto-Sync Terms
+                    </option>
                 </select>
             </div>
             <div class="col-12 col-xl-8">
@@ -152,6 +155,9 @@ $templatesDir    = __DIR__ . '/templates';
                     </button>
                     <button type="button" class="btn btn-sm <?= $selectedForm === 'reports_pdf' ? 'btn-primary' : 'btn-outline-secondary' ?> tpl-quick-pill" data-target="reports_pdf" onclick="switchTemplateEditor('reports_pdf')">
                         <i class="bi bi-file-earmark-pdf me-1"></i> PDF Reports
+                    </button>
+                    <button type="button" class="btn btn-sm <?= $selectedForm === 'warranty_rules' ? 'btn-primary' : 'btn-outline-secondary' ?> tpl-quick-pill" data-target="warranty_rules" onclick="switchTemplateEditor('warranty_rules')">
+                        <i class="bi bi-shield-check me-1"></i> Warranty Rules
                     </button>
                 </div>
             </div>

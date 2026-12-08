@@ -201,6 +201,7 @@ final class Router
         'warranty-update'                => [AssetOperationController::class, 'updateWarranty'],
         'warranty-delete'                => [AssetOperationController::class, 'deleteWarranty'],
         'warranties-import'              => [AssetOperationController::class, 'importWarrantiesCsv'],
+        'warranties-sync-po'             => [AssetOperationController::class, 'syncWarrantiesFromPo'],
         'transfer-asset'                 => [AssetOperationController::class, 'transfer'],
         'return-asset'                   => [AssetOperationController::class, 'returnAsset'],
         'attachment-upload'              => [AssetOperationController::class, 'uploadAttachment'],

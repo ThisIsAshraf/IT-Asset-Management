@@ -437,30 +437,59 @@ final class AssetOperationModel
     }
 
     /**
-     * Fetch warranty policies, eligible assets, branches, and coverage metrics for the Warranties view.
+     * Fetch warranty policies (paginated), eligible assets with PO metadata, branches, and coverage metrics.
      *
      * @return array<string, mixed>
      */
-    public static function getWarrantiesData(PDO $pdo): array
+    public static function getWarrantiesData(PDO $pdo, int $page = 1, int $perPage = 20): array
     {
         $assets = $pdo->query("
-            SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, a.serial_number, a.status,
-                   b.code AS branch_code
+            SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, a.manufacturer, a.model, a.serial_number, a.status,
+                   c.name AS category_name,
+                   b.code AS branch_code,
+                   p.po_number, p.purchase_date AS po_purchase_date,
+                   v.name AS vendor_name
             FROM assets a
+            LEFT JOIN asset_categories c ON c.id = a.category_id
             LEFT JOIN branches b ON b.id = a.branch_id
+            LEFT JOIN purchases p ON p.id = a.purchase_id
+            LEFT JOIN vendors v ON v.id = p.vendor_id
             WHERE a.status NOT IN ('retired')
             ORDER BY a.asset_tag ASC
         ")->fetchAll(PDO::FETCH_ASSOC);
 
-        $warranties = $pdo->query('
+        // Compute KPI counts across all warranties before pagination
+        $kpiRow = $pdo->query('
+            SELECT
+                COUNT(*) AS total_policies,
+                SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) >= 0 THEN 1 ELSE 0 END) AS active_count,
+                SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) BETWEEN 0 AND 30 THEN 1 ELSE 0 END) AS expiring_count,
+                SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) < 0 THEN 1 ELSE 0 END) AS expired_count
+            FROM warranties
+        ')->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        $totalPolicies = (int)($kpiRow['total_policies'] ?? 0);
+        $perPage       = max(10, min(100, $perPage));
+        $totalPages    = max(1, (int)ceil($totalPolicies / $perPage));
+        $currentPage   = max(1, min($totalPages, $page));
+        $offset        = ($currentPage - 1) * $perPage;
+
+        $wStmt = $pdo->prepare('
             SELECT w.*, a.asset_tag, a.previous_asset_tag, a.name AS asset_name, a.serial_number,
+                   c.name AS category_name,
                    b.code AS branch_code, b.name AS branch_name,
                    DATEDIFF(w.expiry_date, CURDATE()) AS days_left
             FROM warranties w
             JOIN assets a ON a.id = w.asset_id
+            LEFT JOIN asset_categories c ON c.id = a.category_id
             JOIN branches b ON b.id = a.branch_id
-            ORDER BY w.expiry_date ASC
-        ')->fetchAll(PDO::FETCH_ASSOC);
+            ORDER BY w.expiry_date ASC, w.id DESC
+            LIMIT :limit OFFSET :offset
+        ');
+        $wStmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+        $wStmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $wStmt->execute();
+        $warranties = $wStmt->fetchAll(PDO::FETCH_ASSOC);
 
         $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY code ASC')->fetchAll(PDO::FETCH_ASSOC);
 
@@ -473,11 +502,29 @@ final class AssetOperationModel
               )
         ")->fetchColumn();
 
+        $poEligibleCount = (int)$pdo->query("
+            SELECT COUNT(*)
+            FROM assets a
+            JOIN purchases p ON p.id = a.purchase_id
+            WHERE a.status NOT IN ('retired')
+              AND NOT EXISTS (
+                  SELECT 1 FROM warranties w WHERE w.asset_id = a.id AND COALESCE(w.policy_number, '') = p.po_number
+              )
+        ")->fetchColumn();
+
         return [
-            'warranties'     => $warranties,
-            'assets'         => $assets,
-            'branches'       => $branches,
-            'uninsuredCount' => $uninsuredCount,
+            'warranties'      => $warranties,
+            'assets'          => $assets,
+            'branches'        => $branches,
+            'uninsuredCount'  => $uninsuredCount,
+            'poEligibleCount' => $poEligibleCount,
+            'totalPolicies'   => $totalPolicies,
+            'activeCount'     => (int)($kpiRow['active_count'] ?? 0),
+            'expiringCount'   => (int)($kpiRow['expiring_count'] ?? 0),
+            'expiredCount'    => (int)($kpiRow['expired_count'] ?? 0),
+            'currentPage'     => $currentPage,
+            'totalPages'      => $totalPages,
+            'perPage'         => $perPage,
         ];
     }
 }
