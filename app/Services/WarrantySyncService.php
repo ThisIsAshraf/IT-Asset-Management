@@ -9,6 +9,14 @@ use PDO;
 
 final class WarrantySyncService
 {
+    public const TABS = [
+        'all'         => ['label' => 'All Hardware',        'icon' => 'bi-grid'],
+        'laptops'     => ['label' => 'Laptops & Computers', 'icon' => 'bi-laptop'],
+        'adapters'    => ['label' => 'Charging Adapters',   'icon' => 'bi-plug'],
+        'monitors'    => ['label' => 'Monitors & Displays', 'icon' => 'bi-display'],
+        'peripherals' => ['label' => 'Peripherals',         'icon' => 'bi-headset'],
+    ];
+
     /**
      * Retrieve Admin Panel configured default warranty durations (in months).
      *
@@ -82,6 +90,191 @@ final class WarrantySyncService
     {
         $dt = new DateTimeImmutable($startDate);
         return $dt->modify("+{$months} months")->modify('-1 day')->format('Y-m-d');
+    }
+
+    /**
+     * Build SQL WHERE condition for a given warranty category tab.
+     */
+    private static function buildTabWhereSql(string $tab): string
+    {
+        $adapterExpr = "(COALESCE(w.policy_number, '') LIKE '%-ADAPTER' OR LOWER(COALESCE(w.notes, '')) LIKE '%charging adapter%' OR LOWER(COALESCE(c.name, '')) LIKE '%charger%' OR LOWER(COALESCE(c.name, '')) LIKE '%adapter%')";
+        $laptopExpr  = "(LOWER(COALESCE(c.name, '')) LIKE '%laptop%' OR LOWER(COALESCE(c.name, '')) LIKE '%macbook%' OR LOWER(COALESCE(c.name, '')) LIKE '%notebook%' OR LOWER(COALESCE(c.name, '')) LIKE '%desktop%' OR LOWER(COALESCE(c.name, '')) LIKE '%workstation%')";
+        $monitorExpr = "(LOWER(COALESCE(c.name, '')) LIKE '%monitor%' OR LOWER(COALESCE(c.name, '')) LIKE '%display%' OR LOWER(COALESCE(c.name, '')) LIKE '%screen%')";
+
+        return match ($tab) {
+            'adapters'    => $adapterExpr,
+            'laptops'     => "NOT {$adapterExpr} AND {$laptopExpr}",
+            'monitors'    => "NOT {$adapterExpr} AND {$monitorExpr}",
+            'peripherals' => "NOT {$adapterExpr} AND NOT {$laptopExpr} AND NOT {$monitorExpr}",
+            default       => '1=1',
+        };
+    }
+
+    /**
+     * Fetch categorized, filtered, and paginated warranty policies plus tab counts and KPI metrics.
+     *
+     * @return array<string, mixed>
+     */
+    public static function getCategorizedWarrantiesData(
+        PDO $pdo,
+        string $activeTab = 'all',
+        string $search = '',
+        string $branchFilter = '',
+        string $statusFilter = '',
+        int $page = 1,
+        int $perPage = 20
+    ): array {
+        if (!array_key_exists($activeTab, self::TABS)) {
+            $activeTab = 'all';
+        }
+
+        $assets = $pdo->query("
+            SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, a.manufacturer, a.model, a.serial_number, a.status,
+                   c.name AS category_name,
+                   b.code AS branch_code,
+                   p.po_number, p.purchase_date AS po_purchase_date,
+                   v.name AS vendor_name
+            FROM assets a
+            LEFT JOIN asset_categories c ON c.id = a.category_id
+            LEFT JOIN branches b ON b.id = a.branch_id
+            LEFT JOIN purchases p ON p.id = a.purchase_id
+            LEFT JOIN vendors v ON v.id = p.vendor_id
+            WHERE a.status NOT IN ('retired')
+            ORDER BY a.asset_tag ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        // Global KPI counts
+        $kpiRow = $pdo->query('
+            SELECT
+                COUNT(*) AS total_policies,
+                SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) >= 0 THEN 1 ELSE 0 END) AS active_count,
+                SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) BETWEEN 0 AND 30 THEN 1 ELSE 0 END) AS expiring_count,
+                SUM(CASE WHEN DATEDIFF(expiry_date, CURDATE()) < 0 THEN 1 ELSE 0 END) AS expired_count
+            FROM warranties
+        ')->fetch(PDO::FETCH_ASSOC) ?: [];
+
+        // Per-tab badge counts
+        $tabCounts = [];
+        foreach (array_keys(self::TABS) as $tabKey) {
+            $whereTab = self::buildTabWhereSql($tabKey);
+            $cntSql   = "
+                SELECT COUNT(*)
+                FROM warranties w
+                JOIN assets a ON a.id = w.asset_id
+                LEFT JOIN asset_categories c ON c.id = a.category_id
+                WHERE {$whereTab}
+            ";
+            $tabCounts[$tabKey] = (int)$pdo->query($cntSql)->fetchColumn();
+        }
+
+        // Build filtered WHERE clause for the active tab
+        $clauses = [self::buildTabWhereSql($activeTab)];
+        $params  = [];
+
+        $search = trim($search);
+        if ($search !== '') {
+            $clauses[]         = '(a.asset_tag LIKE :q OR a.previous_asset_tag LIKE :q OR a.name LIKE :q OR a.serial_number LIKE :q OR c.name LIKE :q OR w.provider LIKE :q OR w.policy_number LIKE :q OR w.notes LIKE :q)';
+            $params[':q']      = '%' . $search . '%';
+        }
+
+        $branchFilter = trim($branchFilter);
+        if ($branchFilter !== '') {
+            $clauses[]         = 'LOWER(b.code) = :branch';
+            $params[':branch'] = strtolower($branchFilter);
+        }
+
+        $statusFilter = trim($statusFilter);
+        if ($statusFilter === 'active') {
+            $clauses[] = 'DATEDIFF(w.expiry_date, CURDATE()) > 30';
+        } elseif ($statusFilter === 'expiring') {
+            $clauses[] = 'DATEDIFF(w.expiry_date, CURDATE()) BETWEEN 0 AND 30';
+        } elseif ($statusFilter === 'expired') {
+            $clauses[] = 'DATEDIFF(w.expiry_date, CURDATE()) < 0';
+        }
+
+        $whereSql = implode(' AND ', $clauses);
+
+        $countStmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM warranties w
+            JOIN assets a ON a.id = w.asset_id
+            LEFT JOIN asset_categories c ON c.id = a.category_id
+            JOIN branches b ON b.id = a.branch_id
+            WHERE {$whereSql}
+        ");
+        foreach ($params as $k => $v) {
+            $countStmt->bindValue($k, $v, PDO::PARAM_STR);
+        }
+        $countStmt->execute();
+        $filteredTotal = (int)$countStmt->fetchColumn();
+
+        $perPage     = max(10, min(100, $perPage));
+        $totalPages  = max(1, (int)ceil($filteredTotal / $perPage));
+        $currentPage = max(1, min($totalPages, $page));
+        $offset      = ($currentPage - 1) * $perPage;
+
+        $wStmt = $pdo->prepare("
+            SELECT w.*, a.asset_tag, a.previous_asset_tag, a.name AS asset_name, a.serial_number,
+                   c.name AS category_name,
+                   b.code AS branch_code, b.name AS branch_name,
+                   DATEDIFF(w.expiry_date, CURDATE()) AS days_left
+            FROM warranties w
+            JOIN assets a ON a.id = w.asset_id
+            LEFT JOIN asset_categories c ON c.id = a.category_id
+            JOIN branches b ON b.id = a.branch_id
+            WHERE {$whereSql}
+            ORDER BY w.expiry_date ASC, w.id DESC
+            LIMIT :limit OFFSET :offset
+        ");
+        foreach ($params as $k => $v) {
+            $wStmt->bindValue($k, $v, PDO::PARAM_STR);
+        }
+        $wStmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+        $wStmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $wStmt->execute();
+        $warranties = $wStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $branches = $pdo->query('SELECT id, code, name FROM branches WHERE is_active = 1 ORDER BY code ASC')->fetchAll(PDO::FETCH_ASSOC);
+
+        $uninsuredCount = (int)$pdo->query("
+            SELECT COUNT(*)
+            FROM assets a
+            WHERE a.status NOT IN ('retired', 'missing')
+              AND NOT EXISTS (
+                  SELECT 1 FROM warranties w WHERE w.asset_id = a.id AND w.expiry_date >= CURDATE()
+              )
+        ")->fetchColumn();
+
+        $poEligibleCount = (int)$pdo->query("
+            SELECT COUNT(*)
+            FROM assets a
+            JOIN purchases p ON p.id = a.purchase_id
+            WHERE a.status NOT IN ('retired')
+              AND NOT EXISTS (
+                  SELECT 1 FROM warranties w WHERE w.asset_id = a.id AND COALESCE(w.policy_number, '') = p.po_number
+              )
+        ")->fetchColumn();
+
+        return [
+            'warranties'      => $warranties,
+            'assets'          => $assets,
+            'branches'        => $branches,
+            'uninsuredCount'  => $uninsuredCount,
+            'poEligibleCount' => $poEligibleCount,
+            'totalPolicies'   => (int)($kpiRow['total_policies'] ?? 0),
+            'activeCount'     => (int)($kpiRow['active_count'] ?? 0),
+            'expiringCount'   => (int)($kpiRow['expiring_count'] ?? 0),
+            'expiredCount'    => (int)($kpiRow['expired_count'] ?? 0),
+            'activeTab'       => $activeTab,
+            'tabCounts'       => $tabCounts,
+            'search'          => $search,
+            'branchFilter'    => $branchFilter,
+            'statusFilter'    => $statusFilter,
+            'filteredTotal'   => $filteredTotal,
+            'currentPage'     => $currentPage,
+            'totalPages'      => $totalPages,
+            'perPage'         => $perPage,
+        ];
     }
 
     /**

@@ -9,6 +9,12 @@
 /** @var int $activeCount */
 /** @var int $expiringCount */
 /** @var int $expiredCount */
+/** @var string $activeTab */
+/** @var array<string, int> $tabCounts */
+/** @var string $search */
+/** @var string $branchFilter */
+/** @var string $statusFilter */
+/** @var int $filteredTotal */
 /** @var int $currentPage */
 /** @var int $totalPages */
 /** @var int $perPage */
@@ -21,11 +27,36 @@ $totalPolicies   = (int)($totalPolicies ?? count($warranties));
 $activeCount     = (int)($activeCount ?? 0);
 $expiringCount   = (int)($expiringCount ?? 0);
 $expiredCount    = (int)($expiredCount ?? 0);
+$activeTab       = (string)($activeTab ?? 'all');
+$tabCounts       = $tabCounts ?? [];
+$search          = (string)($search ?? '');
+$branchFilter    = (string)($branchFilter ?? '');
+$statusFilter    = (string)($statusFilter ?? '');
+$filteredTotal   = (int)($filteredTotal ?? count($warranties));
 $currentPage     = max(1, (int)($currentPage ?? 1));
 $totalPages      = max(1, (int)($totalPages ?? 1));
 $perPage         = max(10, (int)($perPage ?? 20));
 $isSuperAdmin    = (string)(\App\Auth::user()['role'] ?? '') === 'Super Admin';
 $wRules          = \App\Services\WarrantySyncService::getWarrantyRules();
+$wTabs           = \App\Services\WarrantySyncService::TABS;
+
+$buildTabUrl = static function (array $overrides = []) use ($activeTab, $search, $branchFilter, $statusFilter, $perPage): string {
+    $params = array_merge([
+        'wtab'     => $activeTab,
+        'q'        => $search !== '' ? $search : null,
+        'branch'   => $branchFilter !== '' ? $branchFilter : null,
+        'status'   => $statusFilter !== '' ? $statusFilter : null,
+        'per_page' => $perPage !== 20 ? $perPage : null,
+    ], $overrides);
+
+    $clean = [];
+    foreach ($params as $k => $v) {
+        if ($v !== null && $v !== '' && !($k === 'wtab' && $v === 'all') && !($k === 'wp' && (int)$v <= 1)) {
+            $clean[$k] = $v;
+        }
+    }
+    return url('warranties', $clean);
+};
 ?>
 
 <!-- Top Executive KPI Strip -->
@@ -128,19 +159,19 @@ $wRules          = \App\Services\WarrantySyncService::getWarrantyRules();
                             <option value="">Select Asset (<?= count($assets) ?> available)...</option>
                             <?php foreach ($assets as $a): ?>
                                 <?php
-                                $aTag     = (string)($a['asset_tag'] ?? '');
-                                $aPrev    = (string)($a['previous_asset_tag'] ?? '');
-                                $aName    = (string)($a['name'] ?? '');
-                                $aCat     = (string)($a['category_name'] ?? '');
-                                $aBrand   = \App\Services\AllocationFormService::normalizeBrand((string)($a['manufacturer'] ?? ''));
-                                $aSerial  = (string)($a['serial_number'] ?? '');
-                                $aBranch  = (string)($a['branch_code'] ?? '');
-                                $aPo      = (string)($a['po_number'] ?? '');
-                                $aVendor  = (string)($a['vendor_name'] ?? '');
-                                $aStart   = (string)($a['po_purchase_date'] ?? '');
-                                $aMonths  = \App\Services\WarrantySyncService::resolveMonthsForCategory($aCat);
-                                $hay      = strtolower(trim("{$aTag} {$aPrev} {$aName} {$aCat} {$aSerial} {$aBranch} {$aPo}"));
-                                $label    = $aTag . ' — ' . $aName . ($aPo !== '' ? " [{$aPo}]" : '') . ($aSerial !== '' ? " (SN: {$aSerial})" : '');
+                                $aTag    = (string)($a['asset_tag'] ?? '');
+                                $aPrev   = (string)($a['previous_asset_tag'] ?? '');
+                                $aName   = (string)($a['name'] ?? '');
+                                $aCat    = (string)($a['category_name'] ?? '');
+                                $aBrand  = \App\Services\AllocationFormService::normalizeBrand((string)($a['manufacturer'] ?? ''));
+                                $aSerial = (string)($a['serial_number'] ?? '');
+                                $aBranch = (string)($a['branch_code'] ?? '');
+                                $aPo     = (string)($a['po_number'] ?? '');
+                                $aVendor = (string)($a['vendor_name'] ?? '');
+                                $aStart  = (string)($a['po_purchase_date'] ?? '');
+                                $aMonths = \App\Services\WarrantySyncService::resolveMonthsForCategory($aCat);
+                                $hay     = strtolower(trim("{$aTag} {$aPrev} {$aName} {$aCat} {$aSerial} {$aBranch} {$aPo}"));
+                                $label   = $aTag . ' — ' . $aName . ($aPo !== '' ? " [{$aPo}]" : '') . ($aSerial !== '' ? " (SN: {$aSerial})" : '');
                                 ?>
                                 <option value="<?= (int)$a['id'] ?>"
                                     data-search="<?= e($hay) ?>"
@@ -201,42 +232,76 @@ $wRules          = \App\Services\WarrantySyncService::getWarrantyRules();
         </div>
     </div>
 
-    <!-- Right Column: Searchable, Filterable & Paginated Tracked Hardware Warranties -->
+    <!-- Right Column: Categorized, Searchable & Paginated Tracked Hardware Warranties -->
     <div class="col-lg-8">
         <div class="card shadow-sm">
-            <div class="card-header bg-white py-2.5">
+            <!-- Category Separation Tabs -->
+            <div class="card-header bg-white pt-2.5 pb-0 px-3">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                     <span class="fw-bold">Tracked Hardware Warranties</span>
-                    <span class="badge bg-secondary" id="warrantyVisibleCountBadge"><?= count($warranties) ?> of <?= $totalPolicies ?> Policies</span>
+                    <span class="badge bg-secondary"><?= number_format($filteredTotal) ?> Matching Policies</span>
                 </div>
 
-                <!-- Search & Status/Branch Filter Bar -->
-                <div class="row g-2 align-items-center">
+                <ul class="nav nav-tabs card-header-tabs flex-nowrap overflow-auto" style="border-bottom: none;">
+                    <?php foreach ($wTabs as $tKey => $tMeta): ?>
+                        <?php
+                        $isTabActive = ($activeTab === $tKey);
+                        $tCount      = (int)($tabCounts[$tKey] ?? 0);
+                        $tabHref     = $buildTabUrl(['wtab' => $tKey, 'wp' => 1]);
+                        ?>
+                        <li class="nav-item">
+                            <a class="nav-link py-2 px-3 small fw-semibold text-nowrap <?= $isTabActive ? 'active text-primary' : 'text-secondary' ?>"
+                                href="<?= e($tabHref) ?>">
+                                <i class="bi <?= e($tMeta['icon']) ?> me-1"></i>
+                                <?= e($tMeta['label']) ?>
+                                <span class="badge rounded-pill ms-1 <?= $isTabActive ? 'text-bg-primary' : 'text-bg-light border text-secondary' ?>">
+                                    <?= number_format($tCount) ?>
+                                </span>
+                            </a>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+
+            <!-- Server-Side Search & Status/Branch Filter Bar -->
+            <div class="card-body bg-light border-top border-bottom py-2.5 px-3">
+                <form method="get" class="row g-2 align-items-center">
+                    <input type="hidden" name="page" value="warranties">
+                    <input type="hidden" name="wtab" value="<?= e($activeTab) ?>">
                     <div class="col-12 col-md-5">
                         <div class="input-group input-group-sm">
-                            <span class="input-group-text bg-light text-secondary"><i class="bi bi-search"></i></span>
-                            <input type="text" class="form-control" id="warrantyTableSearch"
-                                placeholder="Search tag, device, serial, provider, PO #..."
-                                oninput="filterWarrantyTable()">
+                            <span class="input-group-text bg-white text-secondary"><i class="bi bi-search"></i></span>
+                            <input type="text" class="form-control" name="q" value="<?= e($search) ?>"
+                                placeholder="Search tag, device, serial, provider, PO #...">
                         </div>
                     </div>
                     <div class="col-6 col-md-3">
-                        <select class="form-select form-select-sm" id="warrantyBranchFilter" onchange="filterWarrantyTable()">
+                        <select class="form-select form-select-sm" name="branch" onchange="this.form.submit()">
                             <option value="">All Branches</option>
                             <?php foreach ($branches as $b): ?>
-                                <option value="<?= e(strtolower($b['code'])) ?>"><?= e($b['code']) ?> — <?= e($b['name']) ?></option>
+                                <option value="<?= e(strtolower($b['code'])) ?>" <?= strtolower($branchFilter) === strtolower($b['code']) ? 'selected' : '' ?>>
+                                    <?= e($b['code']) ?> — <?= e($b['name']) ?>
+                                </option>
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="col-6 col-md-4">
-                        <select class="form-select form-select-sm" id="warrantyStatusFilter" onchange="filterWarrantyTable()">
-                            <option value="">All Statuses (Page)</option>
-                            <option value="active">Active (&gt; 30d)</option>
-                            <option value="expiring">Expiring &le; 30d</option>
-                            <option value="expired">Expired</option>
+                    <div class="col-6 col-md-2">
+                        <select class="form-select form-select-sm" name="status" onchange="this.form.submit()">
+                            <option value="">All Status</option>
+                            <option value="active" <?= $statusFilter === 'active' ? 'selected' : '' ?>>Active (&gt;30d)</option>
+                            <option value="expiring" <?= $statusFilter === 'expiring' ? 'selected' : '' ?>>Expiring &le;30d</option>
+                            <option value="expired" <?= $statusFilter === 'expired' ? 'selected' : '' ?>>Expired</option>
                         </select>
                     </div>
-                </div>
+                    <div class="col-12 col-md-2 d-flex gap-1">
+                        <button type="submit" class="btn btn-sm btn-primary w-100">Filter</button>
+                        <?php if ($search !== '' || $branchFilter !== '' || $statusFilter !== ''): ?>
+                            <a href="<?= e(url('warranties', $activeTab !== 'all' ? ['wtab' => $activeTab] : [])) ?>" class="btn btn-sm btn-outline-secondary" title="Clear filters">
+                                <i class="bi bi-x-lg"></i>
+                            </a>
+                        <?php endif; ?>
+                    </div>
+                </form>
             </div>
 
             <div class="table-responsive">
@@ -256,30 +321,17 @@ $wRules          = \App\Services\WarrantySyncService::getWarrantyRules();
                         <?php if (empty($warranties)): ?>
                             <tr>
                                 <td colspan="7" class="text-center text-secondary py-5">
-                                    No warranty contracts logged yet. Click <strong>Auto-Fetch from POs</strong> above or register a policy on the left.
+                                    No warranty contracts found in <strong><?= e($wTabs[$activeTab]['label'] ?? 'this category') ?></strong>.
                                 </td>
                             </tr>
                         <?php endif; ?>
                         <?php foreach ($warranties as $w): ?>
                             <?php
                             $days      = (int)($w['days_left'] ?? 0);
-                            $stBucket  = $days < 0 ? 'expired' : ($days <= 30 ? 'expiring' : 'active');
-                            $isAdapter = str_ends_with((string)($w['policy_number'] ?? ''), '-ADAPTER');
-                            $rowSearch = strtolower(trim(
-                                ($w['asset_tag'] ?? '') . ' ' .
-                                    ($w['previous_asset_tag'] ?? '') . ' ' .
-                                    ($w['asset_name'] ?? '') . ' ' .
-                                    ($w['category_name'] ?? '') . ' ' .
-                                    ($w['serial_number'] ?? '') . ' ' .
-                                    ($w['provider'] ?? '') . ' ' .
-                                    ($w['policy_number'] ?? '') . ' ' .
-                                    ($w['notes'] ?? '')
-                            ));
+                            $isAdapter = str_ends_with((string)($w['policy_number'] ?? ''), '-ADAPTER')
+                                || str_contains(strtolower((string)($w['notes'] ?? '')), 'charging adapter');
                             ?>
-                            <tr class="warranty-row"
-                                data-search="<?= e($rowSearch) ?>"
-                                data-branch="<?= e(strtolower((string)($w['branch_code'] ?? ''))) ?>"
-                                data-status="<?= e($stBucket) ?>">
+                            <tr>
                                 <td class="text-nowrap">
                                     <a href="<?= url('asset', ['id' => $w['asset_id']]) ?>" class="fw-bold font-monospace text-decoration-none">
                                         <?= e($w['asset_tag']) ?>
@@ -355,12 +407,12 @@ $wRules          = \App\Services\WarrantySyncService::getWarrantyRules();
             <?php if ($totalPages > 1): ?>
                 <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2.5">
                     <span class="small text-secondary">
-                        Showing page <strong><?= $currentPage ?></strong> of <strong><?= $totalPages ?></strong> (<?= number_format($totalPolicies) ?> total policies)
+                        Showing page <strong><?= $currentPage ?></strong> of <strong><?= $totalPages ?></strong> (<?= number_format($filteredTotal) ?> policies in <?= e($wTabs[$activeTab]['label'] ?? 'All') ?>)
                     </span>
                     <div class="btn-group btn-group-sm">
-                        <a href="<?= e(url('warranties', ['wp' => max(1, $currentPage - 1), 'per_page' => $perPage])) ?>"
+                        <a href="<?= e($buildTabUrl(['wp' => max(1, $currentPage - 1)])) ?>"
                             class="btn btn-outline-secondary <?= $currentPage <= 1 ? 'disabled' : '' ?>">Previous</a>
-                        <a href="<?= e(url('warranties', ['wp' => min($totalPages, $currentPage + 1), 'per_page' => $perPage])) ?>"
+                        <a href="<?= e($buildTabUrl(['wp' => min($totalPages, $currentPage + 1)])) ?>"
                             class="btn btn-outline-secondary <?= $currentPage >= $totalPages ? 'disabled' : '' ?>">Next</a>
                     </div>
                 </div>
@@ -580,29 +632,6 @@ $wRules          = \App\Services\WarrantySyncService::getWarrantyRules();
         base.setFullYear(base.getFullYear() + years);
         base.setDate(base.getDate() - 1);
         expInp.value = base.toISOString().slice(0, 10);
-    }
-
-    function filterWarrantyTable() {
-        const q = (document.getElementById('warrantyTableSearch')?.value || '').trim().toLowerCase();
-        const branch = (document.getElementById('warrantyBranchFilter')?.value || '').trim().toLowerCase();
-        const status = (document.getElementById('warrantyStatusFilter')?.value || '').trim().toLowerCase();
-
-        let shown = 0;
-        document.querySelectorAll('.warranty-row').forEach(row => {
-            const hay = row.dataset.search || '';
-            const rBr = row.dataset.branch || '';
-            const rSt = row.dataset.status || '';
-            const match = (q === '' || hay.includes(q)) &&
-                (branch === '' || rBr === branch) &&
-                (status === '' || rSt === status);
-            row.classList.toggle('d-none', !match);
-            if (match) shown++;
-        });
-
-        const badge = document.getElementById('warrantyVisibleCountBadge');
-        if (badge) {
-            badge.textContent = shown + ' Shown';
-        }
     }
 
     function openEditWarrantyModal(data) {

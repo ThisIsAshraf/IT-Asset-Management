@@ -594,9 +594,22 @@ final class AssetOperationController extends BaseController
     {
         self::requireAuth();
 
-        $page    = max(1, (int)($_GET['wp'] ?? 1));
-        $perPage = max(10, min(100, (int)($_GET['per_page'] ?? 20)));
-        $data    = AssetOperationModel::getWarrantiesData(self::db(), $page, $perPage);
+        $activeTab    = trim((string)($_GET['wtab'] ?? 'all'));
+        $search       = trim((string)($_GET['q'] ?? ''));
+        $branchFilter = trim((string)($_GET['branch'] ?? ''));
+        $statusFilter = trim((string)($_GET['status'] ?? ''));
+        $page         = max(1, (int)($_GET['wp'] ?? 1));
+        $perPage      = max(10, min(100, (int)($_GET['per_page'] ?? 20)));
+
+        $data = WarrantySyncService::getCategorizedWarrantiesData(
+            self::db(),
+            $activeTab,
+            $search,
+            $branchFilter,
+            $statusFilter,
+            $page,
+            $perPage
+        );
 
         self::view('operations/warranties', $data, 'Warranty Policies & Expirations');
     }
