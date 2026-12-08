@@ -23,6 +23,25 @@ $currentPage   = max(1, (int)($currentPage ?? 1));
 $isSuperAdmin  = (string)(\App\Auth::user()['role'] ?? '') === 'Super Admin';
 $sigModeVal    = (string)($formPayload['signature_mode'] ?? 'default');
 
+$primaryCat    = (string)($formPayload['category'] ?? '');
+$isComputing   = \App\Services\AllocationFormService::isComputingCategory($primaryCat);
+if (($formPayload['form_type'] ?? 'single') === 'multi') {
+    foreach (($formPayload['items'] ?? []) as $it) {
+        if (\App\Services\AllocationFormService::isComputingCategory((string)($it['category'] ?? ''))) {
+            $isComputing = true;
+            break;
+        }
+    }
+}
+$isDisplay = \App\Services\AllocationFormService::isDisplayCategory($primaryCat);
+
+$computingKeywordsJson = json_encode(
+    array_values(array_filter(array_map(
+        static fn(string $v): string => strtolower(trim($v)),
+        explode(',', (string)setting('allocation_computing_categories', 'Laptop, Desktop, Workstation, MacBook, Server, Mini PC'))
+    )))
+);
+
 $selectedEmpLabel = '';
 foreach ($employees as $empOpt) {
     if ((int)$empOpt['id'] === (int)$selectedEmpId) {
@@ -194,7 +213,7 @@ foreach ($employees as $empOpt) {
                             <div class="row g-2 mb-3">
                                 <div class="col-md-3">
                                     <label class="form-label small">Primary Category</label>
-                                    <input class="form-control form-control-sm" name="category" value="<?= e($formPayload['category'] ?? '') ?>">
+                                    <input class="form-control form-control-sm" name="category" id="allocCategoryInput" value="<?= e($formPayload['category'] ?? '') ?>" oninput="syncCategoryFields()">
                                 </div>
                                 <div class="col-md-3">
                                     <label class="form-label small">Equipment ID</label>
@@ -212,61 +231,74 @@ foreach ($employees as $empOpt) {
                                     <label class="form-label small">Serial Number</label>
                                     <input class="form-control form-control-sm font-monospace" name="serial_number" value="<?= e($formPayload['serial_number'] ?? '') ?>">
                                 </div>
-                                <div class="col-md-4">
+                                <div class="col-md-4 alloc-computing-field <?= $isComputing ? '' : 'd-none' ?>">
                                     <label class="form-label small">Processor</label>
                                     <input class="form-control form-control-sm" name="processor" value="<?= e($formPayload['processor'] ?? '') ?>">
                                 </div>
-                                <div class="col-md-4">
+                                <div class="col-md-4 alloc-display-field <?= ($isComputing || $isDisplay) ? '' : 'd-none' ?>">
                                     <label class="form-label small">Display (inch)</label>
                                     <input class="form-control form-control-sm" name="display" value="<?= e($formPayload['display'] ?? '') ?>">
                                 </div>
                             </div>
                         </div>
 
-                        <!-- Technical Specifications (Both Forms) -->
-                        <div class="row g-2 mb-3">
-                            <div class="col-md-3">
-                                <label class="form-label small">RAM</label>
-                                <input class="form-control form-control-sm" name="ram" value="<?= e($formPayload['ram'] ?? '') ?>" placeholder="e.g. 16GB">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label small">Storage (SSD/SATA)</label>
-                                <input class="form-control form-control-sm" name="storage" value="<?= e($formPayload['storage'] ?? '') ?>" placeholder="e.g. 512GB">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label small">Operating System</label>
-                                <input class="form-control form-control-sm" name="os" value="<?= e($formPayload['os'] ?? '') ?>" placeholder="e.g. Windows 11 Pro">
-                            </div>
-                            <div class="col-md-3">
-                                <label class="form-label small">USB Ports</label>
-                                <input class="form-control form-control-sm" name="usb_ports" value="<?= e($formPayload['usb_ports'] ?? '') ?>" placeholder="e.g. 3">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label small">MAC Address (Wi-Fi)</label>
-                                <input class="form-control form-control-sm font-monospace" name="mac_wifi" value="<?= e($formPayload['mac_wifi'] ?? '') ?>">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label small">MAC Address (LAN)</label>
-                                <input class="form-control form-control-sm font-monospace" name="mac_lan" value="<?= e($formPayload['mac_lan'] ?? '') ?>">
-                            </div>
-                            <div class="col-md-4 d-flex align-items-end gap-3 pb-1">
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="acc_power" value="1" id="accPower" <?= !empty($formPayload['acc_power']) ? 'checked' : '' ?>>
-                                    <label class="form-check-label small" for="accPower">Power Adapter</label>
+                        <!-- Computing Technical Specifications (Shown Only for Computing Devices) -->
+                        <div id="allocComputingSpecsBlock" class="<?= $isComputing ? '' : 'd-none' ?>">
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-3">
+                                    <label class="form-label small">RAM</label>
+                                    <input class="form-control form-control-sm" name="ram" value="<?= e($formPayload['ram'] ?? '') ?>" placeholder="e.g. 16GB">
                                 </div>
-                                <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" name="acc_bag" value="Y" id="accBag" <?= ($formPayload['acc_bag'] ?? '') === 'Y' ? 'checked' : '' ?>>
-                                    <label class="form-check-label small" for="accBag">Bag Included</label>
+                                <div class="col-md-3">
+                                    <label class="form-label small">Storage (SSD/SATA)</label>
+                                    <input class="form-control form-control-sm" name="storage" value="<?= e($formPayload['storage'] ?? '') ?>" placeholder="e.g. 512GB">
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small">Operating System</label>
+                                    <input class="form-control form-control-sm" name="os" value="<?= e($formPayload['os'] ?? '') ?>" placeholder="e.g. Windows 11 Pro">
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small">USB Ports</label>
+                                    <input class="form-control form-control-sm" name="usb_ports" value="<?= e($formPayload['usb_ports'] ?? '') ?>" placeholder="e.g. 3">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small">MAC Address (Wi-Fi)</label>
+                                    <input class="form-control form-control-sm font-monospace" name="mac_wifi" value="<?= e($formPayload['mac_wifi'] ?? '') ?>">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small">MAC Address (LAN)</label>
+                                    <input class="form-control form-control-sm font-monospace" name="mac_lan" value="<?= e($formPayload['mac_lan'] ?? '') ?>">
+                                </div>
+                                <div class="col-md-4 d-flex align-items-end gap-3 pb-1">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="lan_port" value="Y" id="accLan" <?= ($formPayload['lan_port'] ?? '') === 'Y' ? 'checked' : '' ?>>
+                                        <label class="form-check-label small" for="accLan">LAN Port</label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="wifi" value="Y" id="accWifi" <?= ($formPayload['wifi'] ?? '') === 'Y' ? 'checked' : '' ?>>
+                                        <label class="form-check-label small" for="accWifi">Wi-Fi</label>
+                                    </div>
                                 </div>
                             </div>
                         </div>
 
-                        <div class="row g-2 mb-3">
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold">Accessories Included (Other / Bundle List)</label>
+                        <!-- Accessories & Condition (All Categories) -->
+                        <div class="row g-2 mb-3 align-items-end">
+                            <div class="col-md-4 d-flex flex-wrap gap-3 pb-1">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="acc_power" value="1" id="accPower" <?= !empty($formPayload['acc_power']) ? 'checked' : '' ?>>
+                                    <label class="form-check-label small" for="accPower">Power Adapter / Cable</label>
+                                </div>
+                                <div class="form-check alloc-computing-field <?= $isComputing ? '' : 'd-none' ?>">
+                                    <input class="form-check-input" type="checkbox" name="acc_bag" value="Y" id="accBag" <?= ($formPayload['acc_bag'] ?? '') === 'Y' ? 'checked' : '' ?>>
+                                    <label class="form-check-label small" for="accBag">Bag Included</label>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold">Accessories Included (Other / Cables)</label>
                                 <input class="form-control form-control-sm" name="acc_other" value="<?= e($formPayload['acc_other'] ?? '') ?>" placeholder="e.g. HDMI Cable, Wireless Mouse">
                             </div>
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <label class="form-label small fw-semibold">Defect Issues (if any)</label>
                                 <input class="form-control form-control-sm" name="defects" value="<?= e($formPayload['defects'] ?? '') ?>" placeholder="Leave blank if sound condition">
                             </div>
@@ -397,6 +429,36 @@ foreach ($employees as $empOpt) {
 </div>
 
 <script>
+    const ALLOC_COMPUTING_KEYWORDS = <?= $computingKeywordsJson ?: '["laptop","desktop","workstation","macbook","server","mini pc"]' ?>;
+
+    function isComputingCategoryJs(cat) {
+        const c = (cat || '').trim().toLowerCase();
+        if (!c) return true;
+        return ALLOC_COMPUTING_KEYWORDS.some(kw => c === kw || c.includes(kw));
+    }
+
+    function isDisplayCategoryJs(cat) {
+        const c = (cat || '').trim().toLowerCase();
+        return ['monitor', 'display', 'screen', 'tv', 'projector'].some(kw => c === kw || c.includes(kw));
+    }
+
+    function syncCategoryFields() {
+        const formType = document.getElementById('allocFormType')?.value || 'single';
+        const catVal = document.getElementById('allocCategoryInput')?.value || '';
+        const isComp = formType === 'multi' ? true : isComputingCategoryJs(catVal);
+        const isDisp = isDisplayCategoryJs(catVal);
+
+        const specsBlock = document.getElementById('allocComputingSpecsBlock');
+        if (specsBlock) specsBlock.classList.toggle('d-none', !isComp);
+
+        document.querySelectorAll('.alloc-computing-field').forEach(el => {
+            el.classList.toggle('d-none', !isComp);
+        });
+        document.querySelectorAll('.alloc-display-field').forEach(el => {
+            el.classList.toggle('d-none', !(isComp || isDisp));
+        });
+    }
+
     function toggleFormLayout(val) {
         const box = document.getElementById('singleOnlyFields');
         if (val === 'multi') {
@@ -404,6 +466,7 @@ foreach ($employees as $empOpt) {
         } else {
             box.classList.remove('d-none');
         }
+        syncCategoryFields();
     }
 
     // Live searchable employee selector

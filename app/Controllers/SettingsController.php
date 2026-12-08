@@ -456,6 +456,7 @@ final class SettingsController extends BaseController
                 'allocation_logo_height',
                 'allocation_logo_width',
                 'allocation_default_issuer',
+                'allocation_computing_categories',
                 'allocation_footer_note',
                 'allocation_form_declaration',
                 'allocation_email_subject',

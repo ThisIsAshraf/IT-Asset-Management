@@ -25,6 +25,62 @@ final class AllocationFormService
         . "Best regards,\n"
         . "{{company_name}} IT Asset Desk";
 
+    /**
+     * Determine whether a category is a computing device (Laptop, Desktop, Server, etc.)
+     * using the Admin Panel setting `allocation_computing_categories`.
+     */
+    public static function isComputingCategory(string $category): bool
+    {
+        $cat = strtolower(trim($category));
+        if ($cat === '') {
+            return true;
+        }
+
+        $configured = (string)setting('allocation_computing_categories', 'Laptop, Desktop, Workstation, MacBook, Server, Mini PC');
+        $keywords   = array_filter(array_map(static fn(string $v): string => strtolower(trim($v)), explode(',', $configured)));
+        if (empty($keywords)) {
+            $keywords = ['laptop', 'desktop', 'workstation', 'macbook', 'server', 'mini pc'];
+        }
+
+        foreach ($keywords as $kw) {
+            if ($cat === $kw || str_contains($cat, $kw)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Determine whether a category is a display/monitor device.
+     */
+    public static function isDisplayCategory(string $category): bool
+    {
+        $cat = strtolower(trim($category));
+        foreach (['monitor', 'display', 'screen', 'tv', 'projector'] as $kw) {
+            if ($cat === $kw || str_contains($cat, $kw)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Normalize common brand spelling typos so PDF checkboxes match accurately.
+     */
+    public static function normalizeBrand(string $brand): string
+    {
+        $clean = trim($brand);
+        $lower = strtolower($clean);
+        return match ($lower) {
+            'lenevo', 'lenova' => 'Lenovo',
+            'accer'            => 'Acer',
+            'ausus'            => 'Asus',
+            'h.p', 'hewlett-packard', 'hewlett packard' => 'HP',
+            default            => $clean,
+        };
+    }
+
     public static function getEmployeeAssignedDevices(PDO $pdo, int $employeeId): array
     {
         $stmt = $pdo->prepare('
@@ -71,6 +127,15 @@ final class AllocationFormService
         $primary  = $devices[0] ?? [];
         $specs    = $primary['specs'] ?? [];
 
+        // If bundle has multiple items, prefer the computing device as primary for technical specs
+        foreach ($devices as $dev) {
+            if (self::isComputingCategory((string)($dev['category_name'] ?? ''))) {
+                $primary = $dev;
+                $specs   = $dev['specs'] ?? [];
+                break;
+            }
+        }
+
         $findSpec = static function (array $keys) use ($specs): string {
             foreach ($keys as $k) {
                 if (!empty($specs[$k])) {
@@ -82,7 +147,8 @@ final class AllocationFormService
 
         $items = [];
         foreach ($devices as $dev) {
-            $brandModel = trim(($dev['manufacturer'] ?? '') . ' ' . ($dev['model'] ?? ''));
+            $normBrand  = self::normalizeBrand((string)($dev['manufacturer'] ?? ''));
+            $brandModel = trim($normBrand . ' ' . ($dev['model'] ?? ''));
             $items[]    = [
                 'asset_id'      => (int)$dev['id'],
                 'category'      => $dev['category_name'] ?? '',
@@ -96,6 +162,10 @@ final class AllocationFormService
             $issuerName = trim((string)setting('allocation_default_issuer', ''));
         }
 
+        $primaryCategory = (string)($primary['category_name'] ?? '');
+        $isComputing     = self::isComputingCategory($primaryCategory);
+        $isDisplay       = self::isDisplayCategory($primaryCategory);
+
         return [
             'form_type'         => $formType,
             'employee_name'     => $employee['name'] ?? '',
@@ -103,23 +173,23 @@ final class AllocationFormService
             'employee_email'    => $employee['email'] ?? '',
             'employee_code'     => $employee['employee_code'] ?? '',
             'issue_date'        => !empty($primary['assigned_at']) ? $primary['assigned_at'] : date('Y-m-d'),
-            'category'          => $primary['category_name'] ?? '',
+            'category'          => $primaryCategory,
             'equipment_id'      => $primary['asset_tag'] ?? '',
-            'brand'             => $primary['manufacturer'] ?? '',
+            'brand'             => self::normalizeBrand((string)($primary['manufacturer'] ?? '')),
             'model'             => $primary['model'] ?? ($primary['name'] ?? ''),
             'serial_number'     => $primary['serial_number'] ?? '',
-            'processor'         => $findSpec(['processor', 'cpu']),
-            'ram'               => $findSpec(['ram', 'memory']),
-            'storage'           => $findSpec(['storage', 'ssd', 'hdd', 'storage (ssd/sata)']),
-            'display'           => $findSpec(['display', 'screen', 'display (inch)', 'screen size']),
-            'os'                => $findSpec(['operating_system', 'os', 'operating system']),
-            'mac_wifi'          => $findSpec(['mac_address', 'mac', 'wifi_mac', 'mac address', 'mac address (wi-fi)']),
-            'mac_lan'           => $findSpec(['lan_mac', 'ethernet_mac', 'mac address (lan)']),
-            'lan_port'          => 'Y',
-            'wifi'              => 'Y',
-            'usb_ports'         => $findSpec(['usb_ports', 'usb ports']),
-            'acc_power'         => '1',
-            'acc_bag'           => 'N',
+            'processor'         => $isComputing ? $findSpec(['processor', 'cpu']) : '',
+            'ram'               => $isComputing ? $findSpec(['ram', 'memory']) : '',
+            'storage'           => $isComputing ? $findSpec(['storage', 'ssd', 'hdd', 'storage (ssd/sata)']) : '',
+            'display'           => ($isComputing || $isDisplay) ? $findSpec(['display', 'screen', 'display (inch)', 'screen size']) : '',
+            'os'                => $isComputing ? $findSpec(['operating_system', 'os', 'operating system']) : '',
+            'mac_wifi'          => $isComputing ? $findSpec(['mac_address', 'mac', 'wifi_mac', 'mac address', 'mac address (wi-fi)']) : '',
+            'mac_lan'           => $isComputing ? $findSpec(['lan_mac', 'ethernet_mac', 'mac address (lan)']) : '',
+            'lan_port'          => $isComputing ? 'Y' : '',
+            'wifi'              => $isComputing ? 'Y' : '',
+            'usb_ports'         => $isComputing ? $findSpec(['usb_ports', 'usb ports']) : '',
+            'acc_power'         => ($isComputing || $isDisplay) ? '1' : '',
+            'acc_bag'           => $isComputing ? 'N' : '',
             'acc_other'         => '',
             'defects'           => '',
             'assigned_by_name'  => $issuerName,
@@ -185,82 +255,7 @@ final class AllocationFormService
 
     public static function sendToEmployee(array $formRecord, string $recipientEmail, string $signUrl): void
     {
-        if (!filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
-            throw new RuntimeException('Employee does not have a valid email address on file.');
-        }
-
-        $host     = trim((string)setting('smtp_host', ''));
-        $port     = (int)setting('smtp_port', '587');
-        $enc      = strtolower(trim((string)setting('smtp_encryption', 'tls')));
-        $user     = trim((string)setting('smtp_username', ''));
-        $pass     = trim((string)setting('smtp_password', ''));
-        $from     = trim((string)setting('smtp_from_email', $user));
-        $fromName = trim((string)setting('smtp_from_name', 'NSG IT Asset Desk'));
-
-        if ($host === '' || $user === '' || $pass === '') {
-            throw new RuntimeException('SMTP mail settings are not configured yet. Configure SMTP under Site Settings first.');
-        }
-
-        $payload     = json_decode((string)$formRecord['payload_json'], true) ?: [];
-        $companyName = (string)setting('app_name', 'Noor Staffing Group');
-        $empName     = (string)($payload['employee_name'] ?? 'Employee');
-
-        $assetLines = [];
-        foreach (($payload['items'] ?? []) as $it) {
-            $assetLines[] = '- ' . ($it['equipment_id'] ?? '') . ': ' . ($it['brand_model'] ?? '') . (!empty($it['serial_number']) ? ' (S/N: ' . $it['serial_number'] . ')' : '');
-        }
-        $assetSummary = !empty($assetLines) ? implode("\n", $assetLines) : (($payload['equipment_id'] ?? '') . ' — ' . ($payload['model'] ?? ''));
-
-        $replacements = [
-            '{{employee_name}}' => $empName,
-            '{{asset_summary}}' => $assetSummary,
-            '{{sign_url}}'      => $signUrl,
-            '{{date}}'          => (string)($payload['issue_date'] ?? date('Y-m-d')),
-            '{{company_name}}'  => $companyName,
-        ];
-
-        $subjectTpl = trim((string)setting('allocation_email_subject', self::DEFAULT_EMAIL_SUBJECT));
-        $bodyTpl    = trim((string)setting('allocation_email_body', self::DEFAULT_EMAIL_BODY));
-
-        $subject = strtr($subjectTpl !== '' ? $subjectTpl : self::DEFAULT_EMAIL_SUBJECT, $replacements);
-        $body    = strtr($bodyTpl !== '' ? $bodyTpl : self::DEFAULT_EMAIL_BODY, $replacements);
-
-        $pdfBytes    = self::renderPdfBinary($formRecord);
-        $safeEmpSlug = preg_replace('/[^A-Za-z0-9_\-]/', '_', $empName);
-        $prefix      = ($formRecord['form_type'] === 'multi') ? 'IT_Equipment_Allocation_Form_MultiItem_' : 'IT_Equipment_Allocation_Form_';
-        $filename    = $prefix . $safeEmpSlug . '.pdf';
-
-        $mail = new PHPMailer(true);
-        $mail->isSMTP();
-        $mail->Host     = $host;
-        $mail->SMTPAuth = true;
-        $mail->Username = $user;
-        $mail->Password = $pass;
-        $mail->Port     = $port;
-        $mail->Timeout  = 20;
-
-        if ($enc === 'ssl' || $port === 465) {
-            $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
-        } elseif ($enc === 'tls' || $port === 587) {
-            $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-        } else {
-            $mail->SMTPAutoTLS = false;
-        }
-
-        $mail->SMTPOptions = [
-            'ssl' => [
-                'verify_peer'       => false,
-                'verify_peer_name'  => false,
-                'allow_self_signed' => true,
-            ],
-        ];
-
-        $mail->setFrom($from ?: $user, $fromName);
-        $mail->addAddress($recipientEmail, $empName);
-        $mail->Subject = $subject;
-        EmailSignatureService::applyToMailer($mail, $body);
-        $mail->addStringAttachment($pdfBytes, $filename, 'base64', 'application/pdf');
-        $mail->send();
+        AllocationEmailService::sendAllocationEmail($formRecord, $recipientEmail, $signUrl);
     }
 
     private static function buildHtml(
@@ -461,21 +456,28 @@ final class AllocationFormService
 
             <?php if ($formType === 'single'): ?>
                 <?php
-                $catVal     = strtolower(trim((string)($p['category'] ?? '')));
-                $knownCat   = ['laptop', 'monitor', 'headphone', 'keyboard', 'mouse', 'webcam'];
-                $isOtherCat = $catVal !== '' && !in_array($catVal, $knownCat, true);
+                $rawCategory  = (string)($p['category'] ?? '');
+                $catVal       = strtolower(trim($rawCategory));
+                $isComputing  = self::isComputingCategory($rawCategory);
+                $knownCat     = ['laptop', 'monitor', 'headphone', 'keyboard', 'mouse', 'webcam'];
+                $isOtherCat   = $catVal !== '' && !in_array($catVal, $knownCat, true) && $catVal !== 'headset';
 
-                $brandVal     = strtolower(trim((string)($p['brand'] ?? '')));
+                $normBrand    = self::normalizeBrand((string)($p['brand'] ?? ''));
+                $brandVal     = strtolower($normBrand);
                 $knownBrand   = ['hp', 'dell', 'acer', 'lenovo', 'msi', 'asus'];
                 $isOtherBrand = $brandVal !== '' && !in_array($brandVal, $knownBrand, true);
 
-                $ramVal     = strtoupper(str_replace(' ', '', (string)($p['ram'] ?? '')));
-                $knownRam   = ['8GB', '16GB', '32GB', '24GB'];
-                $isOtherRam = $ramVal !== '' && !in_array($ramVal, $knownRam, true);
+                $ramVal       = $isComputing ? strtoupper(str_replace(' ', '', (string)($p['ram'] ?? ''))) : '';
+                $knownRam     = ['8GB', '16GB', '32GB', '24GB'];
+                $isOtherRam   = $ramVal !== '' && !in_array($ramVal, $knownRam, true);
 
-                $stoVal     = strtoupper(str_replace(' ', '', (string)($p['storage'] ?? '')));
-                $knownSto   = ['128GB', '256GB', '512GB', '1TB', '2TB'];
-                $isOtherSto = $stoVal !== '' && !in_array($stoVal, $knownSto, true);
+                $stoVal       = $isComputing ? strtoupper(str_replace(' ', '', (string)($p['storage'] ?? ''))) : '';
+                $knownSto     = ['128GB', '256GB', '512GB', '1TB', '2TB'];
+                $isOtherSto   = $stoVal !== '' && !in_array($stoVal, $knownSto, true);
+
+                $lanVal       = $isComputing ? (string)($p['lan_port'] ?? '') : '';
+                $wifiVal      = $isComputing ? (string)($p['wifi'] ?? '') : '';
+                $bagVal       = $isComputing ? (string)($p['acc_bag'] ?? '') : '';
                 ?>
                 <div class="section-title">1. General Asset Information</div>
                 <table class="form-grid">
@@ -488,7 +490,7 @@ final class AllocationFormService
                             <span class="opt"><?= $cb($catVal === 'keyboard') ?> Keyboard</span>
                             <span class="opt"><?= $cb($catVal === 'mouse') ?> Mouse</span>
                             <span class="opt"><?= $cb($catVal === 'webcam') ?> Webcam</span>
-                            <span class="opt"><?= $cb($isOtherCat) ?> Other: <?= $isOtherCat ? '<u>' . $e($p['category']) . '</u>' : '_________' ?></span>
+                            <span class="opt"><?= $cb($isOtherCat) ?> Other: <?= $isOtherCat ? '<u>' . $e($rawCategory) . '</u>' : '_________' ?></span>
                         </td>
                     </tr>
                     <tr>
@@ -504,7 +506,7 @@ final class AllocationFormService
                             <span class="opt"><?= $cb($brandVal === 'lenovo') ?> Lenovo</span>
                             <span class="opt"><?= $cb($brandVal === 'msi') ?> MSI</span>
                             <span class="opt"><?= $cb($brandVal === 'asus') ?> Asus</span>
-                            <span class="opt"><?= $cb($isOtherBrand) ?> Other: <?= $isOtherBrand ? '<u>' . $e($p['brand']) . '</u>' : '_________' ?></span>
+                            <span class="opt"><?= $cb($isOtherBrand) ?> Other: <?= $isOtherBrand ? '<u>' . $e($normBrand) . '</u>' : '_________' ?></span>
                         </td>
                     </tr>
                     <tr>
@@ -522,7 +524,7 @@ final class AllocationFormService
                 <table class="form-grid">
                     <tr>
                         <td class="lbl">Processor</td>
-                        <td><?= $e($p['processor'] ?? '') ?></td>
+                        <td><?= $isComputing ? $e($p['processor'] ?? '') : '' ?></td>
                     </tr>
                     <tr>
                         <td class="lbl">RAM</td>
@@ -551,25 +553,25 @@ final class AllocationFormService
                     </tr>
                     <tr>
                         <td class="lbl">Operating System</td>
-                        <td><?= $e($p['os'] ?? '') ?></td>
+                        <td><?= $isComputing ? $e($p['os'] ?? '') : '' ?></td>
                     </tr>
                     <tr>
                         <td class="lbl">MAC Address</td>
-                        <td><?= $e($p['mac_wifi'] ?? '') ?></td>
+                        <td><?= $isComputing ? $e($p['mac_wifi'] ?? '') : '' ?></td>
                     </tr>
                     <tr>
                         <td class="lbl">Connectivity</td>
                         <td>
-                            <span class="opt">LAN: <?= $cb(($p['lan_port'] ?? '') === 'Y') ?> Y <?= $cb(($p['lan_port'] ?? '') === 'N') ?> N</span>
-                            <span class="opt">Wi-Fi: <?= $cb(($p['wifi'] ?? '') === 'Y') ?> Y <?= $cb(($p['wifi'] ?? '') === 'N') ?> N</span>
-                            <span>USB Ports: <?= !empty($p['usb_ports']) ? '<u>' . $e($p['usb_ports']) . '</u>' : '_________' ?></span>
+                            <span class="opt">LAN: <?= $cb($lanVal === 'Y') ?> Y <?= $cb($lanVal === 'N') ?> N</span>
+                            <span class="opt">Wi-Fi: <?= $cb($wifiVal === 'Y') ?> Y <?= $cb($wifiVal === 'N') ?> N</span>
+                            <span>USB Ports: <?= ($isComputing && !empty($p['usb_ports'])) ? '<u>' . $e($p['usb_ports']) . '</u>' : '_________' ?></span>
                         </td>
                     </tr>
                     <tr>
                         <td class="lbl">Accessories Included</td>
                         <td>
                             <span class="opt"><?= $cb(!empty($p['acc_power'])) ?> Power Adapter/Cable</span>
-                            <span class="opt">Bags: <?= $cb(($p['acc_bag'] ?? '') === 'Y') ?> Y <?= $cb(($p['acc_bag'] ?? '') === 'N') ?> N</span>
+                            <span class="opt">Bags: <?= $cb($bagVal === 'Y') ?> Y <?= $cb($bagVal === 'N') ?> N</span>
                             <span>Other: <?= !empty($p['acc_other']) ? '<u>' . $e($p['acc_other']) . '</u>' : '______________________' ?></span>
                         </td>
                     </tr>

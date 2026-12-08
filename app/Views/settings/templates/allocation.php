@@ -3,8 +3,9 @@
 /** @var array<string, string> $settings */
 /** @var string $selectedForm */
 /** @var string $previewLogoUri */
-$allocHeadingCol = trim((string)($settings['allocation_heading_color'] ?? '#365F91')) ?: '#365F91';
-$allocLabelBg    = trim((string)($settings['allocation_label_bg'] ?? '#E7E6E6')) ?: '#E7E6E6';
+$allocHeadingCol   = trim((string)($settings['allocation_heading_color'] ?? '#365F91')) ?: '#365F91';
+$allocLabelBg      = trim((string)($settings['allocation_label_bg'] ?? '#E7E6E6')) ?: '#E7E6E6';
+$allocComputingCat = (string)($settings['allocation_computing_categories'] ?? 'Laptop, Desktop, Workstation, MacBook, Server, Mini PC');
 ?>
 <!-- ===================================================================== -->
 <!-- 1. IT EQUIPMENT ALLOCATION FORM                                       -->
@@ -20,7 +21,7 @@ $allocLabelBg    = trim((string)($settings['allocation_label_bg'] ?? '#E7E6E6'))
                     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <div>
                             <h6 class="mb-0 fw-bold">IT Equipment Allocation Form Settings</h6>
-                            <small class="text-secondary">Customize PDF colors, logo dimensions, signatory, and e-sign email.</small>
+                            <small class="text-secondary">Customize PDF colors, logo dimensions, category rules, signatory, and e-sign email.</small>
                         </div>
                         <button type="submit" class="btn btn-sm btn-primary px-3 fw-semibold">
                             <i class="bi bi-check2 me-1"></i> Save Allocation
@@ -76,6 +77,14 @@ $allocLabelBg    = trim((string)($settings['allocation_label_bg'] ?? '#E7E6E6'))
                         </div>
 
                         <div class="mb-3">
+                            <label class="form-label fw-semibold small">Computing Device Categories (Enable CPU, RAM, OS, LAN/Wi-Fi &amp; Bag Fields)</label>
+                            <input class="form-control form-control-sm" name="allocation_computing_categories"
+                                value="<?= e($allocComputingCat) ?>"
+                                placeholder="Laptop, Desktop, Workstation, MacBook, Server, Mini PC">
+                            <div class="form-text small">Comma-separated category names. Non-computing items (Monitors, Headphones, Keyboards, Mice) automatically omit LAN/Wi-Fi, CPU, RAM, OS, and Bag checkboxes.</div>
+                        </div>
+
+                        <div class="mb-3">
                             <label class="form-label fw-semibold small">Form Declaration Text</label>
                             <textarea class="form-control form-control-sm" id="inpAllocDecl" name="allocation_form_declaration" rows="4"
                                 oninput="updateAllocationPreview()"><?= e($settings['allocation_form_declaration'] ?? \App\Services\AllocationFormService::DEFAULT_DECLARATION) ?></textarea>
@@ -96,7 +105,7 @@ $allocLabelBg    = trim((string)($settings['allocation_label_bg'] ?? '#E7E6E6'))
                             <div>
                                 <label class="form-label fw-semibold small">Email Body</label>
                                 <textarea class="form-control form-control-sm font-monospace" name="allocation_email_body" rows="4"><?= e($settings['allocation_email_body'] ?? \App\Services\AllocationFormService::DEFAULT_EMAIL_BODY) ?></textarea>
-                                <div class="form-text small">Placeholders: <code>{{employee_name}}</code>, <code>{{asset_summary}}</code>, <code>{{sign_url}}</code>, <code>{{date}}</code>, <code>{{company_name}}</code></div>
+                                <div class="form-text small">Placeholders: <code>{{employee_name}}</code>, <code>{{asset_summary}}</code>, <code>{{sign_url}}</code>, <code>{{date}}</code>, <code>{{company_name}}</code>, <code>{{signature}}</code></div>
                             </div>
                         </div>
                     </div>

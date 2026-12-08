@@ -64,6 +64,20 @@ final class AllocationController extends BaseController
             }
         }
 
+        $category    = trim((string)($_POST['category'] ?? ''));
+        $isComputing = AllocationFormService::isComputingCategory($category);
+        if ($formType === 'multi') {
+            foreach ($items as $it) {
+                if (AllocationFormService::isComputingCategory((string)($it['category'] ?? ''))) {
+                    $isComputing = true;
+                    break;
+                }
+            }
+        }
+
+        $lanPort = $isComputing ? (in_array($_POST['lan_port'] ?? 'Y', ['Y', 'N', ''], true) ? (string)($_POST['lan_port'] ?? 'Y') : 'Y') : '';
+        $wifi    = $isComputing ? (in_array($_POST['wifi'] ?? 'Y', ['Y', 'N', ''], true) ? (string)($_POST['wifi'] ?? 'Y') : 'Y') : '';
+
         $payload = [
             'form_type'         => $formType,
             'employee_name'     => trim((string)($_POST['employee_name'] ?? '')),
@@ -73,23 +87,23 @@ final class AllocationController extends BaseController
             'email_bcc'         => trim((string)($_POST['email_bcc'] ?? '')),
             'signature_mode'    => trim((string)($_POST['signature_mode'] ?? 'default')),
             'issue_date'        => $issueDate,
-            'category'          => trim((string)($_POST['category'] ?? '')),
+            'category'          => $category,
             'equipment_id'      => trim((string)($_POST['equipment_id'] ?? '')),
-            'brand'             => trim((string)($_POST['brand'] ?? '')),
+            'brand'             => AllocationFormService::normalizeBrand(trim((string)($_POST['brand'] ?? ''))),
             'model'             => trim((string)($_POST['model'] ?? '')),
             'serial_number'     => trim((string)($_POST['serial_number'] ?? '')),
-            'processor'         => trim((string)($_POST['processor'] ?? '')),
-            'ram'               => trim((string)($_POST['ram'] ?? '')),
-            'storage'           => trim((string)($_POST['storage'] ?? '')),
+            'processor'         => $isComputing ? trim((string)($_POST['processor'] ?? '')) : '',
+            'ram'               => $isComputing ? trim((string)($_POST['ram'] ?? '')) : '',
+            'storage'           => $isComputing ? trim((string)($_POST['storage'] ?? '')) : '',
             'display'           => trim((string)($_POST['display'] ?? '')),
-            'os'                => trim((string)($_POST['os'] ?? '')),
-            'mac_wifi'          => trim((string)($_POST['mac_wifi'] ?? '')),
-            'mac_lan'           => trim((string)($_POST['mac_lan'] ?? '')),
-            'lan_port'          => 'Y',
-            'wifi'              => 'Y',
-            'usb_ports'         => trim((string)($_POST['usb_ports'] ?? '')),
+            'os'                => $isComputing ? trim((string)($_POST['os'] ?? '')) : '',
+            'mac_wifi'          => $isComputing ? trim((string)($_POST['mac_wifi'] ?? '')) : '',
+            'mac_lan'           => $isComputing ? trim((string)($_POST['mac_lan'] ?? '')) : '',
+            'lan_port'          => $lanPort,
+            'wifi'              => $wifi,
+            'usb_ports'         => $isComputing ? trim((string)($_POST['usb_ports'] ?? '')) : '',
             'acc_power'         => !empty($_POST['acc_power']) ? '1' : '',
-            'acc_bag'           => !empty($_POST['acc_bag']) ? 'Y' : 'N',
+            'acc_bag'           => $isComputing ? (!empty($_POST['acc_bag']) ? 'Y' : 'N') : '',
             'acc_other'         => trim((string)($_POST['acc_other'] ?? '')),
             'defects'           => trim((string)($_POST['defects'] ?? '')),
             'assigned_by_name'  => trim((string)($_POST['assigned_by_name'] ?? '')),
