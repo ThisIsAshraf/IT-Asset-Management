@@ -10,12 +10,18 @@ use PDO;
 final class AllocationModel
 {
     /**
-     * Gather employees, selected employee devices/payload, and recent allocation form history.
+     * Gather employees, selected employee devices/payload, and paginated allocation form history.
      *
      * @return array<string, mixed>
      */
-    public static function getBuilderPageData(PDO $pdo, int $selectedEmpId, int $editFormId, string $issuerName): array
-    {
+    public static function getBuilderPageData(
+        PDO $pdo,
+        int $selectedEmpId,
+        int $editFormId,
+        string $issuerName,
+        int $page = 1,
+        int $perPage = 10
+    ): array {
         $employees = $pdo->query('
             SELECT e.id, e.name, e.email, e.employee_code, b.code AS branch_code,
                    COUNT(aa.id) AS active_device_count
@@ -55,14 +61,24 @@ final class AllocationModel
             }
         }
 
-        $history = $pdo->query('
+        $totalHistory = (int)$pdo->query('SELECT COUNT(*) FROM allocation_forms')->fetchColumn();
+        $perPage      = max(5, min(50, $perPage));
+        $totalPages   = max(1, (int)ceil($totalHistory / $perPage));
+        $currentPage  = max(1, min($totalPages, $page));
+        $offset       = ($currentPage - 1) * $perPage;
+
+        $hStmt = $pdo->prepare('
             SELECT af.*, e.name AS employee_name, e.email AS employee_email, e.employee_code, u.name AS creator_name
             FROM allocation_forms af
             JOIN employees e ON e.id = af.employee_id
             LEFT JOIN users u ON u.id = af.created_by
             ORDER BY af.id DESC
-            LIMIT 25
-        ')->fetchAll();
+            LIMIT :limit OFFSET :offset
+        ');
+        $hStmt->bindValue(':limit', $perPage, PDO::PARAM_INT);
+        $hStmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $hStmt->execute();
+        $history = $hStmt->fetchAll();
 
         return [
             'employees'     => $employees,
@@ -72,6 +88,10 @@ final class AllocationModel
             'formPayload'   => $formPayload,
             'loadedForm'    => $loadedForm,
             'history'       => $history,
+            'totalHistory'  => $totalHistory,
+            'totalPages'    => $totalPages,
+            'currentPage'   => $currentPage,
+            'perPage'       => $perPage,
         ];
     }
 
@@ -113,6 +133,13 @@ final class AllocationModel
     {
         $pdo->prepare('UPDATE allocation_forms SET status = IF(status="signed","signed","sent"), sent_to_email = ?, sent_at = NOW() WHERE id = ?')
             ->execute([$recipient, $formId]);
+    }
+
+    public static function deleteById(PDO $pdo, int $id): bool
+    {
+        $stmt = $pdo->prepare('DELETE FROM allocation_forms WHERE id = ?');
+        $stmt->execute([$id]);
+        return $stmt->rowCount() > 0;
     }
 
     /**

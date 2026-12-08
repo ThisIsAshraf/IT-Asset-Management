@@ -7,6 +7,9 @@
 /** @var array<string, mixed>|null $formPayload */
 /** @var array<string, mixed>|null $loadedForm */
 /** @var array<int, array<string, mixed>> $history */
+/** @var int $totalHistory */
+/** @var int $totalPages */
+/** @var int $currentPage */
 $employees     = $employees ?? [];
 $selectedEmpId = $selectedEmpId ?? 0;
 $selectedEmp   = $selectedEmp ?? null;
@@ -14,6 +17,10 @@ $devices       = $devices ?? [];
 $formPayload   = $formPayload ?? null;
 $loadedForm    = $loadedForm ?? null;
 $history       = $history ?? [];
+$totalHistory  = (int)($totalHistory ?? count($history));
+$totalPages    = max(1, (int)($totalPages ?? 1));
+$currentPage   = max(1, (int)($currentPage ?? 1));
+$isSuperAdmin  = (string)(\App\Auth::user()['role'] ?? '') === 'Super Admin';
 
 $selectedEmpLabel = '';
 foreach ($employees as $empOpt) {
@@ -284,7 +291,10 @@ foreach ($employees as $empOpt) {
     <!-- Right Column: Generated Forms & Signature Status -->
     <div class="col-lg-4">
         <div class="card shadow-sm">
-            <div class="card-header bg-white fw-bold">Recent Allocation Forms</div>
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                <span>Recent Allocation Forms</span>
+                <span class="badge text-bg-light border text-secondary"><?= $totalHistory ?></span>
+            </div>
             <div class="list-group list-group-flush">
                 <?php if (empty($history)): ?>
                     <div class="list-group-item text-secondary small py-4 text-center">No allocation forms generated yet.</div>
@@ -311,7 +321,7 @@ foreach ($employees as $empOpt) {
                                 Signed by <strong><?= e($h['signed_by_name']) ?></strong> on <?= e($h['signed_at']) ?>
                             </div>
                         <?php endif; ?>
-                        <div class="d-flex gap-2 mt-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
                             <a href="<?= url('allocation-pdf', ['id' => $h['id']]) ?>" class="btn btn-sm btn-outline-primary">
                                 <i class="bi bi-download"></i> PDF
                             </a>
@@ -323,10 +333,34 @@ foreach ($employees as $empOpt) {
                                     Sign Link
                                 </a>
                             <?php endif; ?>
+                            <?php if ($isSuperAdmin): ?>
+                                <form method="post" action="<?= url('allocation-delete') ?>" class="ms-auto" onsubmit="return confirm('Delete this allocation form record permanently?');">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="id" value="<?= (int)$h['id'] ?>">
+                                    <input type="hidden" name="employee_id" value="<?= (int)$selectedEmpId ?>">
+                                    <input type="hidden" name="hp" value="<?= (int)$currentPage ?>">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Delete Allocation Form (Super Admin Only)">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
                         </div>
                     </div>
                 <?php endforeach; ?>
             </div>
+            <?php if ($totalPages > 1): ?>
+                <div class="card-footer bg-white d-flex justify-content-between align-items-center py-2">
+                    <span class="small text-secondary">Page <?= $currentPage ?> of <?= $totalPages ?></span>
+                    <div class="btn-group btn-group-sm">
+                        <?php
+                        $prevParams = array_filter(['employee_id' => $selectedEmpId ?: null, 'hp' => $currentPage > 2 ? $currentPage - 1 : null]);
+                        $nextParams = array_filter(['employee_id' => $selectedEmpId ?: null, 'hp' => $currentPage + 1]);
+                        ?>
+                        <a href="<?= url('allocation-forms', $prevParams) ?>" class="btn btn-outline-secondary <?= $currentPage <= 1 ? 'disabled' : '' ?>">Prev</a>
+                        <a href="<?= url('allocation-forms', $nextParams) ?>" class="btn btn-outline-secondary <?= $currentPage >= $totalPages ? 'disabled' : '' ?>">Next</a>
+                    </div>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -370,7 +404,6 @@ foreach ($employees as $empOpt) {
         }
 
         searchInput.addEventListener('focus', function() {
-            // If an employee is already pre-filled, select text on focus so typing immediately searches
             searchInput.select();
             filterOptions('');
             dropdown.classList.remove('d-none');

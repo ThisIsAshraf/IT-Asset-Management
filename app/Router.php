@@ -129,6 +129,7 @@ final class Router
         'login'                          => [AuthController::class, 'login'],
         'sign-allocation-submit'         => [AllocationController::class, 'submitPublicSign'],
         'allocation-save'                => [AllocationController::class, 'saveAndAction'],
+        'allocation-delete'              => [AllocationController::class, 'delete'],
         'approve-quotes-submit'          => [QuoteProposalController::class, 'submitPublicApprove'],
 
         // Notification Center
@@ -234,12 +235,38 @@ final class Router
         'audit-logs-clear'               => [DashboardReportController::class, 'clearAuditLogs'],
     ];
 
+    /**
+     * All destructive/delete routes strictly restricted to Super Admin across the entire system.
+     *
+     * @var string[]
+     */
+    private const SUPER_ADMIN_ONLY_ROUTES = [
+        'allocation-delete',
+        'notifications-delete',
+        'notifications-clear-read',
+        'notifications-clear-all',
+        'user-role-delete',
+        'vendor-delete',
+        'quote-proposal-delete',
+        'work-order-delete',
+        'requisition-delete',
+        'expense-delete',
+        'spec-def-delete',
+        'warranty-delete',
+        'attachment-delete',
+        'settings-backup-delete',
+        'settings-api-delete',
+        'settings-api-logs-clear',
+        'audit-logs-clear',
+    ];
+
     public static function dispatch(): void
     {
         verify_csrf();
         $page   = (string)($_GET['page'] ?? 'dashboard');
         $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 
+        self::enforceSuperAdminDeleteGuard($page);
         self::enforceRoutePermission($page, $method);
 
         if ($method === 'POST') {
@@ -281,6 +308,31 @@ final class Router
         Auth::requireLogin();
         http_response_code(404);
         self::layout('Not Found', static fn() => print('<div class="alert alert-warning">The requested page does not exist.</div>'));
+    }
+
+    /**
+     * System-wide lock: ensure ONLY Super Admin can execute any delete/clear route.
+     */
+    private static function enforceSuperAdminDeleteGuard(string $page): void
+    {
+        $isDeleteRoute = in_array($page, self::SUPER_ADMIN_ONLY_ROUTES, true)
+            || str_ends_with($page, '-delete')
+            || str_contains($page, '-clear');
+
+        if (!$isDeleteRoute) {
+            return;
+        }
+
+        Auth::requireLogin();
+        if ((string)(Auth::user()['role'] ?? '') !== 'Super Admin') {
+            flash('danger', 'Access denied: only Super Admin has delete privileges across the system.');
+            $referer = (string)($_SERVER['HTTP_REFERER'] ?? '');
+            if ($referer !== '' && str_starts_with($referer, APP_URL)) {
+                header('Location: ' . $referer);
+                exit;
+            }
+            redirect(url('dashboard'));
+        }
     }
 
     /**

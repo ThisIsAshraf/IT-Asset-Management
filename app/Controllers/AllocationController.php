@@ -13,7 +13,7 @@ use Throwable;
  * AllocationController
  *
  * Thin HTTP controller for IT Equipment Allocation Form generation,
- * PDF streaming, email dispatch, and public e-signature portal.
+ * PDF streaming, email dispatch, Super Admin deletion, and public e-signature portal.
  */
 final class AllocationController extends BaseController
 {
@@ -26,9 +26,10 @@ final class AllocationController extends BaseController
 
         $selectedEmpId = (int)($_GET['employee_id'] ?? 0);
         $editFormId    = (int)($_GET['form_id'] ?? 0);
+        $histPage      = max(1, (int)($_GET['hp'] ?? 1));
         $issuer        = Auth::user()['name'] ?? 'IT Administrator';
 
-        $data = AllocationModel::getBuilderPageData(self::db(), $selectedEmpId, $editFormId, $issuer);
+        $data = AllocationModel::getBuilderPageData(self::db(), $selectedEmpId, $editFormId, $issuer, $histPage, 10);
 
         self::view('allocations/index', $data, 'IT Equipment Allocation Forms');
     }
@@ -120,6 +121,42 @@ final class AllocationController extends BaseController
 
         flash('success', 'Allocation form draft saved.');
         redirect(url('allocation-forms', ['employee_id' => $employeeId]));
+    }
+
+    /**
+     * Permanently delete an Allocation Form record — strictly Super Admin only (?page=allocation-delete).
+     */
+    public static function delete(): void
+    {
+        self::requireRoles(['Super Admin']);
+
+        $id            = (int)($_POST['id'] ?? 0);
+        $selectedEmpId = (int)($_POST['employee_id'] ?? 0);
+        $histPage      = max(1, (int)($_POST['hp'] ?? 1));
+
+        if ($id > 0) {
+            $pdo    = self::db();
+            $record = AllocationModel::findById($pdo, $id);
+            if ($record && AllocationModel::deleteById($pdo, $id)) {
+                audit('delete_allocation_form', 'employee', (int)$record['employee_id'], [
+                    'form_id'   => $id,
+                    'form_type' => $record['form_type'],
+                    'status'    => $record['status'],
+                ]);
+                flash('success', 'Allocation form history entry removed.');
+            } else {
+                flash('danger', 'Allocation form could not be found or was already removed.');
+            }
+        }
+
+        $params = [];
+        if ($selectedEmpId > 0) {
+            $params['employee_id'] = $selectedEmpId;
+        }
+        if ($histPage > 1) {
+            $params['hp'] = $histPage;
+        }
+        redirect(url('allocation-forms', $params));
     }
 
     /**

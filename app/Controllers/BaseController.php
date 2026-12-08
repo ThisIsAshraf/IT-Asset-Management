@@ -42,7 +42,8 @@ abstract class BaseController
     }
 
     /**
-     * Enforce role-based access control (RBAC) while honoring granular custom role permissions.
+     * Enforce role-based access control (RBAC) while honoring granular custom role permissions
+     * (except for delete/clear actions, which are strictly reserved for Super Admin).
      *
      * @param array<string> $roles Allowed role names (e.g., ['Super Admin', 'IT Administrator'])
      */
@@ -50,12 +51,22 @@ abstract class BaseController
     {
         Auth::requireLogin();
         $userRole = (string)(Auth::user()['role'] ?? '');
+        if ($userRole === 'Super Admin') {
+            return;
+        }
+
+        $page          = (string)($_GET['page'] ?? 'dashboard');
+        $isDeleteRoute = str_ends_with($page, '-delete') || str_contains($page, '-clear');
+        if ($isDeleteRoute) {
+            http_response_code(403);
+            exit('Access denied: only Super Admin has delete privileges.');
+        }
+
         if (in_array($userRole, $roles, true)) {
             return;
         }
 
         // Allow custom RBAC roles if they hold the granular permission mapped to the current route
-        $page     = (string)($_GET['page'] ?? 'dashboard');
         $method   = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         $required = PermissionService::requiredPermissionForRoute($page, $method);
 
