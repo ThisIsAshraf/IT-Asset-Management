@@ -693,6 +693,9 @@ final class SettingsController extends BaseController
         // Section 6B: Global Outgoing Email Signature
         if ($section === 'email_signature' || $section === 'all') {
             $stmt->execute(['email_sig_enabled', !empty($_POST['email_sig_enabled']) ? '1' : '0']);
+            foreach (array_keys(\App\Services\EmailSignatureService::MODULES) as $modKey) {
+                $stmt->execute(['email_sig_mod_' . $modKey, !empty($_POST['email_sig_mod_' . $modKey]) ? '1' : '0']);
+            }
             $sigColor = trim((string)($_POST['email_sig_company_color'] ?? '#cc0000'));
             if (!preg_match('/^#[0-9A-Fa-f]{6}$/', $sigColor)) {
                 $sigColor = '#cc0000';

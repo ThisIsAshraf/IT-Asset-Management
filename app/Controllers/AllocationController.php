@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Auth;
 use App\Models\AllocationModel;
+use App\Services\AllocationEmailService;
 use App\Services\AllocationFormService;
 use Throwable;
 
@@ -13,7 +14,8 @@ use Throwable;
  * AllocationController
  *
  * Thin HTTP controller for IT Equipment Allocation Form generation,
- * PDF streaming, email dispatch, Super Admin deletion, and public e-signature portal.
+ * PDF streaming, email dispatch (with CC/BCC/attachments/signature control),
+ * Super Admin deletion, and public e-signature portal.
  */
 final class AllocationController extends BaseController
 {
@@ -67,6 +69,9 @@ final class AllocationController extends BaseController
             'employee_name'     => trim((string)($_POST['employee_name'] ?? '')),
             'employee_id_label' => trim((string)($_POST['employee_id_label'] ?? '')),
             'employee_email'    => trim((string)($_POST['employee_email'] ?? '')),
+            'email_cc'          => trim((string)($_POST['email_cc'] ?? '')),
+            'email_bcc'         => trim((string)($_POST['email_bcc'] ?? '')),
+            'signature_mode'    => trim((string)($_POST['signature_mode'] ?? 'default')),
             'issue_date'        => $issueDate,
             'category'          => trim((string)($_POST['category'] ?? '')),
             'equipment_id'      => trim((string)($_POST['equipment_id'] ?? '')),
@@ -101,17 +106,38 @@ final class AllocationController extends BaseController
 
         if ($actionType === 'send_email' && $record) {
             try {
-                $recipient = $payload['employee_email'];
-                $scheme    = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-                $host      = $_SERVER['HTTP_HOST'] ?? 'localhost';
-                $script    = $_SERVER['SCRIPT_NAME'] ?? 'index.php';
-                $signUrl   = "{$scheme}://{$host}{$script}?page=sign-allocation&token=" . urlencode((string)$record['token']);
+                $recipient  = $payload['employee_email'];
+                $ccRaw      = $payload['email_cc'];
+                $bccRaw     = $payload['email_bcc'];
+                $sigMode    = $payload['signature_mode'];
+                $extraFiles = AllocationEmailService::extractUploadedAttachments($_FILES['extra_attachments'] ?? []);
 
-                AllocationFormService::sendToEmployee($record, $recipient, $signUrl);
+                $scheme  = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+                $host    = $_SERVER['HTTP_HOST'] ?? 'localhost';
+                $script  = $_SERVER['SCRIPT_NAME'] ?? 'index.php';
+                $signUrl = "{$scheme}://{$host}{$script}?page=sign-allocation&token=" . urlencode((string)$record['token']);
+
+                AllocationEmailService::sendAllocationEmail(
+                    $record,
+                    $recipient,
+                    $signUrl,
+                    $ccRaw,
+                    $bccRaw,
+                    $sigMode,
+                    $extraFiles
+                );
                 AllocationModel::markFormSent($pdo, $savedId, $recipient);
 
-                audit('send_allocation_form', 'employee', $employeeId, ['form_id' => $savedId, 'email' => $recipient]);
-                flash('success', "Allocation Form PDF & e-signature link emailed successfully to {$recipient}!");
+                audit('send_allocation_form', 'employee', $employeeId, [
+                    'form_id'     => $savedId,
+                    'email'       => $recipient,
+                    'cc'          => $ccRaw,
+                    'bcc'         => $bccRaw,
+                    'extra_files' => count($extraFiles),
+                ]);
+
+                $extraNote = count($extraFiles) > 0 ? (' (+ ' . count($extraFiles) . ' extra attachment' . (count($extraFiles) > 1 ? 's' : '') . ')') : '';
+                flash('success', "Allocation Form PDF & e-signature link emailed successfully to {$recipient}{$extraNote}!");
             } catch (Throwable $e) {
                 flash('danger', 'Failed to email Allocation Form: ' . $e->getMessage());
             }

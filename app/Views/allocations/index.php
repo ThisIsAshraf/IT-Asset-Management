@@ -21,6 +21,7 @@ $totalHistory  = (int)($totalHistory ?? count($history));
 $totalPages    = max(1, (int)($totalPages ?? 1));
 $currentPage   = max(1, (int)($currentPage ?? 1));
 $isSuperAdmin  = (string)(\App\Auth::user()['role'] ?? '') === 'Super Admin';
+$sigModeVal    = (string)($formPayload['signature_mode'] ?? 'default');
 
 $selectedEmpLabel = '';
 foreach ($employees as $empOpt) {
@@ -124,7 +125,7 @@ foreach ($employees as $empOpt) {
                     <span class="badge text-bg-primary"><?= count($formPayload['items'] ?? []) ?> Device(s)</span>
                 </div>
                 <div class="card-body">
-                    <form method="post" action="<?= url('allocation-save') ?>">
+                    <form method="post" action="<?= url('allocation-save') ?>" enctype="multipart/form-data">
                         <?= csrf_field() ?>
                         <input type="hidden" name="employee_id" value="<?= (int)$selectedEmp['id'] ?>">
                         <input type="hidden" name="form_id" value="<?= (int)($loadedForm['id'] ?? 0) ?>">
@@ -146,7 +147,7 @@ foreach ($employees as $empOpt) {
                                 <input class="form-control form-control-sm" name="employee_id_label" value="<?= e($formPayload['employee_id_label'] ?? '') ?>" required>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Recipient Email (For E-Signature)</label>
+                                <label class="form-label small fw-semibold">Recipient Email (To)</label>
                                 <input class="form-control form-control-sm" type="email" name="employee_email" value="<?= e($formPayload['employee_email'] ?? '') ?>" placeholder="employee@noorstaffing.com">
                             </div>
                             <div class="col-md-4">
@@ -268,6 +269,36 @@ foreach ($employees as $empOpt) {
                             <div class="col-md-6">
                                 <label class="form-label small fw-semibold">Defect Issues (if any)</label>
                                 <input class="form-control form-control-sm" name="defects" value="<?= e($formPayload['defects'] ?? '') ?>" placeholder="Leave blank if sound condition">
+                            </div>
+                        </div>
+
+                        <!-- Email Dispatch Options (CC, BCC, Signature Mode & Extra Attachments) -->
+                        <div class="p-3 border rounded bg-light mb-3">
+                            <div class="small fw-bold text-dark mb-2">
+                                <i class="bi bi-envelope-paper text-primary me-1"></i> E-Signature Email Options (CC, BCC, Signature &amp; Extra Attachments)
+                            </div>
+                            <div class="row g-2">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">CC Emails (Optional)</label>
+                                    <input class="form-control form-control-sm" name="email_cc" value="<?= e($formPayload['email_cc'] ?? '') ?>" placeholder="hr@noorstaffing.com, manager@noorstaffing.com">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">BCC Emails (Optional)</label>
+                                    <input class="form-control form-control-sm" name="email_bcc" value="<?= e($formPayload['email_bcc'] ?? '') ?>" placeholder="it-archive@noorstaffing.com">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">Email Signature Behavior</label>
+                                    <select class="form-select form-select-sm" name="signature_mode">
+                                        <option value="default" <?= $sigModeVal === 'default' ? 'selected' : '' ?>>Use Admin Panel Default (SMTP Settings)</option>
+                                        <option value="include" <?= $sigModeVal === 'include' ? 'selected' : '' ?>>Append Corporate Signature</option>
+                                        <option value="exclude" <?= $sigModeVal === 'exclude' ? 'selected' : '' ?>>Template Sign-Off Only (No Extra Signature)</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold">Additional Attachments (Optional)</label>
+                                    <input class="form-control form-control-sm" type="file" name="extra_attachments[]" multiple>
+                                    <div class="form-text small mb-0">Handover PDF attaches automatically; select any extra policy/checklist files here.</div>
+                                </div>
                             </div>
                         </div>
 

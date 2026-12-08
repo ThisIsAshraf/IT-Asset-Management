@@ -8,14 +8,49 @@ use PHPMailer\PHPMailer\PHPMailer;
 
 final class EmailSignatureService
 {
+    public const MODULES = [
+        'allocation'     => 'Allocation Forms (E-Signature & Handover)',
+        'quote_proposal' => 'Quote Comparison Proposals',
+        'work_order'     => 'Vendor Work Orders',
+        'req_exp'        => 'Requisitions & Expense Claims',
+        'test'           => 'SMTP Live Test Emails',
+    ];
+
+    /**
+     * Determine whether corporate signature should be appended for a given module/override.
+     *
+     * @param string      $moduleKey One of self::MODULES keys (or 'default')
+     * @param string|null $override  'include' | 'exclude' | 'default' | null
+     */
+    public static function shouldIncludeForModule(string $moduleKey = 'default', ?string $override = null): bool
+    {
+        $ov = strtolower(trim((string)$override));
+        if ($ov === 'include' || $ov === 'with_signature' || $ov === '1') {
+            return true;
+        }
+        if ($ov === 'exclude' || $ov === 'template_only' || $ov === '0') {
+            return false;
+        }
+
+        if ((string)setting('email_sig_enabled', '1') !== '1') {
+            return false;
+        }
+
+        if ($moduleKey !== '' && $moduleKey !== 'default' && array_key_exists($moduleKey, self::MODULES)) {
+            return (string)setting('email_sig_mod_' . $moduleKey, '1') === '1';
+        }
+
+        return true;
+    }
+
     /**
      * Build the configured corporate signature in both HTML and plain-text formats.
      *
      * @return array{enabled: bool, html: string, text: string}
      */
-    public static function buildSignature(): array
+    public static function buildSignature(bool $forceBuild = false): array
     {
-        $enabled = (string)setting('email_sig_enabled', '1') === '1';
+        $enabled = $forceBuild || ((string)setting('email_sig_enabled', '1') === '1');
         if (!$enabled) {
             return ['enabled' => false, 'html' => '', 'text' => ''];
         }
@@ -97,14 +132,25 @@ final class EmailSignatureService
     }
 
     /**
-     * Format a plain-text message body into clean HTML (with clickable URLs) and append
-     * the global corporate email signature to both HTML Body and plain-text AltBody.
+     * Format a plain-text message body into clean HTML (with clickable URLs) and apply
+     * the corporate email signature according to module rules, per-send override, or {{signature}} placeholder.
      */
-    public static function applyToMailer(PHPMailer $mail, string $plainBody): void
-    {
-        $sig      = self::buildSignature();
+    public static function applyToMailer(
+        PHPMailer $mail,
+        string $plainBody,
+        string $moduleKey = 'default',
+        ?string $override = null
+    ): void {
+        $hasToken   = str_contains($plainBody, '{{signature}}');
+        $useSig     = $hasToken || self::shouldIncludeForModule($moduleKey, $override);
+        $sig        = $useSig ? self::buildSignature(true) : ['enabled' => false, 'html' => '', 'text' => ''];
+
         $cleanTxt = rtrim($plainBody);
-        $fullText = $sig['enabled'] ? ($cleanTxt . "\n" . $sig['text']) : $cleanTxt;
+        if ($hasToken) {
+            $fullText = str_replace('{{signature}}', ltrim($sig['text']), $cleanTxt);
+        } else {
+            $fullText = $useSig ? ($cleanTxt . "\n" . $sig['text']) : $cleanTxt;
+        }
 
         $escapedHtml = htmlspecialchars($cleanTxt, ENT_QUOTES, 'UTF-8');
         $linkedHtml  = preg_replace(
@@ -112,10 +158,19 @@ final class EmailSignatureService
             '<a href="$1" style="color:#1155cc;text-decoration:underline;">$1</a>',
             $escapedHtml
         ) ?? $escapedHtml;
-        $bodyHtml = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:13.5px;line-height:1.5;color:#111827;">'
-            . nl2br($linkedHtml)
-            . ($sig['enabled'] ? $sig['html'] : '')
-            . '</div>';
+        $linkedHtml = nl2br($linkedHtml);
+
+        if ($hasToken) {
+            $linkedHtml = str_replace('{{signature}}', $sig['html'], $linkedHtml);
+            $bodyHtml   = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:13.5px;line-height:1.5;color:#111827;">'
+                . $linkedHtml
+                . '</div>';
+        } else {
+            $bodyHtml = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:13.5px;line-height:1.5;color:#111827;">'
+                . $linkedHtml
+                . ($useSig ? $sig['html'] : '')
+                . '</div>';
+        }
 
         $mail->isHTML(true);
         $mail->Body    = $bodyHtml;

@@ -8,6 +8,7 @@ $sigCompColor = (string)($settings['email_sig_company_color'] ?? '#cc0000');
 $sigEmail     = (string)($settings['email_sig_email'] ?? ($settings['wo_default_sig_email'] ?? 'ashihab@noorstaffing.com'));
 $sigPhone     = (string)($settings['email_sig_phone'] ?? ($settings['wo_default_sig_phone'] ?? '+8801982401992'));
 $sigExtra     = (string)($settings['email_sig_extra'] ?? '');
+$sigModules   = \App\Services\EmailSignatureService::MODULES;
 ?>
 <div class="row g-4">
     <div class="col-12 col-lg-7">
@@ -33,16 +34,18 @@ $sigExtra     = (string)($settings['email_sig_extra'] ?? '');
                             <input class="form-control font-monospace" type="number" name="smtp_port" value="<?= e($settings['smtp_port'] ?? '587') ?>" placeholder="587" required>
                         </div>
                     </div>
+
                     <div class="row g-3 mb-3">
                         <div class="col-12 col-md-6">
                             <label class="form-label fw-semibold">SMTP Username</label>
-                            <input class="form-control" name="smtp_username" value="<?= e($settings['smtp_username'] ?? '') ?>" placeholder="user@gmail.com">
+                            <input class="form-control font-monospace" name="smtp_username" value="<?= e($settings['smtp_username'] ?? '') ?>" placeholder="alerts@noorstaffing.com" required>
                         </div>
                         <div class="col-12 col-md-6">
                             <label class="form-label fw-semibold">SMTP Password / App Password</label>
-                            <input class="form-control" type="password" name="smtp_password" value="" placeholder="Leave blank to keep existing password">
+                            <input class="form-control font-monospace" type="password" name="smtp_password" value="<?= e($settings['smtp_password'] ?? '') ?>" placeholder="Leave unchanged or paste app password">
                         </div>
                     </div>
+
                     <div class="row g-3 mb-2">
                         <div class="col-12 col-md-4">
                             <label class="form-label fw-semibold">Encryption</label>
@@ -74,7 +77,7 @@ $sigExtra     = (string)($settings['email_sig_extra'] ?? '');
                 <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div>
                         <h6 class="mb-0 fw-bold"><i class="bi bi-pen text-primary me-1"></i> Global Outgoing Email Signature</h6>
-                        <small class="text-secondary">Automatically appended to all system emails (Allocation Forms, Quote Approvals, Work Orders, Requisitions &amp; Expenses).</small>
+                        <small class="text-secondary">Control which modules append your corporate signature (or place <code>{{signature}}</code> inside any email template).</small>
                     </div>
                     <button type="submit" class="btn btn-sm btn-primary px-3">
                         <i class="bi bi-check2 me-1"></i> Save Signature
@@ -83,7 +86,25 @@ $sigExtra     = (string)($settings['email_sig_extra'] ?? '');
                 <div class="card-body">
                     <div class="form-check form-switch mb-3">
                         <input class="form-check-input" type="checkbox" role="switch" id="emailSigEnabled" name="email_sig_enabled" value="1" <?= $sigEnabled ? 'checked' : '' ?> onchange="updateEmailSigPreview()">
-                        <label class="form-check-label fw-semibold" for="emailSigEnabled">Append Corporate Signature Automatically to All Outgoing Emails</label>
+                        <label class="form-check-label fw-semibold" for="emailSigEnabled">Enable Corporate Signature Globally</label>
+                    </div>
+
+                    <div class="p-3 border rounded bg-light mb-3">
+                        <div class="small fw-bold text-dark mb-2">Apply Corporate Signature Automatically To:</div>
+                        <div class="row g-2">
+                            <?php foreach ($sigModules as $modKey => $modLabel): ?>
+                                <?php $modChecked = ($settings['email_sig_mod_' . $modKey] ?? '1') === '1'; ?>
+                                <div class="col-12 col-md-6">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="sigMod_<?= e($modKey) ?>" name="email_sig_mod_<?= e($modKey) ?>" value="1" <?= $modChecked ? 'checked' : '' ?>>
+                                        <label class="form-check-label small" for="sigMod_<?= e($modKey) ?>"><?= e($modLabel) ?></label>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                        <div class="form-text mt-2 mb-0">
+                            Uncheck modules whose email templates already end with a generic team sign-off (such as <em>"Best regards, NSG IT Asset Desk"</em>) to avoid duplicate signatures.
+                        </div>
                     </div>
 
                     <div class="mb-3">
