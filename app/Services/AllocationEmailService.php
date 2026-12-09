@@ -9,6 +9,20 @@ use RuntimeException;
 
 final class AllocationEmailService
 {
+    public const DEFAULT_SIGNED_EMAIL_SUBJECT = 'Re: {{original_subject}}';
+
+    public const DEFAULT_SIGNED_EMAIL_BODY = "Hello Team,\n\n"
+        . "{{signed_by}} has digitally signed the IT Equipment Allocation & Handover Form.\n\n"
+        . "Assigned Equipment:\n"
+        . "{{asset_summary}}\n\n"
+        . "Signature Verification Details:\n"
+        . "- Signed By: {{signed_by}}\n"
+        . "- Signed At: {{signed_at}} UTC\n"
+        . "- Verification Hash (SHA-256): {{signature_hash}}\n\n"
+        . "The final signed PDF copy is attached to this thread for your records.\n\n"
+        . "Best regards,\n"
+        . "{{company_name}} IT Asset Desk";
+
     /**
      * Parse comma/semicolon/newline-separated email lists and validate every address.
      *
@@ -205,7 +219,8 @@ final class AllocationEmailService
 
     /**
      * Send the signed Allocation Form PDF into the SAME email thread (Re: <Subject> + In-Reply-To/References)
-     * to all CC and BCC recipients, strictly EXCLUDING the employee's TO address.
+     * to all CC and BCC recipients, strictly EXCLUDING the employee's TO address,
+     * using the Admin Panel configurable template (`allocation_signed_email_subject` & `allocation_signed_email_body`).
      *
      * @param array<string, mixed> $formRecord
      * @return array{recipients_count: int, cc: string[], bcc: string[]}
@@ -270,18 +285,23 @@ final class AllocationEmailService
                 '{{company_name}}'  => $companyName,
             ]);
         }
-        $threadSubject = preg_match('/^re:/i', $origSubject) ? $origSubject : ('Re: ' . $origSubject);
 
-        $body = "Hello Team,\n\n"
-            . "{$signedBy} has digitally signed the IT Equipment Allocation & Handover Form.\n\n"
-            . "Assigned Equipment:\n{$assetSummary}\n\n"
-            . "Signature Verification Details:\n"
-            . "- Signed By: {$signedBy}\n"
-            . "- Signed At: {$signedAt} UTC\n"
-            . ($sigHash !== '' ? "- Verification Hash (SHA-256): {$sigHash}\n" : '')
-            . "\nThe final signed PDF copy is attached to this thread for your records.\n\n"
-            . "Best regards,\n"
-            . "{$companyName} IT Asset Desk";
+        $replacements = [
+            '{{original_subject}}' => $origSubject,
+            '{{employee_name}}'    => $empName,
+            '{{signed_by}}'        => $signedBy,
+            '{{signed_at}}'        => $signedAt,
+            '{{signature_hash}}'   => $sigHash,
+            '{{asset_summary}}'    => $assetSummary,
+            '{{date}}'             => (string)($payload['issue_date'] ?? date('Y-m-d')),
+            '{{company_name}}'     => $companyName,
+        ];
+
+        $signedSubjTpl = trim((string)setting('allocation_signed_email_subject', self::DEFAULT_SIGNED_EMAIL_SUBJECT));
+        $signedBodyTpl = trim((string)setting('allocation_signed_email_body', self::DEFAULT_SIGNED_EMAIL_BODY));
+
+        $threadSubject = strtr($signedSubjTpl !== '' ? $signedSubjTpl : self::DEFAULT_SIGNED_EMAIL_SUBJECT, $replacements);
+        $body          = strtr($signedBodyTpl !== '' ? $signedBodyTpl : self::DEFAULT_SIGNED_EMAIL_BODY, $replacements);
 
         $pdfBytes    = AllocationFormService::renderPdfBinary($formRecord);
         $safeEmpSlug = preg_replace('/[^A-Za-z0-9_\-]/', '_', $empName);
@@ -290,17 +310,14 @@ final class AllocationEmailService
 
         $mail = self::buildConfiguredMailer();
 
-        // Keep original CC/BCC placement without sending to the employee (TO)
-        if (!empty($ccList)) {
-            foreach ($ccList as $ccAddr) {
-                $mail->addCC($ccAddr);
-            }
+        foreach ($ccList as $ccAddr) {
+            $mail->addCC($ccAddr);
         }
         foreach ($bccList as $bccAddr) {
             $mail->addBCC($bccAddr);
         }
 
-        // Attach RFC-5322 email threading headers so Gmail/Outlook groups this reply into the exact same conversation
+        // Attach RFC-5322 threading headers so Gmail/Outlook groups this reply into the exact same thread
         $origMsgId = trim((string)($payload['last_message_id'] ?? ''));
         if ($origMsgId !== '') {
             $formattedId = str_starts_with($origMsgId, '<') ? $origMsgId : "<{$origMsgId}>";

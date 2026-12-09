@@ -461,6 +461,8 @@ final class SettingsController extends BaseController
                 'allocation_form_declaration',
                 'allocation_email_subject',
                 'allocation_email_body',
+                'allocation_signed_email_subject',
+                'allocation_signed_email_body',
             ];
             foreach ($allocKeys as $k) {
                 $stmt->execute([$k, trim((string)($_POST[$k] ?? ''))]);

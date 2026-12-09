@@ -21,7 +21,7 @@ $allocComputingCat = (string)($settings['allocation_computing_categories'] ?? 'L
                     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <div>
                             <h6 class="mb-0 fw-bold">IT Equipment Allocation Form Settings</h6>
-                            <small class="text-secondary">Customize PDF colors, logo dimensions, category rules, signatory, and e-sign email.</small>
+                            <small class="text-secondary">Customize PDF colors, logo dimensions, category rules, signatory, and email templates.</small>
                         </div>
                         <button type="submit" class="btn btn-sm btn-primary px-3 fw-semibold">
                             <i class="bi bi-check2 me-1"></i> Save Allocation
@@ -97,15 +97,26 @@ $allocComputingCat = (string)($settings['allocation_computing_categories'] ?? 'L
                         </div>
 
                         <div class="border-top pt-3 mt-3">
-                            <div class="small fw-bold text-uppercase text-secondary mb-2">E-Sign Request Email Template</div>
+                            <div class="small fw-bold text-uppercase text-secondary mb-2">1. Initial E-Sign Request Email Template (Sent to Employee + CC/BCC)</div>
                             <div class="mb-2">
                                 <label class="form-label fw-semibold small">Email Subject</label>
                                 <input class="form-control form-control-sm" name="allocation_email_subject" value="<?= e($settings['allocation_email_subject'] ?? \App\Services\AllocationFormService::DEFAULT_EMAIL_SUBJECT) ?>">
                             </div>
-                            <div>
+                            <div class="mb-3">
                                 <label class="form-label fw-semibold small">Email Body</label>
                                 <textarea class="form-control form-control-sm font-monospace" name="allocation_email_body" rows="4"><?= e($settings['allocation_email_body'] ?? \App\Services\AllocationFormService::DEFAULT_EMAIL_BODY) ?></textarea>
                                 <div class="form-text small">Placeholders: <code>{{employee_name}}</code>, <code>{{asset_summary}}</code>, <code>{{sign_url}}</code>, <code>{{date}}</code>, <code>{{company_name}}</code>, <code>{{signature}}</code></div>
+                            </div>
+
+                            <div class="small fw-bold text-uppercase text-secondary mb-2 pt-2 border-top">2. Signed Copy Confirmation Email Template (Threaded Reply to CC/BCC Only)</div>
+                            <div class="mb-2">
+                                <label class="form-label fw-semibold small">Signed Thread Subject</label>
+                                <input class="form-control form-control-sm" name="allocation_signed_email_subject" value="<?= e($settings['allocation_signed_email_subject'] ?? \App\Services\AllocationEmailService::DEFAULT_SIGNED_EMAIL_SUBJECT) ?>">
+                            </div>
+                            <div>
+                                <label class="form-label fw-semibold small">Signed Thread Body</label>
+                                <textarea class="form-control form-control-sm font-monospace" name="allocation_signed_email_body" rows="5"><?= e($settings['allocation_signed_email_body'] ?? \App\Services\AllocationEmailService::DEFAULT_SIGNED_EMAIL_BODY) ?></textarea>
+                                <div class="form-text small">Placeholders: <code>{{original_subject}}</code>, <code>{{employee_name}}</code>, <code>{{signed_by}}</code>, <code>{{signed_at}}</code>, <code>{{signature_hash}}</code>, <code>{{asset_summary}}</code>, <code>{{date}}</code>, <code>{{company_name}}</code>, <code>{{signature}}</code></div>
                             </div>
                         </div>
                     </div>
