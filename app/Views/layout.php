@@ -132,8 +132,17 @@ use App\Auth;
         }
 
         .menu-group-toggle {
+            width: 100%;
+            background: transparent;
+            border: 0;
+            text-align: left;
+            cursor: pointer;
             margin-top: 0.25rem;
             font-weight: 600;
+        }
+
+        .menu-group-toggle:focus {
+            outline: none;
         }
 
         .menu-group-toggle.group-open {
@@ -310,15 +319,15 @@ use App\Auth;
 
                     <?php if ($showAssetOps): ?>
                         <!-- Asset Operations Dropdown -->
-                        <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isAssetOps ? 'group-open' : '' ?>"
+                        <button type="button"
+                            class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isAssetOps ? 'group-open' : '' ?>"
                             data-bs-toggle="collapse"
-                            href="#assetOpsSubmenu"
-                            role="button"
+                            data-bs-target="#assetOpsSubmenu"
                             aria-expanded="<?= $isAssetOps ? 'true' : 'false' ?>"
                             aria-controls="assetOpsSubmenu">
                             <span><i class="bi bi-laptop"></i> Asset Operations</span>
                             <i class="bi bi-chevron-down menu-chevron"></i>
-                        </a>
+                        </button>
                         <div class="collapse sidebar-submenu <?= $isAssetOps ? 'show' : '' ?>" id="assetOpsSubmenu">
                             <div class="ps-3 py-1 d-flex flex-column gap-1">
                                 <?php if ($canAssetsView): ?>
@@ -367,15 +376,15 @@ use App\Auth;
 
                     <?php if ($showProcurement): ?>
                         <!-- Procurement & Care Dropdown -->
-                        <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isProcurement ? 'group-open' : '' ?>"
+                        <button type="button"
+                            class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isProcurement ? 'group-open' : '' ?>"
                             data-bs-toggle="collapse"
-                            href="#procurementSubmenu"
-                            role="button"
+                            data-bs-target="#procurementSubmenu"
                             aria-expanded="<?= $isProcurement ? 'true' : 'false' ?>"
                             aria-controls="procurementSubmenu">
                             <span><i class="bi bi-cart3"></i> Procurement &amp; Care</span>
                             <i class="bi bi-chevron-down menu-chevron"></i>
-                        </a>
+                        </button>
                         <div class="collapse sidebar-submenu <?= $isProcurement ? 'show' : '' ?>" id="procurementSubmenu">
                             <div class="ps-3 py-1 d-flex flex-column gap-1">
                                 <?php if ($canProcView): ?>
@@ -413,15 +422,15 @@ use App\Auth;
 
                     <?php if ($showDirectory): ?>
                         <!-- Directory & Fleet Dropdown -->
-                        <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isDirectory ? 'group-open' : '' ?>"
+                        <button type="button"
+                            class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isDirectory ? 'group-open' : '' ?>"
                             data-bs-toggle="collapse"
-                            href="#directorySubmenu"
-                            role="button"
+                            data-bs-target="#directorySubmenu"
                             aria-expanded="<?= $isDirectory ? 'true' : 'false' ?>"
                             aria-controls="directorySubmenu">
                             <span><i class="bi bi-building"></i> Directory &amp; Fleet</span>
                             <i class="bi bi-chevron-down menu-chevron"></i>
-                        </a>
+                        </button>
                         <div class="collapse sidebar-submenu <?= $isDirectory ? 'show' : '' ?>" id="directorySubmenu">
                             <div class="ps-3 py-1 d-flex flex-column gap-1">
                                 <a href="<?= url('employees') ?>" class="menu-item <?= in_array($activePage, ['employees', 'employee'], true) ? 'active' : '' ?>">
@@ -445,15 +454,15 @@ use App\Auth;
 
                     <?php if ($showDataAdmin): ?>
                         <!-- Data & Admin Dropdown -->
-                        <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isDataAdmin ? 'group-open' : '' ?>"
+                        <button type="button"
+                            class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isDataAdmin ? 'group-open' : '' ?>"
                             data-bs-toggle="collapse"
-                            href="#dataAdminSubmenu"
-                            role="button"
+                            data-bs-target="#dataAdminSubmenu"
                             aria-expanded="<?= $isDataAdmin ? 'true' : 'false' ?>"
                             aria-controls="dataAdminSubmenu">
                             <span><i class="bi bi-file-earmark-bar-graph"></i> Data &amp; Admin</span>
                             <i class="bi bi-chevron-down menu-chevron"></i>
-                        </a>
+                        </button>
                         <div class="collapse sidebar-submenu <?= $isDataAdmin ? 'show' : '' ?>" id="dataAdminSubmenu">
                             <div class="ps-3 py-1 d-flex flex-column gap-1">
                                 <?php if ($canReports): ?>
@@ -482,15 +491,15 @@ use App\Auth;
 
                     <?php if ($canSettings): ?>
                         <!-- Site Settings Dropdown -->
-                        <a class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isSettingsPage ? 'active' : '' ?>"
+                        <button type="button"
+                            class="menu-item menu-group-toggle d-flex justify-content-between align-items-center <?= $isSettingsPage ? 'active' : '' ?>"
                             data-bs-toggle="collapse"
-                            href="#settingsSubmenu"
-                            role="button"
+                            data-bs-target="#settingsSubmenu"
                             aria-expanded="<?= $isSettingsPage ? 'true' : 'false' ?>"
                             aria-controls="settingsSubmenu">
                             <span><i class="bi bi-sliders"></i> Site Settings</span>
                             <i class="bi bi-chevron-down menu-chevron"></i>
-                        </a>
+                        </button>
                         <div class="collapse sidebar-submenu <?= $isSettingsPage ? 'show' : '' ?>" id="settingsSubmenu">
                             <div class="ps-3 py-1 d-flex flex-column gap-1">
                                 <a href="<?= url('settings', ['tab' => 'branding']) ?>" class="menu-item <?= ($isSettingsPage && $currentTab === 'branding') ? 'active' : '' ?>">
@@ -617,11 +626,26 @@ use App\Auth;
             if (toggleBtn) toggleBtn.addEventListener('click', openSidebar);
             if (closeBtn) closeBtn.addEventListener('click', closeSidebar);
             if (backdrop) backdrop.addEventListener('click', closeSidebar);
+
+            // Sync sidebar submenu collapse/expand state and chevron rotation reliably
+            document.querySelectorAll('.sidebar-submenu').forEach(function(submenu) {
+                submenu.addEventListener('show.bs.collapse', function() {
+                    const btn = document.querySelector('[data-bs-target="#' + submenu.id + '"]');
+                    if (btn) {
+                        btn.setAttribute('aria-expanded', 'true');
+                        btn.classList.add('group-open');
+                    }
+                });
+                submenu.addEventListener('hide.bs.collapse', function() {
+                    const btn = document.querySelector('[data-bs-target="#' + submenu.id + '"]');
+                    if (btn) {
+                        btn.setAttribute('aria-expanded', 'false');
+                        btn.classList.remove('group-open');
+                    }
+                });
+            });
         })();
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="assets/recipient-picker.js"></script>
-
 </body>
 
 </html>
