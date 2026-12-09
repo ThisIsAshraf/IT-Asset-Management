@@ -11,6 +11,16 @@ use Throwable;
 final class OrganizationModel
 {
     /**
+     * Resolve the Admin Panel configured global organization ID prefix (e.g. "NSG").
+     */
+    public static function getOrgPrefix(): string
+    {
+        $raw   = function_exists('setting') ? (string)setting('org_prefix', 'NSG') : 'NSG';
+        $clean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', trim($raw)) ?? 'NSG');
+        return $clean !== '' ? $clean : 'NSG';
+    }
+
+    /**
      * Derive a clean 2-4 letter department code from a department name.
      */
     public static function buildDepartmentCode(?string $deptName): string
@@ -37,10 +47,21 @@ final class OrganizationModel
     }
 
     /**
-     * Generate the next sequential Employee ID matching NSG-{BRANCH}-{DEPT}-{NNN}.
+     * Check whether an employee code is a legacy placeholder (e.g. NSG-HQ-GEN-024)
+     * that should be upgraded when a real Branch or Department is assigned.
+     */
+    public static function isLegacyPlaceholderCode(string $code, ?string $orgPrefix = null): bool
+    {
+        $pfx = $orgPrefix ?? self::getOrgPrefix();
+        return (bool)preg_match('/^' . preg_quote($pfx, '/') . '-HQ-GEN-\d+$/i', trim($code));
+    }
+
+    /**
+     * Generate the next sequential Employee ID matching {ORG_PREFIX}-{BRANCH}-{DEPT}-{NNN}.
      */
     public static function generateEmployeeCode(PDO $pdo, ?int $branchId, ?int $departmentId): string
     {
+        $orgPrefix  = self::getOrgPrefix();
         $branchCode = 'HQ';
         if ($branchId !== null && $branchId > 0) {
             $bStmt = $pdo->prepare('SELECT code FROM branches WHERE id = ? LIMIT 1');
@@ -59,7 +80,7 @@ final class OrganizationModel
             $deptCode  = self::buildDepartmentCode($foundDept);
         }
 
-        $prefix = "NSG-{$branchCode}-{$deptCode}-";
+        $prefix = "{$orgPrefix}-{$branchCode}-{$deptCode}-";
 
         $seqStmt = $pdo->prepare('SELECT employee_code FROM employees WHERE employee_code LIKE ?');
         $seqStmt->execute([$prefix . '%']);
@@ -89,6 +110,56 @@ final class OrganizationModel
     }
 
     /**
+     * Synchronize any existing legacy {PREFIX}-HQ-GEN-* employee codes in the database
+     * to match their assigned Branch and Department ({PREFIX}-{BRANCH}-{DEPT}-{NNN}).
+     *
+     * @return array<int, array{id: int, name: string, old_code: string, new_code: string}>
+     */
+    public static function syncLegacyEmployeeCodes(PDO $pdo): array
+    {
+        $orgPrefix = self::getOrgPrefix();
+        $stmt      = $pdo->prepare('
+            SELECT e.id, e.name, e.employee_code, e.branch_id, e.department_id,
+                   b.code AS branch_code, d.name AS dept_name
+            FROM employees e
+            LEFT JOIN branches b ON b.id = e.branch_id
+            LEFT JOIN departments d ON d.id = e.department_id
+            WHERE e.employee_code LIKE ?
+            ORDER BY e.id ASC
+        ');
+        $stmt->execute([$orgPrefix . '-HQ-GEN-%']);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $updated = [];
+        $updStmt = $pdo->prepare('UPDATE employees SET employee_code = ?, updated_at = NOW() WHERE id = ?');
+
+        foreach ($rows as $row) {
+            $oldCode    = strtoupper(trim((string)$row['employee_code']));
+            $branchId   = !empty($row['branch_id']) ? (int)$row['branch_id'] : null;
+            $deptId     = !empty($row['department_id']) ? (int)$row['department_id'] : null;
+            $branchCode = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string)($row['branch_code'] ?? 'HQ')) ?? 'HQ') ?: 'HQ';
+            $deptCode   = self::buildDepartmentCode((string)($row['dept_name'] ?? ''));
+
+            // Skip rows that genuinely belong to HQ + GEN
+            if ($branchCode === 'HQ' && $deptCode === 'GEN') {
+                continue;
+            }
+
+            $newCode = self::generateEmployeeCode($pdo, $branchId, $deptId);
+            $updStmt->execute([$newCode, (int)$row['id']]);
+
+            $updated[] = [
+                'id'       => (int)$row['id'],
+                'name'     => (string)$row['name'],
+                'old_code' => $oldCode,
+                'new_code' => $newCode,
+            ];
+        }
+
+        return $updated;
+    }
+
+    /**
      * Register a new employee or manager in the corporate directory.
      *
      * @param array<string, mixed> $input
@@ -96,6 +167,7 @@ final class OrganizationModel
      */
     public static function createEmployee(PDO $pdo, array $input): array
     {
+        $orgPrefix = self::getOrgPrefix();
         $rawCode   = strtoupper(trim((string)($input['employee_code'] ?? '')));
         $name      = trim((string)($input['name'] ?? ''));
         $email     = trim((string)($input['email'] ?? ''));
@@ -116,7 +188,7 @@ final class OrganizationModel
             $dupCheck = $pdo->prepare('SELECT 1 FROM employees WHERE employee_code = ? LIMIT 1');
             $dupCheck->execute([$code]);
             if ($dupCheck->fetchColumn()) {
-                if (preg_match('/^NSG-[A-Z0-9]+-[A-Z0-9]+-\d+$/', $code)) {
+                if (preg_match('/^' . preg_quote($orgPrefix, '/') . '-[A-Z0-9]+-[A-Z0-9]+-\d+$/', $code)) {
                     $code = self::generateEmployeeCode($pdo, $branchId, $deptId);
                 } else {
                     throw new RuntimeException("Employee ID [{$code}] already exists.");
@@ -177,6 +249,14 @@ final class OrganizationModel
 
         if (!in_array($status, ['active', 'inactive', 'terminated'], true)) {
             $status = 'active';
+        }
+
+        // Automatically upgrade legacy HQ-GEN placeholder code if a real Branch/Department is set
+        if ($code === '' || (self::isLegacyPlaceholderCode($code) && ($branchId !== null || $deptId !== null))) {
+            $candidate = self::generateEmployeeCode($pdo, $branchId, $deptId);
+            if (!self::isLegacyPlaceholderCode($candidate)) {
+                $code = $candidate;
+            }
         }
 
         $dup = $pdo->prepare('SELECT id FROM employees WHERE employee_code = ? AND id <> ? LIMIT 1');
@@ -262,23 +342,40 @@ final class OrganizationModel
                     $deptMap[strtolower($r['department'])] = $deptId;
                 }
 
-                $existingId = null;
+                $existingRow = null;
                 if ($r['code'] !== '') {
-                    $chk = $pdo->prepare('SELECT id FROM employees WHERE employee_code = ? LIMIT 1');
+                    $chk = $pdo->prepare('SELECT id, employee_code, branch_id, department_id FROM employees WHERE employee_code = ? LIMIT 1');
                     $chk->execute([$r['code']]);
-                    $existingId = $chk->fetchColumn() ?: null;
+                    $existingRow = $chk->fetch(PDO::FETCH_ASSOC) ?: null;
                 }
-                if ($existingId === null && $r['email'] !== '') {
-                    $chk = $pdo->prepare('SELECT id FROM employees WHERE LOWER(email) = ? LIMIT 1');
-                    $chk->execute([$r['email']]);
-                    $existingId = $chk->fetchColumn() ?: null;
+                if ($existingRow === null && $r['email'] !== '') {
+                    $chk = $pdo->prepare('SELECT id, employee_code, branch_id, department_id FROM employees WHERE LOWER(email) = ? LIMIT 1');
+                    $chk->execute([strtolower($r['email'])]);
+                    $existingRow = $chk->fetch(PDO::FETCH_ASSOC) ?: null;
                 }
 
-                if ($existingId !== null) {
-                    $empId = (int)$existingId;
-                    $upd   = $pdo->prepare('
+                if ($existingRow !== null) {
+                    $empId          = (int)$existingRow['id'];
+                    $currentCode    = strtoupper(trim((string)$existingRow['employee_code']));
+                    $finalBranchId  = $branchId ?? (!empty($existingRow['branch_id']) ? (int)$existingRow['branch_id'] : null);
+                    $finalDeptId    = $deptId ?? (!empty($existingRow['department_id']) ? (int)$existingRow['department_id'] : null);
+                    $upgradedCode   = $currentCode;
+
+                    if (
+                        $r['code'] === ''
+                        && self::isLegacyPlaceholderCode($currentCode)
+                        && ($finalBranchId !== null || $finalDeptId !== null)
+                    ) {
+                        $candidate = self::generateEmployeeCode($pdo, $finalBranchId, $finalDeptId);
+                        if (!self::isLegacyPlaceholderCode($candidate)) {
+                            $upgradedCode = $candidate;
+                        }
+                    }
+
+                    $upd = $pdo->prepare('
                         UPDATE employees
-                        SET name = ?,
+                        SET employee_code = ?,
+                            name = ?,
                             email = COALESCE(NULLIF(?, ""), email),
                             phone = COALESCE(NULLIF(?, ""), phone),
                             job_title = COALESCE(NULLIF(?, ""), job_title),
@@ -291,6 +388,7 @@ final class OrganizationModel
                         WHERE id = ?
                     ');
                     $upd->execute([
+                        $upgradedCode,
                         $r['name'],
                         $r['email'],
                         $r['phone'],
@@ -552,6 +650,7 @@ final class OrganizationModel
      */
     public static function getEmployeesDirectoryData(PDO $pdo, array $query): array
     {
+        $orgPrefix   = self::getOrgPrefix();
         $branches    = $pdo->query('SELECT id, name, code FROM branches WHERE is_active = 1 ORDER BY name')->fetchAll();
         $departments = $pdo->query('SELECT id, name FROM departments WHERE is_active = 1 ORDER BY name')->fetchAll();
 
@@ -563,7 +662,7 @@ final class OrganizationModel
         $allCodes  = $pdo->query('SELECT employee_code FROM employees')->fetchAll(PDO::FETCH_COLUMN);
         $prefixMax = [];
         foreach ($allCodes as $ec) {
-            if (preg_match('/^(NSG-[A-Z0-9]+-[A-Z0-9]+-)(\d+)$/', (string)$ec, $m)) {
+            if (preg_match('/^(' . preg_quote($orgPrefix, '/') . '-[A-Z0-9]+-[A-Z0-9]+-)(\d+)$/', (string)$ec, $m)) {
                 $pfx = $m[1];
                 $num = (int)$m[2];
                 if (!isset($prefixMax[$pfx]) || $num > $prefixMax[$pfx]) {
