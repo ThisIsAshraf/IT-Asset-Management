@@ -57,6 +57,35 @@ final class AllocationModel
                 $devices = AllocationFormService::getEmployeeAssignedDevices($pdo, $selectedEmpId);
                 if ($formPayload === null && !empty($devices)) {
                     $formPayload = AllocationFormService::buildDefaultPayload($selectedEmp, $devices, $issuerName);
+                } elseif (
+                    is_array($formPayload)
+                    && !empty($devices)
+                    && (($loadedForm['status'] ?? 'draft') !== 'signed')
+                ) {
+                    // Sync live Asset Register edits (Model, Brand, Serial, Specs) into unsigned draft/sent forms
+                    $freshPayload = AllocationFormService::buildDefaultPayload($selectedEmp, $devices, $issuerName);
+                    $savedEquipId = trim((string)($formPayload['equipment_id'] ?? ''));
+
+                    $matchedPrimary = null;
+                    foreach ($devices as $dev) {
+                        if ($savedEquipId !== '' && strcasecmp(trim((string)($dev['asset_tag'] ?? '')), $savedEquipId) === 0) {
+                            $matchedPrimary = $dev;
+                            break;
+                        }
+                    }
+
+                    if ($matchedPrimary !== null) {
+                        $primaryFresh = AllocationFormService::buildDefaultPayload($selectedEmp, [$matchedPrimary], $issuerName);
+                        foreach (['category', 'equipment_id', 'brand', 'model', 'serial_number', 'processor', 'ram', 'storage', 'display', 'os', 'mac_wifi', 'mac_lan', 'usb_ports'] as $syncKey) {
+                            if (($primaryFresh[$syncKey] ?? '') !== '') {
+                                $formPayload[$syncKey] = $primaryFresh[$syncKey];
+                            }
+                        }
+                    }
+
+                    if (!empty($freshPayload['items'])) {
+                        $formPayload['items'] = $freshPayload['items'];
+                    }
                 }
             }
         }

@@ -75,8 +75,13 @@ final class AllocationController extends BaseController
             }
         }
 
-        $lanPort = $isComputing ? (in_array($_POST['lan_port'] ?? 'Y', ['Y', 'N', ''], true) ? (string)($_POST['lan_port'] ?? 'Y') : 'Y') : '';
-        $wifi    = $isComputing ? (in_array($_POST['wifi'] ?? 'Y', ['Y', 'N', ''], true) ? (string)($_POST['wifi'] ?? 'Y') : 'Y') : '';
+        // Respect unchecked HTML checkboxes explicitly (unchecked boxes omit the POST key)
+        $lanPort = $isComputing
+            ? ((!empty($_POST['lan_port']) && $_POST['lan_port'] === 'Y') ? 'Y' : 'N')
+            : '';
+        $wifi = $isComputing
+            ? ((!empty($_POST['wifi']) && $_POST['wifi'] === 'Y') ? 'Y' : 'N')
+            : '';
 
         $payload = [
             'form_type'         => $formType,
