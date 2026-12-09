@@ -50,6 +50,7 @@ final class Router
         'api-category-specs'         => [ScannerApiController::class, 'apiCategorySpecs'],
         'api-lookup-tag'             => [ScannerApiController::class, 'apiLookupTag'],
         'api-alerts'                 => [ScannerApiController::class, 'apiAlerts'],
+        'api-email-recipients'       => [ScannerApiController::class, 'apiEmailRecipients'],
         'export-audit-csv'           => [DashboardReportController::class, 'exportAuditCsv'],
         'export-management-csv'      => [DashboardReportController::class, 'exportManagementCsv'],
         'export-management-pdf'      => [DashboardReportController::class, 'exportManagementPdf'],

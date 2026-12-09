@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Services\NotificationService;
 use PDO;
+use Throwable;
 
 /**
  * ScannerApiController
@@ -15,6 +16,7 @@ use PDO;
  * - Category dynamic specification lookup (`apiCategorySpecs`)
  * - Asset tag / serial number lookup (`apiLookupTag`)
  * - Pending alert & persistent notification feed (`apiAlerts`)
+ * - Global email recipient directory autocomplete (`apiEmailRecipients`)
  */
 final class ScannerApiController extends BaseController
 {
@@ -95,6 +97,108 @@ final class ScannerApiController extends BaseController
             'live_count'   => count($liveAlerts),
             'alerts'       => $liveAlerts,
         ]);
+        exit;
+    }
+
+    /**
+     * Global JSON directory of active Users & Employees (and Vendors) for To/CC/BCC autocomplete (?page=api-email-recipients).
+     */
+    public static function apiEmailRecipients(): never
+    {
+        self::requireAuth();
+
+        header('Content-Type: application/json');
+        $pdo = self::db();
+        $map = [];
+
+        // 1. Registered System Users (Admins, IT, Approvers)
+        try {
+            $uRows = $pdo->query("
+                SELECT u.name, u.email, r.name AS role_name
+                FROM users u
+                LEFT JOIN roles r ON r.id = u.role_id
+                WHERE u.is_active = 1 AND u.email IS NOT NULL AND TRIM(u.email) <> ''
+                ORDER BY u.name ASC
+            ")->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($uRows as $u) {
+                $email = strtolower(trim((string)$u['email']));
+                if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    continue;
+                }
+                $map[$email] = [
+                    'email' => trim((string)$u['email']),
+                    'name'  => trim((string)$u['name']),
+                    'meta'  => trim((string)($u['role_name'] ?? 'System User')),
+                    'type'  => 'User',
+                ];
+            }
+        } catch (Throwable) {
+        }
+
+        // 2. Corporate Employees Directory
+        try {
+            $eRows = $pdo->query("
+                SELECT e.name, e.email, e.employee_code, d.name AS dept_name, b.code AS branch_code
+                FROM employees e
+                LEFT JOIN departments d ON d.id = e.department_id
+                LEFT JOIN branches b ON b.id = e.branch_id
+                WHERE e.status = 'active' AND e.email IS NOT NULL AND TRIM(e.email) <> ''
+                ORDER BY e.name ASC
+            ")->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($eRows as $eRow) {
+                $email = strtolower(trim((string)$eRow['email']));
+                if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    continue;
+                }
+                $metaParts = array_filter([
+                    $eRow['branch_code'] ?? '',
+                    $eRow['dept_name'] ?? '',
+                    $eRow['employee_code'] ?? '',
+                ]);
+                if (!isset($map[$email])) {
+                    $map[$email] = [
+                        'email' => trim((string)$eRow['email']),
+                        'name'  => trim((string)$eRow['name']),
+                        'meta'  => implode(' · ', $metaParts) ?: 'Employee',
+                        'type'  => 'Employee',
+                    ];
+                } elseif (!empty($metaParts)) {
+                    $map[$email]['meta'] .= ' · ' . implode(' · ', $metaParts);
+                }
+            }
+        } catch (Throwable) {
+        }
+
+        // 3. Active Vendors (helpful for Work Order To/CC fields)
+        try {
+            $vRows = $pdo->query("
+                SELECT name, contact_person, email
+                FROM vendors
+                WHERE is_active = 1 AND email IS NOT NULL AND TRIM(email) <> ''
+                ORDER BY name ASC
+            ")->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($vRows as $v) {
+                $email = strtolower(trim((string)$v['email']));
+                if (!filter_var($email, FILTER_VALIDATE_EMAIL) || isset($map[$email])) {
+                    continue;
+                }
+                $vLabel = trim((string)($v['contact_person'] ?? '')) !== ''
+                    ? ($v['contact_person'] . ' (' . $v['name'] . ')')
+                    : (string)$v['name'];
+                $map[$email] = [
+                    'email' => trim((string)$v['email']),
+                    'name'  => $vLabel,
+                    'meta'  => 'Vendor',
+                    'type'  => 'Vendor',
+                ];
+            }
+        } catch (Throwable) {
+        }
+
+        echo json_encode(['recipients' => array_values($map)], JSON_UNESCAPED_UNICODE);
         exit;
     }
 }
