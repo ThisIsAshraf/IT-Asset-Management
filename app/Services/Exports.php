@@ -302,7 +302,7 @@ final class Exports
                 LEFT JOIN purchases p ON p.id = a.purchase_id
                 LEFT JOIN vendors v ON v.id = p.vendor_id
                 WHERE " . implode(' AND ', $where) . "
-                ORDER BY a.id DESC";
+                ORDER BY c.code ASC, c.name ASC, a.name ASC, a.asset_tag ASC";
 
         return [$sql, $params];
     }
