@@ -8,10 +8,12 @@ use Dompdf\Dompdf;
 use Dompdf\Options;
 use PDO;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 final class Exports
@@ -498,6 +500,7 @@ final class Exports
         $branchAgg      = [];
         $deptAgg        = [];
         $catAgg         = [];
+        $numericCols    = ['unit_cost', 'accum_deprec', 'book_value'];
 
         $rIdx = 5;
         foreach ($rows as $r) {
@@ -569,19 +572,25 @@ final class Exports
             $catAgg[$cKey]['cost'] += $initialBase;
             $catAgg[$cKey]['book'] += $bookBase;
 
-            $line = [];
-            foreach ($selectedCols as $colKey) {
+            foreach ($selectedCols as $cIdx => $colKey) {
+                $cLett = Coordinate::stringFromColumnIndex($cIdx + 1);
+                $coord = "{$cLett}{$rIdx}";
+
                 if ($colKey === 'unit_cost') {
-                    $line[] = $initialBase;
+                    $s1->setCellValue($coord, $initialBase);
                 } elseif ($colKey === 'accum_deprec') {
-                    $line[] = $accumBase;
+                    $s1->setCellValue($coord, $accumBase);
                 } elseif ($colKey === 'book_value') {
-                    $line[] = $bookBase;
+                    $s1->setCellValue($coord, $bookBase);
                 } else {
-                    $line[] = self::formatCellPlain($r, $colKey, $dep);
+                    // Explicit string storage prevents Excel scientific notation on 15-digit IMEIs / numeric serials
+                    $textVal = self::formatCellPlain($r, $colKey, $dep);
+                    $s1->setCellValueExplicit($coord, $textVal, DataType::TYPE_STRING);
+                    $s1->getStyle($coord)->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+                    $s1->getStyle($coord)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
                 }
             }
-            $s1->fromArray($line, null, "A{$rIdx}");
+
             $s1->getStyle("A{$rIdx}:{$lastColLett}{$rIdx}")->applyFromArray($cellBorder);
             if ($rIdx % 2 === 0) {
                 $s1->getStyle("A{$rIdx}:{$lastColLett}{$rIdx}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F8FAFC');
@@ -591,7 +600,7 @@ final class Exports
                 $cLett = Coordinate::stringFromColumnIndex($cIdx + 1);
                 if ($colKey === 'asset_tag') {
                     $s1->getStyle("{$cLett}{$rIdx}")->getFont()->setBold(true);
-                } elseif (in_array($colKey, ['unit_cost', 'accum_deprec', 'book_value'], true)) {
+                } elseif (in_array($colKey, $numericCols, true)) {
                     $s1->getStyle("{$cLett}{$rIdx}")->getNumberFormat()->setFormatCode('#,##0.00');
                     $s1->getStyle("{$cLett}{$rIdx}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                 } elseif ($colKey === 'status') {
@@ -617,7 +626,7 @@ final class Exports
 
             $s1->setCellValue("A{$rIdx}", 'TOTAL (' . count($rows) . ' Assets)');
             foreach ($selectedCols as $cIdx => $colKey) {
-                if (in_array($colKey, ['unit_cost', 'accum_deprec', 'book_value'], true)) {
+                if (in_array($colKey, $numericCols, true)) {
                     $cLett = Coordinate::stringFromColumnIndex($cIdx + 1);
                     $s1->setCellValue("{$cLett}{$rIdx}", "=SUM({$cLett}5:{$cLett}{$endDataRow})");
                     $s1->getStyle("{$cLett}{$rIdx}")->getNumberFormat()->setFormatCode('#,##0.00');

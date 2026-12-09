@@ -174,8 +174,8 @@ use App\Auth;
             display: flex;
             flex-direction: column;
             min-width: 0;
-            width: calc(100vw - 250px);
-            max-width: calc(100vw - 250px);
+            width: calc(100% - 250px);
+            max-width: calc(100% - 250px);
             margin-left: 250px;
             box-sizing: border-box;
         }
@@ -190,9 +190,11 @@ use App\Auth;
 
         .top-navbar {
             min-height: 64px;
+            width: 100%;
+            box-sizing: border-box;
             background: #ffffff;
             border-bottom: 1px solid #e2e8f0;
-            padding: 0.65rem 1.75rem;
+            padding: 0.65rem 1.25rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -203,8 +205,9 @@ use App\Auth;
         }
 
         .app-content {
-            padding: 1.75rem;
+            padding: 1.5rem 1.25rem;
             flex-grow: 1;
+            box-sizing: border-box;
         }
 
         .sidebar-backdrop {
@@ -235,7 +238,7 @@ use App\Auth;
             }
 
             .top-navbar {
-                padding: 0.65rem 1rem;
+                padding: 0.65rem 0.9rem;
             }
 
             .app-content {
@@ -258,7 +261,7 @@ use App\Auth;
         $showAssetOps    = $canAssetsView || $canAssetsManage || $canAssignments || $canAllocations || $canTransfers || $canReports;
 
         $canProcView     = Auth::can('procurement.view') || Auth::can('procurement.manage');
-        $canExpenses     = $canProcView || Auth::can('expenses.manage');
+        $canExpenses     = Auth::can('expenses.manage');
         $canWarranties   = Auth::can('warranties.manage');
         $canAudit        = Auth::can('inventory.audit');
         $showProcurement = $canProcView || $canExpenses || $canWarranties || $canAudit;
@@ -544,9 +547,9 @@ use App\Auth;
                         </button>
                         <h5 class="mb-0 fw-bold text-dark text-truncate"><?= e($title) ?></h5>
                     </div>
-                    <div class="d-flex align-items-center gap-2 gap-sm-3 flex-shrink-0">
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
                         <?php if ($canAssetsView): ?>
-                            <form method="get" class="d-none d-md-flex align-items-center" style="width: 240px;">
+                            <form method="get" class="d-none d-xl-flex align-items-center" style="width: 210px;">
                                 <input type="hidden" name="page" value="assets">
                                 <div class="input-group input-group-sm">
                                     <span class="input-group-text bg-light border-end-0 text-secondary"><i class="bi bi-search"></i></span>
@@ -554,7 +557,7 @@ use App\Auth;
                                 </div>
                             </form>
                         <?php endif; ?>
-                        <a href="<?= url('notifications') ?>" class="btn btn-sm btn-outline-secondary position-relative" title="Unread Notifications">
+                        <a href="<?= url('notifications') ?>" class="btn btn-sm btn-outline-secondary position-relative flex-shrink-0" title="Unread Notifications">
                             <i class="bi bi-bell"></i>
                             <?php if ($unreadNotifs > 0): ?>
                                 <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size: 0.65rem;">
@@ -562,10 +565,10 @@ use App\Auth;
                                 </span>
                             <?php endif; ?>
                         </a>
-                        <span class="badge bg-light text-dark border px-2 py-1 d-none d-sm-inline-flex align-items-center">
-                            <i class="bi bi-person-circle me-1"></i> <?= e($user['name']) ?> (<?= e($user['role'] ?? 'Operator') ?>)
+                        <span class="badge bg-light text-dark border px-2 py-1 d-none d-sm-inline-block text-truncate" style="max-width: 195px;" title="<?= e($user['name']) ?> (<?= e($user['role'] ?? 'Operator') ?>)">
+                            <i class="bi bi-person-circle me-1"></i><?= e($user['name']) ?> (<?= e($user['role'] ?? 'Operator') ?>)
                         </span>
-                        <a href="<?= url('logout') ?>" class="btn btn-sm btn-outline-danger">
+                        <a href="<?= url('logout') ?>" class="btn btn-sm btn-outline-danger flex-shrink-0">
                             <i class="bi bi-box-arrow-right"></i> <span class="d-none d-md-inline">Logout</span>
                         </a>
                     </div>

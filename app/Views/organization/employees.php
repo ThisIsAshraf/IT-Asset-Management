@@ -31,6 +31,7 @@ $filters          = $filters ?? [];
 $kpis             = $kpis ?? [];
 $exportQuery      = $exportQuery ?? '';
 $prefixMax        = $prefixMax ?? [];
+$orgPrefix        = strtoupper(trim((string)setting('org_prefix', 'NSG'))) ?: 'NSG';
 
 $q              = (string)($filters['q'] ?? '');
 $roleFilter     = (string)($filters['role'] ?? '');
@@ -483,7 +484,7 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                     <span class="badge text-bg-light border text-secondary fw-normal">Auto-Generated</span>
                 </label>
                 <input class="form-control font-monospace bg-light" id="empCodeInput" name="employee_code" placeholder="Select Branch & Department..." readonly>
-                <div class="form-text">Format: <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code></div>
+                <div class="form-text">Format: <code><?= e($orgPrefix) ?>-[BRANCH]-[DEPT]-[SEQ]</code></div>
             </div>
 
             <div class="mb-3">
@@ -522,7 +523,7 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                     <select class="form-select" id="empDeptSelect" name="department_id" required>
                         <option value="" data-code="">Select Dept...</option>
                         <?php foreach ($departments as $d): ?>
-                            <option value="<?= $d['id'] ?>" data-code="<?= e($d['short_code']) ?>"><?= e($d['name']) ?> (<?= e($d['short_code']) ?>)</option>
+                            <option value="<?= $d['id'] ?>" data-code="<?= e(strtoupper($d['short_code'])) ?>"><?= e($d['name']) ?> (<?= e($d['short_code']) ?>)</option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -569,7 +570,7 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                 <div class="modal-body">
                     <?= csrf_field() ?>
                     <p class="small text-secondary mb-3">
-                        Upload a CSV file containing employees and managers. Leave <code>employee_code</code> blank to auto-generate <code>NSG-[BRANCH]-[DEPT]-[SEQ]</code> IDs, and set <code>work_mode</code> to <code>onsite</code>, <code>wfh</code>, or <code>hybrid</code>.
+                        Upload a CSV file containing employees and managers. Leave <code>employee_code</code> blank to auto-generate <code><?= e($orgPrefix) ?>-[BRANCH]-[DEPT]-[SEQ]</code> IDs, and set <code>work_mode</code> to <code>onsite</code>, <code>wfh</code>, or <code>hybrid</code>.
                     </p>
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Select CSV File <span class="text-danger">*</span></label>
@@ -615,11 +616,16 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                     </div>
 
                     <div class="row g-3 mb-3">
-                        <div class="col-12 col-sm-6">
+                        <div class="col-12 col-sm-7">
                             <label class="form-label">Employee ID / Code</label>
-                            <input class="form-control font-monospace text-uppercase" name="employee_code" id="editEmpCode" required>
+                            <div class="input-group">
+                                <input class="form-control font-monospace text-uppercase" name="employee_code" id="editEmpCode" required>
+                                <button type="button" class="btn btn-outline-secondary" id="editEmpAutoCodeBtn" title="Generate next ID from selected Branch & Department">
+                                    <i class="bi bi-magic"></i> Auto-ID
+                                </button>
+                            </div>
                         </div>
-                        <div class="col-12 col-sm-6">
+                        <div class="col-12 col-sm-5">
                             <label class="form-label">Employment Status</label>
                             <select class="form-select" name="status" id="editEmpStatus">
                                 <option value="active">Active</option>
@@ -654,9 +660,9 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                         <div class="col-12 col-sm-6">
                             <label class="form-label">Primary Office / Branch</label>
                             <select class="form-select" name="branch_id" id="editEmpBranch">
-                                <option value="">Select Branch...</option>
+                                <option value="" data-code="">Select Branch...</option>
                                 <?php foreach ($branches as $b): ?>
-                                    <option value="<?= $b['id'] ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
+                                    <option value="<?= $b['id'] ?>" data-code="<?= e(strtoupper($b['code'])) ?>"><?= e($b['name']) ?> (<?= e($b['code']) ?>)</option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -674,9 +680,9 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
                         <div class="col-12 col-sm-6">
                             <label class="form-label">Department</label>
                             <select class="form-select" name="department_id" id="editEmpDept">
-                                <option value="">Select Department...</option>
+                                <option value="" data-code="">Select Department...</option>
                                 <?php foreach ($departments as $d): ?>
-                                    <option value="<?= $d['id'] ?>"><?= e($d['name']) ?></option>
+                                    <option value="<?= $d['id'] ?>" data-code="<?= e(strtoupper($d['short_code'])) ?>"><?= e($d['name']) ?> (<?= e($d['short_code']) ?>)</option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -714,25 +720,45 @@ $exportSuffix     = $exportQuery !== '' ? ('&' . $exportQuery) : '';
         const deptSelect = document.getElementById('empDeptSelect');
         const codeInput = document.getElementById('empCodeInput');
         const prefixMax = <?= json_encode($prefixMax, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+        const orgPrefix = <?= json_encode($orgPrefix, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
 
-        function updateEmployeeCodePreview() {
-            const bOpt = branchSelect.options[branchSelect.selectedIndex];
-            const dOpt = deptSelect.options[deptSelect.selectedIndex];
+        function computeNextCode(bSel, dSel) {
+            const bOpt = bSel ? bSel.options[bSel.selectedIndex] : null;
+            const dOpt = dSel ? dSel.options[dSel.selectedIndex] : null;
             const bCode = bOpt ? (bOpt.dataset.code || '') : '';
             const dCode = dOpt ? (dOpt.dataset.code || '') : '';
 
             if (!bCode || !dCode) {
-                codeInput.value = '';
-                return;
+                return '';
             }
 
-            const prefix = 'NSG-' + bCode + '-' + dCode + '-';
+            const prefix = orgPrefix + '-' + bCode + '-' + dCode + '-';
             const nextNum = (prefixMax[prefix] || 0) + 1;
-            codeInput.value = prefix + String(nextNum).padStart(3, '0');
+            return prefix + String(nextNum).padStart(3, '0');
         }
 
-        branchSelect.addEventListener('change', updateEmployeeCodePreview);
-        deptSelect.addEventListener('change', updateEmployeeCodePreview);
+        function updateEmployeeCodePreview() {
+            codeInput.value = computeNextCode(branchSelect, deptSelect);
+        }
+
+        if (branchSelect) branchSelect.addEventListener('change', updateEmployeeCodePreview);
+        if (deptSelect) deptSelect.addEventListener('change', updateEmployeeCodePreview);
+
+        const editBranch = document.getElementById('editEmpBranch');
+        const editDept = document.getElementById('editEmpDept');
+        const editCode = document.getElementById('editEmpCode');
+        const editAutoBtn = document.getElementById('editEmpAutoCodeBtn');
+
+        if (editAutoBtn) {
+            editAutoBtn.addEventListener('click', function() {
+                const nextCode = computeNextCode(editBranch, editDept);
+                if (nextCode) {
+                    editCode.value = nextCode;
+                } else {
+                    alert('Please select both Primary Office / Branch and Department first.');
+                }
+            });
+        }
 
         document.querySelectorAll('.edit-emp-btn').forEach(btn => {
             btn.addEventListener('click', function() {

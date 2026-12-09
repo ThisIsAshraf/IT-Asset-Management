@@ -10,10 +10,12 @@ use Dompdf\Dompdf;
 use Dompdf\Options;
 use PDO;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Throwable;
 
@@ -761,19 +763,20 @@ final class ManagementReportService
 
         $r2 = 4;
         foreach ($report['newAssets'] as $na) {
-            $s2->fromArray([
-                $na['asset_tag'],
-                $na['name'],
-                $na['category_name'],
-                $na['branch_code'],
-                $na['serial_number'] ?: '—',
-                (float)($na['unit_cost'] ?? 0),
-                $na['currency'] ?: $curr,
-                (float)($na['base_cost'] ?? 0),
-                substr((string)$na['created_at'], 0, 16),
-            ], null, "A{$r2}");
+            $s2->setCellValueExplicit("A{$r2}", (string)$na['asset_tag'], DataType::TYPE_STRING);
+            $s2->setCellValueExplicit("B{$r2}", (string)$na['name'], DataType::TYPE_STRING);
+            $s2->setCellValueExplicit("C{$r2}", (string)$na['category_name'], DataType::TYPE_STRING);
+            $s2->setCellValueExplicit("D{$r2}", (string)$na['branch_code'], DataType::TYPE_STRING);
+            $s2->setCellValueExplicit("E{$r2}", (string)($na['serial_number'] ?: '—'), DataType::TYPE_STRING);
+            $s2->setCellValue("F{$r2}", (float)($na['unit_cost'] ?? 0));
+            $s2->setCellValueExplicit("G{$r2}", (string)($na['currency'] ?: $curr), DataType::TYPE_STRING);
+            $s2->setCellValue("H{$r2}", (float)($na['base_cost'] ?? 0));
+            $s2->setCellValueExplicit("I{$r2}", substr((string)$na['created_at'], 0, 16), DataType::TYPE_STRING);
+
             $s2->getStyle("A{$r2}:I{$r2}")->applyFromArray($cellBorder);
             $s2->getStyle("A{$r2}")->getFont()->setBold(true);
+            $s2->getStyle("E{$r2}")->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
+            $s2->getStyle("E{$r2}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
             $s2->getStyle("F{$r2}")->getNumberFormat()->setFormatCode('#,##0.00');
             $s2->getStyle("H{$r2}")->getNumberFormat()->setFormatCode('#,##0.00');
             $s2->getRowDimension($r2)->setRowHeight(19);
@@ -814,15 +817,14 @@ final class ManagementReportService
             if (!in_array($ev['event'], ['Assigned to Staff', 'Returned to Stock', 'Branch Transfer'], true)) {
                 continue;
             }
-            $s3->fromArray([
-                substr((string)$ev['date'], 0, 16),
-                $ev['event'],
-                $ev['asset_tag'],
-                $ev['asset'],
-                $ev['branch'],
-                $ev['actor'],
-                $ev['detail'],
-            ], null, "A{$r3}");
+            $s3->setCellValueExplicit("A{$r3}", substr((string)$ev['date'], 0, 16), DataType::TYPE_STRING);
+            $s3->setCellValueExplicit("B{$r3}", (string)$ev['event'], DataType::TYPE_STRING);
+            $s3->setCellValueExplicit("C{$r3}", (string)$ev['asset_tag'], DataType::TYPE_STRING);
+            $s3->setCellValueExplicit("D{$r3}", (string)$ev['asset'], DataType::TYPE_STRING);
+            $s3->setCellValueExplicit("E{$r3}", (string)$ev['branch'], DataType::TYPE_STRING);
+            $s3->setCellValueExplicit("F{$r3}", (string)$ev['actor'], DataType::TYPE_STRING);
+            $s3->setCellValueExplicit("G{$r3}", (string)$ev['detail'], DataType::TYPE_STRING);
+
             $s3->getStyle("A{$r3}:G{$r3}")->applyFromArray($cellBorder);
             $s3->getStyle("C{$r3}")->getFont()->setBold(true);
             $s3->getRowDimension($r3)->setRowHeight(19);
@@ -853,15 +855,14 @@ final class ManagementReportService
 
         $r4 = 4;
         foreach ($report['timelineAll'] as $row) {
-            $s4->fromArray([
-                substr((string)$row['date'], 0, 16),
-                $row['event'],
-                $row['asset_tag'],
-                $row['asset'],
-                $row['branch'],
-                $row['actor'],
-                $row['detail'],
-            ], null, "A{$r4}");
+            $s4->setCellValueExplicit("A{$r4}", substr((string)$row['date'], 0, 16), DataType::TYPE_STRING);
+            $s4->setCellValueExplicit("B{$r4}", (string)$row['event'], DataType::TYPE_STRING);
+            $s4->setCellValueExplicit("C{$r4}", (string)$row['asset_tag'], DataType::TYPE_STRING);
+            $s4->setCellValueExplicit("D{$r4}", (string)$row['asset'], DataType::TYPE_STRING);
+            $s4->setCellValueExplicit("E{$r4}", (string)$row['branch'], DataType::TYPE_STRING);
+            $s4->setCellValueExplicit("F{$r4}", (string)$row['actor'], DataType::TYPE_STRING);
+            $s4->setCellValueExplicit("G{$r4}", (string)$row['detail'], DataType::TYPE_STRING);
+
             $s4->getStyle("A{$r4}:G{$r4}")->applyFromArray($cellBorder);
             $s4->getStyle("C{$r4}")->getFont()->setBold(true);
             if ($r4 % 2 === 1) {
