@@ -186,16 +186,36 @@ final class DashboardReportModel
     }
 
     /**
-     * Gather filtered Asset Reports, Analytics breakdowns, Manager summaries, Periodic Management Report, and pagination slices.
+     * Gather filtered Asset Reports, Analytics breakdowns, Department & Manager summaries, Periodic Management Report, and pagination slices.
      *
      * @param array<string, mixed> $query
      * @return array<string, mixed>
      */
     public static function getReportsData(PDO $pdo, array $query): array
     {
-        $branches   = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll();
-        $categories = $pdo->query('SELECT id, name, code FROM asset_categories WHERE is_active=1 ORDER BY code')->fetchAll();
-        $managers   = $pdo->query("
+        $branches    = $pdo->query('SELECT id, name, code FROM branches WHERE is_active=1 ORDER BY name')->fetchAll(PDO::FETCH_ASSOC);
+        $categories  = $pdo->query('SELECT id, name, code FROM asset_categories WHERE is_active=1 ORDER BY code')->fetchAll(PDO::FETCH_ASSOC);
+        $departments = $pdo->query("
+            SELECT d.id, d.name,
+                   (SELECT COUNT(*) FROM employees e WHERE e.department_id = d.id AND e.status = 'active') AS staff_count,
+                   (SELECT COUNT(*) FROM asset_assignments aa
+                    JOIN employees e2 ON e2.id = aa.employee_id
+                    WHERE aa.returned_at IS NULL AND e2.department_id = d.id
+                   ) AS assigned_assets_count
+            FROM departments d
+            ORDER BY d.name ASC
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        $vendors = $pdo->query('SELECT id, name FROM vendors WHERE is_active = 1 ORDER BY name ASC')->fetchAll(PDO::FETCH_ASSOC);
+
+        $manufacturers = $pdo->query("
+            SELECT DISTINCT TRIM(manufacturer) AS name
+            FROM assets
+            WHERE manufacturer IS NOT NULL AND TRIM(manufacturer) <> ''
+            ORDER BY name ASC
+        ")->fetchAll(PDO::FETCH_COLUMN);
+
+        $managers = $pdo->query("
             SELECT m.id, m.name, m.employee_code, m.job_title,
                    (SELECT COUNT(*) FROM employees sub WHERE sub.manager_id = m.id) AS direct_reports_count,
                    (SELECT COUNT(*) FROM asset_assignments aa
@@ -206,7 +226,7 @@ final class DashboardReportModel
             WHERE m.is_manager = 1
                OR EXISTS (SELECT 1 FROM employees sub3 WHERE sub3.manager_id = m.id)
             ORDER BY m.name ASC
-        ")->fetchAll();
+        ")->fetchAll(PDO::FETCH_ASSOC);
 
         $employees = $pdo->query("
             SELECT e.id, e.name, e.employee_code, d.name AS department_name,
@@ -230,6 +250,80 @@ final class DashboardReportModel
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         $allRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Compute per-department valuation & device breakdown across active assigned fleet
+        $deptValRows = $pdo->query("
+            SELECT d.id AS dept_id, d.name AS dept_name,
+                   a.unit_cost, a.currency, a.condition_status, a.useful_life_months,
+                   a.created_at, c.code AS category_code, p.purchase_date,
+                   e.work_mode
+            FROM assets a
+            JOIN asset_categories c ON c.id = a.category_id
+            JOIN asset_assignments aa ON aa.asset_id = a.id AND aa.returned_at IS NULL
+            JOIN employees e ON e.id = aa.employee_id
+            LEFT JOIN departments d ON d.id = e.department_id
+            LEFT JOIN purchases p ON p.id = a.purchase_id
+            WHERE a.status = 'assigned'
+        ")->fetchAll(PDO::FETCH_ASSOC);
+
+        $deptValMap = [];
+        foreach ($deptValRows as $dvr) {
+            $did = (int)($dvr['dept_id'] ?? 0);
+            if (!isset($deptValMap[$did])) {
+                $deptValMap[$did] = [
+                    'dept_id'      => $did,
+                    'dept_name'    => (string)($dvr['dept_name'] ?? 'Unassigned Department'),
+                    'assets_count' => 0,
+                    'wfh_count'    => 0,
+                    'onsite_count' => 0,
+                    'initial_cost' => 0.0,
+                    'book_value'   => 0.0,
+                ];
+            }
+            $deptValMap[$did]['assets_count']++;
+            if (strtolower(trim((string)($dvr['work_mode'] ?? 'onsite'))) === 'wfh') {
+                $deptValMap[$did]['wfh_count']++;
+            } else {
+                $deptValMap[$did]['onsite_count']++;
+            }
+
+            $rawCost = (float)($dvr['unit_cost'] ?? 0);
+            if ($rawCost > 0) {
+                $curr       = strtoupper(trim((string)($dvr['currency'] ?: $baseCurrency)));
+                $startDate  = $dvr['purchase_date'] ?: $dvr['created_at'];
+                $customLife = !empty($dvr['useful_life_months']) ? (int)$dvr['useful_life_months'] : null;
+                $dep        = DepreciationService::calculate(
+                    $rawCost,
+                    $startDate,
+                    (int)$dvr['category_code'],
+                    (string)($dvr['condition_status'] ?? 'good'),
+                    $customLife
+                );
+                $rateDiv = ($curr === $baseCurrency) ? 1.0 : ((isset($rates[$curr]) && $rates[$curr] > 0) ? (float)$rates[$curr] : 1.0);
+                $deptValMap[$did]['initial_cost'] += ($rawCost / $rateDiv);
+                $deptValMap[$did]['book_value']   += ((float)$dep['current_value'] / $rateDiv);
+            }
+        }
+
+        $departmentSummaries = [];
+        foreach ($departments as $dept) {
+            $did  = (int)$dept['id'];
+            $stat = $deptValMap[$did] ?? [
+                'dept_id'      => $did,
+                'dept_name'    => (string)$dept['name'],
+                'assets_count' => (int)$dept['assigned_assets_count'],
+                'wfh_count'    => 0,
+                'onsite_count' => 0,
+                'initial_cost' => 0.0,
+                'book_value'   => 0.0,
+            ];
+            $stat['staff_count']    = (int)$dept['staff_count'];
+            $departmentSummaries[]  = $stat;
+        }
+        if (isset($deptValMap[0])) {
+            $deptValMap[0]['staff_count'] = (int)$pdo->query("SELECT COUNT(*) FROM employees WHERE department_id IS NULL AND status = 'active'")->fetchColumn();
+            $departmentSummaries[]        = $deptValMap[0];
+        }
 
         $totalCost      = 0.0;
         $totalBookValue = 0.0;
@@ -331,20 +425,28 @@ final class DashboardReportModel
         $rows   = ($perPageRaw === 'all') ? $allRows : array_slice($allRows, $offset, $perPage);
 
         $activeTab = trim((string)($query['tab'] ?? 'register'));
-        if (!in_array($activeTab, ['register', 'management', 'analytics', 'managers'], true)) {
+        if (!in_array($activeTab, ['register', 'management', 'analytics', 'departments', 'managers'], true)) {
             $activeTab = 'register';
         }
 
         $baseQueryParams = array_filter([
-            'report_type' => $reportType,
-            'branch_id'   => (string)($query['branch_id'] ?? ''),
-            'work_mode'   => (string)($query['work_mode'] ?? ''),
-            'category_id' => (string)($query['category_id'] ?? ''),
-            'manager_id'  => (string)($query['manager_id'] ?? ''),
-            'employee_id' => (string)($query['employee_id'] ?? ''),
-            'status'      => $statusParam,
-            'q'           => (string)($query['q'] ?? ''),
-            'cols'        => implode(',', $selectedCols),
+            'report_type'      => $reportType,
+            'branch_id'        => (string)($query['branch_id'] ?? ''),
+            'department_id'    => (string)($query['department_id'] ?? ''),
+            'work_mode'        => (string)($query['work_mode'] ?? ''),
+            'category_id'      => (string)($query['category_id'] ?? ''),
+            'manager_id'       => (string)($query['manager_id'] ?? ''),
+            'employee_id'      => (string)($query['employee_id'] ?? ''),
+            'vendor_id'        => (string)($query['vendor_id'] ?? ''),
+            'manufacturer'     => (string)($query['manufacturer'] ?? ''),
+            'condition_status' => (string)($query['condition_status'] ?? ''),
+            'warranty_status'  => (string)($query['warranty_status'] ?? ''),
+            'po_number'        => (string)($query['po_number'] ?? ''),
+            'purchased_from'   => (string)($query['purchased_from'] ?? ''),
+            'purchased_to'     => (string)($query['purchased_to'] ?? ''),
+            'status'           => $statusParam,
+            'q'                => (string)($query['q'] ?? ''),
+            'cols'             => implode(',', $selectedCols),
         ], static fn(string $v): bool => $v !== '');
 
         $filterQuery      = http_build_query($baseQueryParams);
@@ -352,38 +454,42 @@ final class DashboardReportModel
         $mgmtReport       = ManagementReportService::buildReport($pdo, $query);
 
         return [
-            'rows'              => $rows,
-            'totalRows'         => $totalRows,
-            'totalPages'        => $totalPages,
-            'currentPage'       => $currentPage,
-            'perPage'           => $perPage,
-            'perPageRaw'        => $perPageRaw,
-            'offset'            => $offset,
-            'paginationParams'  => $paginationParams,
-            'activeTab'         => $activeTab,
-            'mgmtReport'        => $mgmtReport,
-            'branches'          => $branches,
-            'categories'        => $categories,
-            'managers'          => $managers,
-            'employees'         => $employees,
-            'baseCurrency'      => $baseCurrency,
-            'totalCost'         => $totalCost,
-            'totalBookValue'    => $totalBookValue,
-            'availCount'        => $availCount,
-            'assignCount'       => $assignCount,
-            'maintCount'        => $maintCount,
-            'otherCount'        => $otherCount,
-            'byCategory'        => $byCategory,
-            'byBranch'          => $byBranch,
-            'byWorkMode'        => $byWorkMode,
-            'byManufacturer'    => array_slice($byManufacturer, 0, 8, true),
-            'filterQuery'       => $filterQuery,
-            'reportType'        => $reportType,
-            'reportTypes'       => $reportTypes,
-            'allColumns'        => $allColumns,
-            'selectedCols'      => $selectedCols,
-            'needsDep'          => $needsDep,
-            'labelSheetBaseUrl' => url('label-sheet'),
+            'rows'                => $rows,
+            'totalRows'           => $totalRows,
+            'totalPages'          => $totalPages,
+            'currentPage'         => $currentPage,
+            'perPage'             => $perPage,
+            'perPageRaw'          => $perPageRaw,
+            'offset'              => $offset,
+            'paginationParams'    => $paginationParams,
+            'activeTab'           => $activeTab,
+            'mgmtReport'          => $mgmtReport,
+            'branches'            => $branches,
+            'categories'          => $categories,
+            'departments'         => $departments,
+            'departmentSummaries' => $departmentSummaries,
+            'vendors'             => $vendors,
+            'manufacturers'       => $manufacturers,
+            'managers'            => $managers,
+            'employees'           => $employees,
+            'baseCurrency'        => $baseCurrency,
+            'totalCost'           => $totalCost,
+            'totalBookValue'      => $totalBookValue,
+            'availCount'          => $availCount,
+            'assignCount'         => $assignCount,
+            'maintCount'          => $maintCount,
+            'otherCount'          => $otherCount,
+            'byCategory'          => $byCategory,
+            'byBranch'            => $byBranch,
+            'byWorkMode'          => $byWorkMode,
+            'byManufacturer'      => array_slice($byManufacturer, 0, 8, true),
+            'filterQuery'         => $filterQuery,
+            'reportType'          => $reportType,
+            'reportTypes'         => $reportTypes,
+            'allColumns'          => $allColumns,
+            'selectedCols'        => $selectedCols,
+            'needsDep'            => $needsDep,
+            'labelSheetBaseUrl'   => url('label-sheet'),
         ];
     }
 

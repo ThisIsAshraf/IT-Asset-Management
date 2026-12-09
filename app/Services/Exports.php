@@ -38,10 +38,12 @@ final class Exports
         'serial_number'    => ['label' => 'Serial Number',       'default' => true,  'valuation' => false],
         'condition_status' => ['label' => 'Condition',           'default' => false, 'valuation' => false],
         'assigned_to'      => ['label' => 'Assigned To',         'default' => true,  'valuation' => false],
+        'employee_dept'    => ['label' => 'Department',          'default' => true,  'valuation' => false],
         'manager_name'     => ['label' => 'Reporting Manager',   'default' => true,  'valuation' => false],
-        'employee_dept'    => ['label' => 'Department',          'default' => false, 'valuation' => false],
         'assigned_at'      => ['label' => 'Assigned Date',       'default' => false, 'valuation' => false],
+        'vendor_name'      => ['label' => 'Vendor / Supplier',   'default' => false, 'valuation' => false],
         'po_number'        => ['label' => 'PO Number',           'default' => false, 'valuation' => false],
+        'warranty_expiry'  => ['label' => 'Warranty Expiry',     'default' => false, 'valuation' => false],
         'unit_cost'        => ['label' => 'Unit / Initial Cost', 'default' => true,  'valuation' => true],
         'accum_deprec'     => ['label' => 'Accum. Deprec.',      'default' => false, 'valuation' => true],
         'book_value'       => ['label' => 'Current Book Value',  'default' => false, 'valuation' => true],
@@ -125,12 +127,14 @@ final class Exports
             'assigned_to'      => !empty($r['assigned_to'])
                 ? $r['assigned_to'] . (!empty($r['employee_code']) ? ' (' . $r['employee_code'] . ')' : '')
                 : 'In Stock',
+            'employee_dept'    => (string)($r['employee_dept'] ?? '—'),
             'manager_name'     => !empty($r['manager_name'])
                 ? $r['manager_name'] . (!empty($r['manager_code']) ? ' (' . $r['manager_code'] . ')' : '')
                 : '—',
-            'employee_dept'    => (string)($r['employee_dept'] ?? '—'),
             'assigned_at'      => (string)($r['assigned_at'] ?? '—'),
+            'vendor_name'      => (string)($r['vendor_name'] ?? '—'),
             'po_number'        => (string)($r['po_number'] ?? 'Direct'),
+            'warranty_expiry'  => !empty($r['latest_warranty_expiry']) ? (string)$r['latest_warranty_expiry'] : 'Uninsured',
             'unit_cost'        => ($r['unit_cost'] !== null && (float)$r['unit_cost'] > 0)
                 ? $curr . ' ' . number_format((float)$r['unit_cost'], 2)
                 : '—',
@@ -147,7 +151,8 @@ final class Exports
     }
 
     /**
-     * Builds standard filter query and parameters from GET input (supports report_type, manager_id, employee_id, work_mode & asset_ids).
+     * Builds standard filter query and parameters from GET input (supports department_id, vendor_id,
+     * manufacturer, condition_status, warranty_status, po_number, purchase date range, manager_id, employee_id, work_mode & asset_ids).
      */
     public static function buildFilterQuery(): array
     {
@@ -190,6 +195,12 @@ final class Exports
             $params[] = $categoryId;
         }
 
+        $departmentId = (int)($_GET['department_id'] ?? 0);
+        if ($departmentId > 0) {
+            $where[]  = 'e.department_id = ?';
+            $params[] = $departmentId;
+        }
+
         $managerId = (int)($_GET['manager_id'] ?? 0);
         if ($managerId > 0) {
             $where[]  = '(e.id = ? OR e.manager_id = ?)';
@@ -215,11 +226,59 @@ final class Exports
             $params[] = $status;
         }
 
+        // Granular filters
+        $vendorId = (int)($_GET['vendor_id'] ?? 0);
+        if ($vendorId > 0) {
+            $where[]  = 'p.vendor_id = ?';
+            $params[] = $vendorId;
+        }
+
+        $manufacturer = trim((string)($_GET['manufacturer'] ?? ''));
+        if ($manufacturer !== '') {
+            $where[]  = 'LOWER(TRIM(COALESCE(a.manufacturer, ""))) = LOWER(?)';
+            $params[] = $manufacturer;
+        }
+
+        $condition = strtolower(trim((string)($_GET['condition_status'] ?? '')));
+        if (in_array($condition, ['new', 'good', 'fair', 'damaged'], true)) {
+            $where[]  = 'LOWER(COALESCE(a.condition_status, "")) = ?';
+            $params[] = $condition;
+        }
+
+        $poNumber = trim((string)($_GET['po_number'] ?? ''));
+        if ($poNumber !== '') {
+            $where[]  = 'p.po_number LIKE ?';
+            $params[] = "%{$poNumber}%";
+        }
+
+        $purchasedFrom = trim((string)($_GET['purchased_from'] ?? ''));
+        if ($purchasedFrom !== '' && strtotime($purchasedFrom) !== false) {
+            $where[]  = 'COALESCE(p.purchase_date, DATE(a.created_at)) >= ?';
+            $params[] = date('Y-m-d', strtotime($purchasedFrom));
+        }
+
+        $purchasedTo = trim((string)($_GET['purchased_to'] ?? ''));
+        if ($purchasedTo !== '' && strtotime($purchasedTo) !== false) {
+            $where[]  = 'COALESCE(p.purchase_date, DATE(a.created_at)) <= ?';
+            $params[] = date('Y-m-d', strtotime($purchasedTo));
+        }
+
+        $warrantyStatus = strtolower(trim((string)($_GET['warranty_status'] ?? '')));
+        if ($warrantyStatus === 'active') {
+            $where[] = 'EXISTS (SELECT 1 FROM warranties w WHERE w.asset_id = a.id AND w.expiry_date >= CURDATE())';
+        } elseif ($warrantyStatus === 'expiring') {
+            $where[] = 'EXISTS (SELECT 1 FROM warranties w WHERE w.asset_id = a.id AND DATEDIFF(w.expiry_date, CURDATE()) BETWEEN 0 AND 30)';
+        } elseif ($warrantyStatus === 'expired') {
+            $where[] = 'EXISTS (SELECT 1 FROM warranties w WHERE w.asset_id = a.id) AND NOT EXISTS (SELECT 1 FROM warranties w2 WHERE w2.asset_id = a.id AND w2.expiry_date >= CURDATE())';
+        } elseif ($warrantyStatus === 'uninsured') {
+            $where[] = 'NOT EXISTS (SELECT 1 FROM warranties w WHERE w.asset_id = a.id)';
+        }
+
         $search = trim((string)($_GET['q'] ?? ''));
         if ($search !== '') {
-            $where[] = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR a.manufacturer LIKE ? OR a.model LIKE ? OR e.name LIKE ? OR mgr.name LIKE ?)';
+            $where[] = '(a.asset_tag LIKE ? OR a.previous_asset_tag LIKE ? OR a.name LIKE ? OR a.serial_number LIKE ? OR a.manufacturer LIKE ? OR a.model LIKE ? OR e.name LIKE ? OR mgr.name LIKE ? OR d.name LIKE ? OR p.po_number LIKE ?)';
             $term    = "%{$search}%";
-            $params  = array_merge($params, [$term, $term, $term, $term, $term, $term, $term, $term]);
+            $params  = array_merge($params, [$term, $term, $term, $term, $term, $term, $term, $term, $term, $term]);
         }
 
         $sql = "SELECT a.id, a.asset_tag, a.previous_asset_tag, a.name, c.code AS category_code, c.name AS category,
@@ -227,7 +286,10 @@ final class Exports
                        a.manufacturer, a.model, a.serial_number, a.unit_cost, a.currency, a.useful_life_months,
                        a.status, a.condition_status, e.name AS assigned_to, e.employee_code, e.work_mode,
                        mgr.name AS manager_name, mgr.employee_code AS manager_code,
-                       d.name AS employee_dept, aa.assigned_at, p.po_number, p.purchase_date, a.created_at
+                       d.id AS department_id, d.name AS employee_dept, aa.assigned_at,
+                       p.po_number, p.purchase_date, v.name AS vendor_name,
+                       (SELECT MAX(w.expiry_date) FROM warranties w WHERE w.asset_id = a.id) AS latest_warranty_expiry,
+                       a.created_at
                 FROM assets a
                 JOIN asset_categories c ON c.id = a.category_id
                 JOIN branches b ON b.id = a.branch_id
@@ -236,6 +298,7 @@ final class Exports
                 LEFT JOIN employees mgr ON mgr.id = e.manager_id
                 LEFT JOIN departments d ON d.id = e.department_id
                 LEFT JOIN purchases p ON p.id = a.purchase_id
+                LEFT JOIN vendors v ON v.id = p.vendor_id
                 WHERE " . implode(' AND ', $where) . "
                 ORDER BY a.id DESC";
 
@@ -352,7 +415,7 @@ final class Exports
     }
 
     /**
-     * Export filtered Asset Register + Executive Breakdown as a formatted 2-Sheet Excel Workbook (.xlsx).
+     * Export filtered Asset Register + Executive Breakdown (Branch, Department & Category) as a 2-Sheet Excel Workbook (.xlsx).
      */
     public static function csv(): never
     {
@@ -433,6 +496,7 @@ final class Exports
         $totBookBase    = 0.0;
         $totAccumBase   = 0.0;
         $branchAgg      = [];
+        $deptAgg        = [];
         $catAgg         = [];
 
         $rIdx = 5;
@@ -475,6 +539,24 @@ final class Exports
             if ($st === 'maintenance' || $st === 'missing') $branchAgg[$bKey]['maint']++;
             $branchAgg[$bKey]['cost'] += $initialBase;
             $branchAgg[$bKey]['book'] += $bookBase;
+
+            $dKey = trim((string)($r['employee_dept'] ?? ''));
+            if ($dKey === '') {
+                $dKey = !empty($r['assigned_to']) ? 'Unassigned Department' : 'In Stock (Unallocated)';
+            }
+            if (!isset($deptAgg[$dKey])) {
+                $deptAgg[$dKey] = ['name' => $dKey, 'total' => 0, 'wfh' => 0, 'onsite' => 0, 'cost' => 0.0, 'book' => 0.0];
+            }
+            $deptAgg[$dKey]['total']++;
+            if (!empty($r['assigned_to'])) {
+                if (strtolower(trim((string)($r['work_mode'] ?? 'onsite'))) === 'wfh') {
+                    $deptAgg[$dKey]['wfh']++;
+                } else {
+                    $deptAgg[$dKey]['onsite']++;
+                }
+            }
+            $deptAgg[$dKey]['cost'] += $initialBase;
+            $deptAgg[$dKey]['book'] += $bookBase;
 
             $cKey = trim((string)($r['category'] ?? 'Uncategorized'));
             if (!isset($catAgg[$cKey])) {
@@ -573,7 +655,7 @@ final class Exports
         $s2->getStyle('A5:C5')->applyFromArray($headerStyle);
         $s2->getRowDimension(5)->setRowHeight(21);
 
-        $totCount = max(1, count($rows));
+        $totCount  = max(1, count($rows));
         $scoreRows = [
             ['Total Matching Fleet', count($rows), '100% of filtered report scope'],
             ['Available in Stock', $statusCounts['available'], round(($statusCounts['available'] / $totCount) * 100, 1) . '% ready for deployment'],
@@ -638,9 +720,45 @@ final class Exports
         $s2->getStyle("A{$sr}:G{$sr}")->applyFromArray($totalRowStyle);
         $s2->getRowDimension($sr)->setRowHeight(20);
 
+        // Department Breakdown Table
+        $sr += 2;
+        $s2->setCellValue("A{$sr}", '3. BREAKDOWN BY DEPARTMENT');
+        $s2->getStyle("A{$sr}")->getFont()->setBold(true)->setSize(11);
+        $sr++;
+
+        $s2->fromArray(['Department', 'Total Assets', 'Onsite / Hybrid', 'WFH', 'Initial Cost (' . $baseCurrency . ')', 'Net Book Value (' . $baseCurrency . ')'], null, "A{$sr}");
+        $s2->getStyle("A{$sr}:F{$sr}")->applyFromArray($headerStyle);
+        $s2->getRowDimension($sr)->setRowHeight(21);
+        $dStart = $sr + 1;
+        $sr++;
+
+        foreach ($deptAgg as $da) {
+            $s2->fromArray([$da['name'], $da['total'], $da['onsite'], $da['wfh'], round($da['cost'], 2), round($da['book'], 2)], null, "A{$sr}");
+            $s2->getStyle("A{$sr}:F{$sr}")->applyFromArray($cellBorder);
+            $s2->getStyle("A{$sr}")->getFont()->setBold(true);
+            $s2->getStyle("B{$sr}:D{$sr}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $s2->getStyle("B{$sr}:D{$sr}")->getNumberFormat()->setFormatCode('#,##0');
+            $s2->getStyle("E{$sr}:F{$sr}")->getNumberFormat()->setFormatCode('#,##0.00');
+            $s2->getRowDimension($sr)->setRowHeight(19);
+            $sr++;
+        }
+        $dEnd = max($dStart, $sr - 1);
+        $s2->setCellValue("A{$sr}", 'TOTAL');
+        foreach (['B', 'C', 'D'] as $cl) {
+            $s2->setCellValue("{$cl}{$sr}", "=SUM({$cl}{$dStart}:{$cl}{$dEnd})");
+            $s2->getStyle("{$cl}{$sr}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $s2->getStyle("{$cl}{$sr}")->getNumberFormat()->setFormatCode('#,##0');
+        }
+        foreach (['E', 'F'] as $cl) {
+            $s2->setCellValue("{$cl}{$sr}", "=SUM({$cl}{$dStart}:{$cl}{$dEnd})");
+            $s2->getStyle("{$cl}{$sr}")->getNumberFormat()->setFormatCode('#,##0.00');
+        }
+        $s2->getStyle("A{$sr}:F{$sr}")->applyFromArray($totalRowStyle);
+        $s2->getRowDimension($sr)->setRowHeight(20);
+
         // Category Breakdown Table
         $sr += 2;
-        $s2->setCellValue("A{$sr}", '3. BREAKDOWN BY HARDWARE CATEGORY');
+        $s2->setCellValue("A{$sr}", '4. BREAKDOWN BY HARDWARE CATEGORY');
         $s2->getStyle("A{$sr}")->getFont()->setBold(true)->setSize(11);
         $sr++;
 

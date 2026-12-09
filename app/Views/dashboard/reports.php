@@ -15,6 +15,10 @@ use App\Services\Exports;
 /** @var array<string, mixed> $mgmtReport */
 /** @var array<int, array<string, mixed>> $branches */
 /** @var array<int, array<string, mixed>> $categories */
+/** @var array<int, array<string, mixed>> $departments */
+/** @var array<int, array<string, mixed>> $departmentSummaries */
+/** @var array<int, array<string, mixed>> $vendors */
+/** @var array<int, string> $manufacturers */
 /** @var array<int, array<string, mixed>> $managers */
 /** @var array<int, array<string, mixed>> $employees */
 /** @var float $totalCost */
@@ -34,44 +38,57 @@ use App\Services\Exports;
 /** @var bool $needsDep */
 /** @var string $labelSheetBaseUrl */
 
-$rows               = $rows ?? [];
-$allModalAssets     = $allModalAssets ?? $rows;
-$totalRows          = (int)($totalRows ?? count($rows));
-$totalPages         = (int)($totalPages ?? 1);
-$currentPage        = (int)($currentPage ?? 1);
-$perPage            = (int)($perPage ?? 25);
-$perPageRaw         = (string)($perPageRaw ?? '25');
-$offset             = (int)($offset ?? 0);
-$paginationParams   = $paginationParams ?? [];
-$activeTab          = $activeTab ?? 'register';
-$mgmtReport         = $mgmtReport ?? [];
-$branches           = $branches ?? [];
-$categories         = $categories ?? [];
-$managers           = $managers ?? [];
-$employees          = $employees ?? [];
-$baseCurrency       = $baseCurrency ?? \App\Controllers\SettingsController::getBaseCurrency();
-$totalCost          = (float)($totalCost ?? 0.0);
-$totalBookValue     = (float)($totalBookValue ?? $totalCost);
-$availCount         = (int)($availCount ?? 0);
-$assignCount        = (int)($assignCount ?? 0);
-$maintCount         = (int)($maintCount ?? 0);
-$otherCount         = (int)($otherCount ?? 0);
-$byCategory         = $byCategory ?? [];
-$byBranch           = $byBranch ?? [];
-$byWorkMode         = $byWorkMode ?? [];
-$byManufacturer     = $byManufacturer ?? [];
-$filterQuery        = $filterQuery ?? '';
-$reportType         = $reportType ?? 'register';
-$reportTypes        = $reportTypes ?? [];
-$allColumns         = $allColumns ?? [];
-$selectedCols       = $selectedCols ?? [];
-$needsDep           = (bool)($needsDep ?? false);
-$labelSheetBaseUrl  = $labelSheetBaseUrl ?? url('label-sheet');
-$selectedManagerId  = (int)($_GET['manager_id'] ?? 0);
-$selectedEmployeeId = (int)($_GET['employee_id'] ?? 0);
-$selectedWorkMode   = strtolower(trim((string)($_GET['work_mode'] ?? '')));
-$selectedStatus     = (string)($_GET['status'] ?? '');
-$utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 100) : 0;
+$rows                 = $rows ?? [];
+$allModalAssets       = $allModalAssets ?? $rows;
+$totalRows            = (int)($totalRows ?? count($rows));
+$totalPages           = (int)($totalPages ?? 1);
+$currentPage          = (int)($currentPage ?? 1);
+$perPage              = (int)($perPage ?? 25);
+$perPageRaw           = (string)($perPageRaw ?? '25');
+$offset               = (int)($offset ?? 0);
+$paginationParams     = $paginationParams ?? [];
+$activeTab            = $activeTab ?? 'register';
+$mgmtReport           = $mgmtReport ?? [];
+$branches             = $branches ?? [];
+$categories           = $categories ?? [];
+$departments          = $departments ?? [];
+$departmentSummaries  = $departmentSummaries ?? [];
+$vendors              = $vendors ?? [];
+$manufacturers        = $manufacturers ?? [];
+$managers             = $managers ?? [];
+$employees            = $employees ?? [];
+$baseCurrency         = $baseCurrency ?? \App\Controllers\SettingsController::getBaseCurrency();
+$totalCost            = (float)($totalCost ?? 0.0);
+$totalBookValue       = (float)($totalBookValue ?? $totalCost);
+$availCount           = (int)($availCount ?? 0);
+$assignCount          = (int)($assignCount ?? 0);
+$maintCount           = (int)($maintCount ?? 0);
+$otherCount           = (int)($otherCount ?? 0);
+$byCategory           = $byCategory ?? [];
+$byBranch             = $byBranch ?? [];
+$byWorkMode           = $byWorkMode ?? [];
+$byManufacturer       = $byManufacturer ?? [];
+$filterQuery          = $filterQuery ?? '';
+$reportType           = $reportType ?? 'register';
+$reportTypes          = $reportTypes ?? [];
+$allColumns           = $allColumns ?? [];
+$selectedCols         = $selectedCols ?? [];
+$needsDep             = (bool)($needsDep ?? false);
+$labelSheetBaseUrl    = $labelSheetBaseUrl ?? url('label-sheet');
+$selectedDepartmentId = (int)($_GET['department_id'] ?? 0);
+$selectedManagerId    = (int)($_GET['manager_id'] ?? 0);
+$selectedEmployeeId   = (int)($_GET['employee_id'] ?? 0);
+$selectedWorkMode     = strtolower(trim((string)($_GET['work_mode'] ?? '')));
+$selectedStatus       = (string)($_GET['status'] ?? '');
+$selectedVendorId     = (int)($_GET['vendor_id'] ?? 0);
+$selectedManufacturer = trim((string)($_GET['manufacturer'] ?? ''));
+$selectedCondition    = strtolower(trim((string)($_GET['condition_status'] ?? '')));
+$selectedWarrantySt   = strtolower(trim((string)($_GET['warranty_status'] ?? '')));
+$selectedPoNumber     = trim((string)($_GET['po_number'] ?? ''));
+$selectedPurchFrom    = trim((string)($_GET['purchased_from'] ?? ''));
+$selectedPurchTo      = trim((string)($_GET['purchased_to'] ?? ''));
+$hasGranularFilters   = ($selectedVendorId > 0 || $selectedManufacturer !== '' || $selectedCondition !== '' || $selectedWarrantySt !== '' || $selectedPoNumber !== '' || $selectedPurchFrom !== '' || $selectedPurchTo !== '');
+$utilizationRate      = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 100) : 0;
 ?>
 
 <!-- Top Executive KPI Strip -->
@@ -152,7 +169,7 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
 
                 <div class="col-12 col-md-4 col-xl-2">
                     <label class="form-label small text-secondary mb-1">Search Keyword</label>
-                    <input class="form-control form-control-sm" name="q" value="<?= e($_GET['q'] ?? '') ?>" placeholder="Tag, name, serial, staff...">
+                    <input class="form-control form-control-sm" name="q" value="<?= e($_GET['q'] ?? '') ?>" placeholder="Tag, name, serial, dept, PO...">
                 </div>
 
                 <div class="col-6 col-md-4 col-xl-1">
@@ -162,6 +179,18 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                         <?php foreach ($branches as $b): ?>
                             <option value="<?= $b['id'] ?>" <?= (($_GET['branch_id'] ?? '') == $b['id']) ? 'selected' : '' ?>>
                                 <?= e($b['code']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-4 col-xl-2">
+                    <label class="form-label small text-secondary mb-1">Department</label>
+                    <select class="form-select form-select-sm" name="department_id">
+                        <option value="">All Departments</option>
+                        <?php foreach ($departments as $dept): ?>
+                            <option value="<?= (int)$dept['id'] ?>" <?= $selectedDepartmentId === (int)$dept['id'] ? 'selected' : '' ?>>
+                                <?= e($dept['name']) ?> (<?= (int)$dept['assigned_assets_count'] ?>)
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -189,24 +218,14 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                     </select>
                 </div>
 
-                <div class="col-6 col-md-4 col-xl-2">
-                    <label class="form-label small text-secondary mb-1">Employee / Location</label>
+                <div class="col-6 col-md-4 col-xl-1">
+                    <label class="form-label small text-secondary mb-1">Custodian</label>
                     <select class="form-select form-select-sm" name="employee_id">
-                        <option value="">All Custodians</option>
+                        <option value="">All</option>
                         <?php foreach ($employees as $emp): ?>
                             <option value="<?= (int)$emp['id'] ?>" <?= $selectedEmployeeId === (int)$emp['id'] ? 'selected' : '' ?>>
                                 <?= e($emp['name']) ?> (<?= (int)$emp['active_assets_count'] ?>)
                             </option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-
-                <div class="col-6 col-md-4 col-xl-1">
-                    <label class="form-label small text-secondary mb-1">Status</label>
-                    <select class="form-select form-select-sm" name="status">
-                        <option value="">All</option>
-                        <?php foreach (['available', 'assigned', 'maintenance', 'retired', 'missing'] as $st): ?>
-                            <option value="<?= e($st) ?>" <?= $selectedStatus === $st ? 'selected' : '' ?>><?= e(ucfirst($st)) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -223,20 +242,103 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                     </select>
                 </div>
 
-                <div class="col-12 col-md-4 col-xl-1 d-flex gap-1">
-                    <button type="submit" class="btn btn-sm btn-primary w-100">Apply</button>
+                <div class="col-12 col-md-4 col-xl-1">
+                    <label class="form-label small text-secondary mb-1">Status</label>
+                    <select class="form-select form-select-sm" name="status">
+                        <option value="">All</option>
+                        <?php foreach (['available', 'assigned', 'maintenance', 'retired', 'missing'] as $st): ?>
+                            <option value="<?= e($st) ?>" <?= $selectedStatus === $st ? 'selected' : '' ?>><?= e(ucfirst($st)) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Collapsible Report Columns & Granular Filters Drawer -->
+            <div class="mt-2 pt-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-sm btn-outline-secondary py-1" type="button" data-bs-toggle="collapse" data-bs-target="#reportColumnPicker" aria-expanded="false">
+                        <i class="bi bi-layout-three-columns me-1"></i> Columns (<?= count($selectedCols) ?>/<?= count($allColumns) ?>)
+                    </button>
+                    <button class="btn btn-sm <?= $hasGranularFilters ? 'btn-primary' : 'btn-outline-secondary' ?> py-1" type="button" data-bs-toggle="collapse" data-bs-target="#reportGranularFilters" aria-expanded="<?= $hasGranularFilters ? 'true' : 'false' ?>">
+                        <i class="bi bi-sliders me-1"></i> Granular Filters (Vendor, Brand, Warranty, PO, Date)
+                        <?php if ($hasGranularFilters): ?>
+                            <span class="badge bg-light text-primary ms-1">Active</span>
+                        <?php endif; ?>
+                    </button>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="small text-secondary d-none d-lg-inline">Filters apply to table, Excel (.xlsx), and PDF exports.</span>
+                    <button type="submit" class="btn btn-sm btn-primary px-3 fw-semibold">Apply</button>
                     <a class="btn btn-sm btn-outline-secondary" href="<?= url('reports') ?>" title="Reset all filters">Reset</a>
                 </div>
             </div>
 
-            <!-- Collapsible Report Columns Drawer -->
-            <div class="mt-2 pt-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <button class="btn btn-sm btn-outline-secondary py-1" type="button" data-bs-toggle="collapse" data-bs-target="#reportColumnPicker" aria-expanded="false">
-                    <i class="bi bi-layout-three-columns me-1"></i> Columns (<?= count($selectedCols) ?>/<?= count($allColumns) ?>)
-                </button>
-                <span class="small text-secondary">Selected columns apply automatically to on-screen table, CSV, and PDF exports.</span>
+            <!-- Granular Filters Drawer -->
+            <div class="collapse <?= $hasGranularFilters ? 'show' : '' ?> mt-2" id="reportGranularFilters">
+                <div class="p-3 bg-light border rounded">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-12 col-sm-6 col-md-3 col-xl-2">
+                            <label class="form-label small fw-semibold mb-1">Vendor / Supplier</label>
+                            <select class="form-select form-select-sm" name="vendor_id">
+                                <option value="">All Vendors</option>
+                                <?php foreach ($vendors as $v): ?>
+                                    <option value="<?= (int)$v['id'] ?>" <?= $selectedVendorId === (int)$v['id'] ? 'selected' : '' ?>>
+                                        <?= e($v['name']) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-12 col-sm-6 col-md-3 col-xl-2">
+                            <label class="form-label small fw-semibold mb-1">Manufacturer / Brand</label>
+                            <select class="form-select form-select-sm" name="manufacturer">
+                                <option value="">All Brands</option>
+                                <?php foreach ($manufacturers as $mfg): ?>
+                                    <option value="<?= e($mfg) ?>" <?= strcasecmp($selectedManufacturer, (string)$mfg) === 0 ? 'selected' : '' ?>>
+                                        <?= e($mfg) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-4 col-md-2">
+                            <label class="form-label small fw-semibold mb-1">Condition</label>
+                            <select class="form-select form-select-sm" name="condition_status">
+                                <option value="">All Conditions</option>
+                                <option value="new" <?= $selectedCondition === 'new' ? 'selected' : '' ?>>New</option>
+                                <option value="good" <?= $selectedCondition === 'good' ? 'selected' : '' ?>>Good</option>
+                                <option value="fair" <?= $selectedCondition === 'fair' ? 'selected' : '' ?>>Refurbished / Fair</option>
+                                <option value="damaged" <?= $selectedCondition === 'damaged' ? 'selected' : '' ?>>Damaged</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-4 col-md-2">
+                            <label class="form-label small fw-semibold mb-1">Warranty Status</label>
+                            <select class="form-select form-select-sm" name="warranty_status">
+                                <option value="">All Warranties</option>
+                                <option value="active" <?= $selectedWarrantySt === 'active' ? 'selected' : '' ?>>Active Warranty</option>
+                                <option value="expiring" <?= $selectedWarrantySt === 'expiring' ? 'selected' : '' ?>>Expiring &le; 30d</option>
+                                <option value="expired" <?= $selectedWarrantySt === 'expired' ? 'selected' : '' ?>>Expired Warranty</option>
+                                <option value="uninsured" <?= $selectedWarrantySt === 'uninsured' ? 'selected' : '' ?>>Uninsured (No Policy)</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-4 col-md-2 col-xl-1">
+                            <label class="form-label small fw-semibold mb-1">PO Number</label>
+                            <input type="text" class="form-control form-control-sm font-monospace" name="po_number" value="<?= e($selectedPoNumber) ?>" placeholder="PO-...">
+                        </div>
+                        <div class="col-6 col-sm-6 col-md-2 col-xl-1">
+                            <label class="form-label small fw-semibold mb-1">Purchased From</label>
+                            <input type="date" class="form-control form-control-sm" name="purchased_from" value="<?= e($selectedPurchFrom) ?>">
+                        </div>
+                        <div class="col-6 col-sm-6 col-md-2 col-xl-1">
+                            <label class="form-label small fw-semibold mb-1">Purchased To</label>
+                            <input type="date" class="form-control form-control-sm" name="purchased_to" value="<?= e($selectedPurchTo) ?>">
+                        </div>
+                        <div class="col-6 col-sm-6 col-md-2 col-xl-1">
+                            <button type="submit" class="btn btn-sm btn-primary w-100 fw-semibold">Filter</button>
+                        </div>
+                    </div>
+                </div>
             </div>
 
+            <!-- Column Picker Drawer -->
             <div class="collapse mt-2" id="reportColumnPicker">
                 <div class="p-3 bg-light border rounded">
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
@@ -305,6 +407,18 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
             role="tab"
             onclick="setReportTab('analytics')">
             <i class="bi bi-pie-chart-fill me-1"></i> Visual Analytics &amp; Charts
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link fw-semibold <?= $activeTab === 'departments' ? 'active' : '' ?>"
+            id="tab-departments-btn"
+            data-bs-toggle="tab"
+            data-bs-target="#pane-departments"
+            type="button"
+            role="tab"
+            onclick="setReportTab('departments')">
+            <i class="bi bi-building me-1"></i> Department Summary
+            <span class="badge text-bg-light border text-dark ms-1"><?= count($departmentSummaries) ?></span>
         </button>
     </li>
     <li class="nav-item" role="presentation">
@@ -587,6 +701,9 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
         </div>
     </div>
 
+    <!-- TAB 2B: Department Hardware & Valuation Summary -->
+    <?php require __DIR__ . '/_department_summary_tab.php'; ?>
+
     <!-- TAB 3: Manager Team & Asset Summary -->
     <div class="tab-pane fade <?= $activeTab === 'managers' ? 'show active' : '' ?>" id="pane-managers" role="tabpanel">
         <div class="card shadow-sm">
@@ -715,17 +832,17 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-6 col-sm-3">
+                        <div class="col-12 col-sm-4">
                             <select class="form-select form-select-sm" id="quickLabelBranchSelect">
-                                <option value="">All Locations</option>
+                                <option value="">All Branches / Locations</option>
                                 <?php foreach ($branches as $b): ?>
                                     <option value="<?= (int)$b['id'] ?>"><?= e($b['code']) ?> — <?= e($b['name']) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
-                        <div class="col-6 col-sm-4">
+                        <div class="col-12 col-sm-3">
                             <select class="form-select form-select-sm" id="quickLabelStatusSelect">
-                                <option value="">Any Status (All)</option>
+                                <option value="">All Statuses</option>
                                 <option value="available">Available</option>
                                 <option value="assigned">Assigned</option>
                                 <option value="maintenance">Maintenance</option>
@@ -734,32 +851,26 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                             </select>
                         </div>
                     </div>
-                    <div class="d-grid">
-                        <button type="button" class="btn btn-sm btn-dark fw-semibold" onclick="launchCategoryLabelSheet()">
-                            <i class="bi bi-printer me-1"></i> Print Matching Rule Labels
-                        </button>
-                    </div>
+                    <button type="button" class="btn btn-sm btn-dark fw-semibold" onclick="launchCategoryLabelSheet()">
+                        <i class="bi bi-printer me-1"></i> Print Filtered Labels
+                    </button>
                 </div>
 
-                <!-- 3. Search & Pick Specific Individual Devices / Assets -->
+                <!-- 3. Specific Devices Picker -->
                 <div class="p-3 rounded border bg-light">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <label class="form-label fw-bold small text-uppercase text-secondary mb-0">
-                            3. Search &amp; Select Specific Devices / Assets
+                            3. Pick Specific Devices / Asset Tags
                         </label>
                         <span class="badge text-bg-primary" id="modalPickedAssetBadge">0 selected</span>
                     </div>
                     <p class="small text-secondary mb-2">
-                        Search by asset tag, device name, serial number, branch, or status (including Retired) and check specific items to print.
+                        Search across all devices (including Retired) and check the exact asset tags to print.
                     </p>
                     <div class="row g-2 mb-2">
                         <div class="col-12 col-sm-6">
-                            <div class="input-group input-group-sm">
-                                <span class="input-group-text bg-white text-secondary"><i class="bi bi-search"></i></span>
-                                <input type="text" class="form-control" id="modalAssetSearchInput"
-                                    placeholder="Tag, device name, serial..."
-                                    oninput="filterModalAssetList()">
-                            </div>
+                            <input type="text" class="form-control form-control-sm" id="modalAssetSearchInput"
+                                placeholder="Search tag, name, serial, category..." oninput="filterModalAssetList()">
                         </div>
                         <div class="col-6 col-sm-3">
                             <select class="form-select form-select-sm" id="modalAssetBranchFilter" onchange="filterModalAssetList()">
@@ -771,7 +882,7 @@ $utilizationRate    = $totalRows > 0 ? (int)round(($assignCount / $totalRows) * 
                         </div>
                         <div class="col-6 col-sm-3">
                             <select class="form-select form-select-sm" id="modalAssetStatusFilter" onchange="filterModalAssetList()">
-                                <option value="">All Statuses</option>
+                                <option value="">All Status</option>
                                 <option value="available">Available</option>
                                 <option value="assigned">Assigned</option>
                                 <option value="maintenance">Maintenance</option>
