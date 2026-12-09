@@ -97,6 +97,7 @@ final class AllocationModel
 
     /**
      * Insert or update an allocation form record and return the persisted row.
+     * Preserves email thread tracking metadata across edits.
      *
      * @return array<string, mixed>|null
      */
@@ -110,6 +111,18 @@ final class AllocationModel
         int $userId
     ): ?array {
         if ($formId > 0) {
+            $existing = self::findById($pdo, $formId);
+            if ($existing) {
+                $oldPayload = json_decode((string)$existing['payload_json'], true) ?: [];
+                $newPayload = json_decode($payloadJson, true) ?: [];
+                foreach (['last_message_id', 'last_email_subject', 'signed_copy_emailed_at', 'signed_copy_recipients'] as $metaKey) {
+                    if (!empty($oldPayload[$metaKey]) && empty($newPayload[$metaKey])) {
+                        $newPayload[$metaKey] = $oldPayload[$metaKey];
+                    }
+                }
+                $payloadJson = (string)json_encode($newPayload, JSON_UNESCAPED_UNICODE);
+            }
+
             $up = $pdo->prepare('
                 UPDATE allocation_forms
                 SET form_type = ?, issue_date = ?, payload_json = ?
@@ -129,10 +142,60 @@ final class AllocationModel
         return self::findById($pdo, $formId);
     }
 
-    public static function markFormSent(PDO $pdo, int $formId, string $recipient): void
+    /**
+     * Merge key/value metadata into a record's payload_json column.
+     *
+     * @param array<string, mixed> $meta
+     */
+    public static function mergePayloadMeta(PDO $pdo, int $formId, array $meta): void
     {
+        $record = self::findById($pdo, $formId);
+        if (!$record) {
+            return;
+        }
+        $payload = json_decode((string)$record['payload_json'], true) ?: [];
+        foreach ($meta as $k => $v) {
+            $payload[$k] = $v;
+        }
+        $pdo->prepare('UPDATE allocation_forms SET payload_json = ? WHERE id = ?')
+            ->execute([(string)json_encode($payload, JSON_UNESCAPED_UNICODE), $formId]);
+    }
+
+    public static function markFormSent(
+        PDO $pdo,
+        int $formId,
+        string $recipient,
+        string $subject = '',
+        string $messageId = ''
+    ): void {
         $pdo->prepare('UPDATE allocation_forms SET status = IF(status="signed","signed","sent"), sent_to_email = ?, sent_at = NOW() WHERE id = ?')
             ->execute([$recipient, $formId]);
+
+        $meta = [];
+        if ($subject !== '') {
+            $meta['last_email_subject'] = $subject;
+        }
+        if ($messageId !== '') {
+            $meta['last_message_id'] = $messageId;
+        }
+        if (!empty($meta)) {
+            self::mergePayloadMeta($pdo, $formId, $meta);
+        }
+    }
+
+    /**
+     * Record that the signed PDF copy has been emailed to CC/BCC recipients.
+     *
+     * @param string[] $recipients
+     */
+    public static function markSignedCopyEmailed(PDO $pdo, int $formId, array $recipients, string $ccRaw = '', string $bccRaw = ''): void
+    {
+        self::mergePayloadMeta($pdo, $formId, [
+            'email_cc'               => $ccRaw,
+            'email_bcc'              => $bccRaw,
+            'signed_copy_emailed_at' => gmdate('Y-m-d H:i:s'),
+            'signed_copy_recipients' => implode(', ', $recipients),
+        ]);
     }
 
     public static function deleteById(PDO $pdo, int $id): bool

@@ -14,7 +14,7 @@ use Throwable;
  * AllocationController
  *
  * Thin HTTP controller for IT Equipment Allocation Form generation,
- * PDF streaming, email dispatch (with CC/BCC/attachments/signature control),
+ * PDF streaming, threaded email dispatch (initial request + automatic signed copy to CC/BCC),
  * Super Admin deletion, and public e-signature portal.
  */
 final class AllocationController extends BaseController
@@ -131,7 +131,7 @@ final class AllocationController extends BaseController
                 $script  = $_SERVER['SCRIPT_NAME'] ?? 'index.php';
                 $signUrl = "{$scheme}://{$host}{$script}?page=sign-allocation&token=" . urlencode((string)$record['token']);
 
-                AllocationEmailService::sendAllocationEmail(
+                $sentMeta = AllocationEmailService::sendAllocationEmail(
                     $record,
                     $recipient,
                     $signUrl,
@@ -140,7 +140,13 @@ final class AllocationController extends BaseController
                     $sigMode,
                     $extraFiles
                 );
-                AllocationModel::markFormSent($pdo, $savedId, $recipient);
+                AllocationModel::markFormSent(
+                    $pdo,
+                    $savedId,
+                    $recipient,
+                    $sentMeta['subject'],
+                    $sentMeta['message_id']
+                );
 
                 audit('send_allocation_form', 'employee', $employeeId, [
                     'form_id'     => $savedId,
@@ -161,6 +167,57 @@ final class AllocationController extends BaseController
 
         flash('success', 'Allocation form draft saved.');
         redirect(url('allocation-forms', ['employee_id' => $employeeId]));
+    }
+
+    /**
+     * Manually dispatch the Signed PDF copy into the original email thread (CC/BCC only, excluding employee TO)
+     * for forms whose signed document has not been emailed yet (?page=allocation-send-signed).
+     */
+    public static function sendSignedCopy(): void
+    {
+        self::requireAuth();
+
+        $pdo           = self::db();
+        $id            = (int)($_POST['id'] ?? 0);
+        $selectedEmpId = (int)($_POST['employee_id'] ?? 0);
+        $histPage      = max(1, (int)($_POST['hp'] ?? 1));
+        $ccRaw         = trim((string)($_POST['email_cc'] ?? ''));
+        $bccRaw        = trim((string)($_POST['email_bcc'] ?? ''));
+
+        $record = AllocationModel::findById($pdo, $id);
+        if (!$record) {
+            flash('danger', 'Allocation form not found.');
+            redirect(url('allocation-forms'));
+            return;
+        }
+
+        try {
+            $res = AllocationEmailService::sendSignedCopyToThread($record, $ccRaw, $bccRaw);
+            if ($res['recipients_count'] === 0) {
+                flash('warning', 'Please enter at least one CC or BCC recipient (excluding the employee) to send the signed document.');
+            } else {
+                $allSent = array_merge($res['cc'], $res['bcc']);
+                AllocationModel::markSignedCopyEmailed($pdo, $id, $allSent, $ccRaw, $bccRaw);
+
+                audit('send_signed_allocation_copy', 'employee', (int)$record['employee_id'], [
+                    'form_id'    => $id,
+                    'recipients' => $allSent,
+                ]);
+
+                flash('success', 'Signed Allocation Form PDF emailed on the thread to: ' . implode(', ', $allSent));
+            }
+        } catch (Throwable $e) {
+            flash('danger', 'Failed to email signed copy: ' . $e->getMessage());
+        }
+
+        $params = [];
+        if ($selectedEmpId > 0) {
+            $params['employee_id'] = $selectedEmpId;
+        }
+        if ($histPage > 1) {
+            $params['hp'] = $histPage;
+        }
+        redirect(url('allocation-forms', $params));
     }
 
     /**
@@ -238,7 +295,8 @@ final class AllocationController extends BaseController
     }
 
     /**
-     * Process public employee e-signature submission (?page=sign-allocation-submit).
+     * Process public employee e-signature submission (?page=sign-allocation-submit)
+     * and automatically email the signed PDF on the same mail thread to CC/BCC recipients.
      */
     public static function submitPublicSign(): void
     {
@@ -260,12 +318,35 @@ final class AllocationController extends BaseController
 
         $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
         if (AllocationModel::recordSignature($pdo, $record, $token, $signedName, $ip)) {
+            $signedRecord = AllocationModel::findById($pdo, (int)$record['id']);
+
             if (function_exists('audit')) {
                 audit('sign_allocation_form', 'employee', (int)$record['employee_id'], [
                     'form_id'   => $record['id'],
                     'signed_by' => $signedName,
                     'ip'        => $ip,
                 ]);
+            }
+
+            // Automatically send the signed PDF on the same email thread to CC/BCC recipients (excluding employee TO)
+            if ($signedRecord) {
+                try {
+                    $threadRes = AllocationEmailService::sendSignedCopyToThread($signedRecord);
+                    if ($threadRes['recipients_count'] > 0) {
+                        $allSent = array_merge($threadRes['cc'], $threadRes['bcc']);
+                        $pData   = json_decode((string)$signedRecord['payload_json'], true) ?: [];
+                        AllocationModel::markSignedCopyEmailed(
+                            $pdo,
+                            (int)$signedRecord['id'],
+                            $allSent,
+                            (string)($pData['email_cc'] ?? ''),
+                            (string)($pData['email_bcc'] ?? '')
+                        );
+                    }
+                } catch (Throwable) {
+                    // Never block the employee's signature confirmation if SMTP fails;
+                    // IT can trigger "Email Signed Copy" from the Allocation Forms history panel.
+                }
             }
         }
 

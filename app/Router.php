@@ -130,6 +130,7 @@ final class Router
         'login'                          => [AuthController::class, 'login'],
         'sign-allocation-submit'         => [AllocationController::class, 'submitPublicSign'],
         'allocation-save'                => [AllocationController::class, 'saveAndAction'],
+        'allocation-send-signed'         => [AllocationController::class, 'sendSignedCopy'],
         'allocation-delete'              => [AllocationController::class, 'delete'],
         'approve-quotes-submit'          => [QuoteProposalController::class, 'submitPublicApprove'],
 

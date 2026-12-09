@@ -311,12 +311,12 @@ foreach ($employees as $empOpt) {
                             </div>
                             <div class="row g-2">
                                 <div class="col-md-6">
-                                    <label class="form-label small fw-semibold">CC Emails (Optional)</label>
-                                    <input class="form-control form-control-sm" name="email_cc" value="<?= e($formPayload['email_cc'] ?? '') ?>" placeholder="hr@noorstaffing.com, manager@noorstaffing.com">
+                                    <label class="form-label small fw-semibold">CC Emails (Optional — Also receives Signed PDF automatically)</label>
+                                    <input class="form-control form-control-sm" name="email_cc" value="<?= e($formPayload['email_cc'] ?? '') ?>" placeholder="Type name or email...">
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label small fw-semibold">BCC Emails (Optional)</label>
-                                    <input class="form-control form-control-sm" name="email_bcc" value="<?= e($formPayload['email_bcc'] ?? '') ?>" placeholder="it-archive@noorstaffing.com">
+                                    <label class="form-label small fw-semibold">BCC Emails (Optional — Also receives Signed PDF automatically)</label>
+                                    <input class="form-control form-control-sm" name="email_bcc" value="<?= e($formPayload['email_bcc'] ?? '') ?>" placeholder="Type name or email...">
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label small fw-semibold">Email Signature Behavior</label>
@@ -363,6 +363,13 @@ foreach ($employees as $empOpt) {
                     <div class="list-group-item text-secondary small py-4 text-center">No allocation forms generated yet.</div>
                 <?php endif; ?>
                 <?php foreach ($history as $h): ?>
+                    <?php
+                    $hPayload        = json_decode((string)($h['payload_json'] ?? ''), true) ?: [];
+                    $signedEmailedAt = trim((string)($hPayload['signed_copy_emailed_at'] ?? ''));
+                    $signedRecips    = trim((string)($hPayload['signed_copy_recipients'] ?? ''));
+                    $savedCc         = trim((string)($hPayload['email_cc'] ?? ''));
+                    $savedBcc        = trim((string)($hPayload['email_bcc'] ?? ''));
+                    ?>
                     <div class="list-group-item">
                         <div class="d-flex justify-content-between align-items-start">
                             <div>
@@ -371,27 +378,56 @@ foreach ($employees as $empOpt) {
                                     <?= $h['form_type'] === 'multi' ? 'Multi-Item' : 'Single-Item' ?> · <?= e($h['issue_date']) ?>
                                 </div>
                             </div>
-                            <?php if ($h['status'] === 'signed'): ?>
-                                <span class="badge text-bg-success">Signed</span>
-                            <?php elseif ($h['status'] === 'sent'): ?>
-                                <span class="badge text-bg-warning">Sent</span>
-                            <?php else: ?>
-                                <span class="badge text-bg-secondary">Draft</span>
-                            <?php endif; ?>
+                            <div class="text-end">
+                                <?php if ($h['status'] === 'signed'): ?>
+                                    <span class="badge text-bg-success">Signed</span>
+                                    <?php if ($signedEmailedAt !== ''): ?>
+                                        <div class="mt-1">
+                                            <span class="badge text-bg-light border text-success" title="Emailed to: <?= e($signedRecips) ?>">
+                                                <i class="bi bi-check2-all"></i> Signed Copy Sent
+                                            </span>
+                                        </div>
+                                    <?php else: ?>
+                                        <div class="mt-1">
+                                            <span class="badge text-bg-light border text-warning-emphasis">
+                                                Not Emailed Yet
+                                            </span>
+                                        </div>
+                                    <?php endif; ?>
+                                <?php elseif ($h['status'] === 'sent'): ?>
+                                    <span class="badge text-bg-warning">Sent</span>
+                                <?php else: ?>
+                                    <span class="badge text-bg-secondary">Draft</span>
+                                <?php endif; ?>
+                            </div>
                         </div>
                         <?php if ($h['status'] === 'signed'): ?>
                             <div class="small text-success mt-1">
                                 Signed by <strong><?= e($h['signed_by_name']) ?></strong> on <?= e($h['signed_at']) ?>
                             </div>
                         <?php endif; ?>
-                        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                        <div class="d-flex flex-wrap align-items-center gap-1.5 mt-2">
                             <a href="<?= url('allocation-pdf', ['id' => $h['id']]) ?>" class="btn btn-sm btn-outline-primary">
                                 <i class="bi bi-download"></i> PDF
                             </a>
                             <a href="<?= url('allocation-forms', ['form_id' => $h['id']]) ?>" class="btn btn-sm btn-outline-secondary">
                                 Edit / Resend
                             </a>
-                            <?php if ($h['status'] !== 'signed'): ?>
+                            <?php if ($h['status'] === 'signed'): ?>
+                                <button type="button"
+                                    class="btn btn-sm <?= $signedEmailedAt === '' ? 'btn-success' : 'btn-outline-success' ?>"
+                                    title="Email Signed PDF on Thread (CC/BCC only, excluding employee TO)"
+                                    onclick='openSendSignedCopyModal(<?= json_encode([
+                                                                            "id"            => (int)$h["id"],
+                                                                            "employee_name" => (string)$h["employee_name"],
+                                                                            "employee_email" => (string)($hPayload["employee_email"] ?? ($h["sent_to_email"] ?? "")),
+                                                                            "email_cc"      => $savedCc,
+                                                                            "email_bcc"     => $savedBcc,
+                                                                            "already_sent"  => $signedEmailedAt !== "",
+                                                                        ], JSON_HEX_APOS | JSON_HEX_QUOT) ?>)'>
+                                    <i class="bi bi-send-check me-1"></i><?= $signedEmailedAt === '' ? 'Email Signed Copy' : 'Resend Signed' ?>
+                                </button>
+                            <?php else: ?>
                                 <a href="<?= url('sign-allocation', ['token' => $h['token']]) ?>" target="_blank" class="btn btn-sm btn-outline-dark">
                                     Sign Link
                                 </a>
@@ -424,6 +460,49 @@ foreach ($employees as $empOpt) {
                     </div>
                 </div>
             <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Email Signed Allocation Form on Original Thread (CC/BCC Only) -->
+<div class="modal fade" id="sendSignedCopyModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="sendSignedModalTitle">
+                    <i class="bi bi-send-check text-success me-2"></i>Email Signed Allocation Form
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="<?= url('allocation-send-signed') ?>">
+                <div class="modal-body">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="id" id="sendSignedFormId">
+                    <input type="hidden" name="employee_id" value="<?= (int)$selectedEmpId ?>">
+                    <input type="hidden" name="hp" value="<?= (int)$currentPage ?>">
+
+                    <div class="alert alert-info py-2 px-3 small mb-3">
+                        <i class="bi bi-reply-all me-1"></i>
+                        Sends the final <strong>Signed PDF</strong> in the <strong>same email thread</strong> (<code>Re:</code>) to CC/BCC recipients only. The employee (<span id="sendSignedExcludedEmp" class="font-monospace"></span>) is automatically excluded from <code>TO</code>.
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold">CC Recipients</label>
+                        <input type="text" class="form-control form-control-sm" name="email_cc" id="sendSignedCcInput" placeholder="Type name or email...">
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">BCC Recipients</label>
+                        <input type="text" class="form-control form-control-sm" name="email_bcc" id="sendSignedBccInput" placeholder="Type name or email...">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-success fw-semibold">
+                        <i class="bi bi-send me-1"></i> Send Signed PDF on Thread
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -467,6 +546,20 @@ foreach ($employees as $empOpt) {
             box.classList.remove('d-none');
         }
         syncCategoryFields();
+    }
+
+    function openSendSignedCopyModal(data) {
+        document.getElementById('sendSignedModalTitle').innerHTML =
+            '<i class="bi bi-send-check text-success me-2"></i>Email Signed PDF — ' + (data.employee_name || 'Employee');
+        document.getElementById('sendSignedFormId').value = data.id;
+        document.getElementById('sendSignedExcludedEmp').textContent = data.employee_email || 'Employee TO';
+
+        const ccInp = document.getElementById('sendSignedCcInput');
+        const bccInp = document.getElementById('sendSignedBccInput');
+        if (ccInp) ccInp.value = data.email_cc || '';
+        if (bccInp) bccInp.value = data.email_bcc || '';
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('sendSignedCopyModal')).show();
     }
 
     // Live searchable employee selector

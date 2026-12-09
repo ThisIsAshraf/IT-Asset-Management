@@ -77,29 +77,8 @@ final class AllocationEmailService
         return $uploads;
     }
 
-    /**
-     * Dispatch the IT Equipment Allocation Form PDF & e-signature link with optional CC, BCC,
-     * extra file attachments, and per-send signature control.
-     *
-     * @param array<string, mixed>                              $formRecord
-     * @param array<int, array{tmp_name: string, name: string}> $extraAttachments
-     */
-    public static function sendAllocationEmail(
-        array $formRecord,
-        string $recipientEmail,
-        string $signUrl,
-        string $ccRaw = '',
-        string $bccRaw = '',
-        string $signatureMode = 'default',
-        array $extraAttachments = []
-    ): void {
-        if (!filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
-            throw new RuntimeException('Employee does not have a valid email address on file.');
-        }
-
-        $ccList  = self::parseEmailList($ccRaw, 'CC');
-        $bccList = self::parseEmailList($bccRaw, 'BCC');
-
+    private static function buildConfiguredMailer(): PHPMailer
+    {
         $host     = trim((string)setting('smtp_host', ''));
         $port     = (int)setting('smtp_port', '587');
         $enc      = strtolower(trim((string)setting('smtp_encryption', 'tls')));
@@ -111,6 +90,61 @@ final class AllocationEmailService
         if ($host === '' || $user === '' || $pass === '') {
             throw new RuntimeException('SMTP mail settings are not configured yet. Configure SMTP under Site Settings first.');
         }
+
+        $mail = new PHPMailer(true);
+        $mail->CharSet  = 'UTF-8';
+        $mail->isSMTP();
+        $mail->Host     = $host;
+        $mail->SMTPAuth = true;
+        $mail->Username = $user;
+        $mail->Password = $pass;
+        $mail->Port     = $port;
+        $mail->Timeout  = 20;
+
+        if ($enc === 'ssl' || $port === 465) {
+            $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
+        } elseif ($enc === 'tls' || $port === 587) {
+            $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+        } else {
+            $mail->SMTPAutoTLS = false;
+        }
+
+        $mail->SMTPOptions = [
+            'ssl' => [
+                'verify_peer'       => false,
+                'verify_peer_name'  => false,
+                'allow_self_signed' => true,
+            ],
+        ];
+
+        $mail->setFrom($from ?: $user, $fromName);
+        return $mail;
+    }
+
+    /**
+     * Dispatch the initial IT Equipment Allocation Form PDF & e-signature link,
+     * returning the exact Subject and Message-ID so subsequent signed notifications
+     * thread into the exact same email conversation.
+     *
+     * @param array<string, mixed>                              $formRecord
+     * @param array<int, array{tmp_name: string, name: string}> $extraAttachments
+     * @return array{subject: string, message_id: string}
+     */
+    public static function sendAllocationEmail(
+        array $formRecord,
+        string $recipientEmail,
+        string $signUrl,
+        string $ccRaw = '',
+        string $bccRaw = '',
+        string $signatureMode = 'default',
+        array $extraAttachments = []
+    ): array {
+        if (!filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
+            throw new RuntimeException('Employee does not have a valid email address on file.');
+        }
+
+        $ccList  = self::parseEmailList($ccRaw, 'CC');
+        $bccList = self::parseEmailList($bccRaw, 'BCC');
 
         $payload     = json_decode((string)$formRecord['payload_json'], true) ?: [];
         $companyName = (string)setting('app_name', 'Noor Staffing Group');
@@ -143,32 +177,7 @@ final class AllocationEmailService
         $prefix      = ($formRecord['form_type'] === 'multi') ? 'IT_Equipment_Allocation_Form_MultiItem_' : 'IT_Equipment_Allocation_Form_';
         $filename    = $prefix . $safeEmpSlug . '.pdf';
 
-        $mail = new PHPMailer(true);
-        $mail->isSMTP();
-        $mail->Host     = $host;
-        $mail->SMTPAuth = true;
-        $mail->Username = $user;
-        $mail->Password = $pass;
-        $mail->Port     = $port;
-        $mail->Timeout  = 20;
-
-        if ($enc === 'ssl' || $port === 465) {
-            $mail->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
-        } elseif ($enc === 'tls' || $port === 587) {
-            $mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
-        } else {
-            $mail->SMTPAutoTLS = false;
-        }
-
-        $mail->SMTPOptions = [
-            'ssl' => [
-                'verify_peer'       => false,
-                'verify_peer_name'  => false,
-                'allow_self_signed' => true,
-            ],
-        ];
-
-        $mail->setFrom($from ?: $user, $fromName);
+        $mail = self::buildConfiguredMailer();
         $mail->addAddress($recipientEmail, $empName);
 
         foreach ($ccList as $ccAddr) {
@@ -187,5 +196,128 @@ final class AllocationEmailService
         }
 
         $mail->send();
+
+        return [
+            'subject'    => $subject,
+            'message_id' => trim((string)$mail->getLastMessageID()),
+        ];
+    }
+
+    /**
+     * Send the signed Allocation Form PDF into the SAME email thread (Re: <Subject> + In-Reply-To/References)
+     * to all CC and BCC recipients, strictly EXCLUDING the employee's TO address.
+     *
+     * @param array<string, mixed> $formRecord
+     * @return array{recipients_count: int, cc: string[], bcc: string[]}
+     */
+    public static function sendSignedCopyToThread(
+        array $formRecord,
+        ?string $overrideCcRaw = null,
+        ?string $overrideBccRaw = null
+    ): array {
+        if (($formRecord['status'] ?? '') !== 'signed') {
+            throw new RuntimeException('Cannot send signed copy because this form has not been signed yet.');
+        }
+
+        $payload  = json_decode((string)$formRecord['payload_json'], true) ?: [];
+        $empEmail = strtolower(trim((string)($payload['employee_email'] ?? ($formRecord['sent_to_email'] ?? ''))));
+
+        $ccRaw  = $overrideCcRaw !== null ? $overrideCcRaw : (string)($payload['email_cc'] ?? '');
+        $bccRaw = $overrideBccRaw !== null ? $overrideBccRaw : (string)($payload['email_bcc'] ?? '');
+
+        $ccList  = self::parseEmailList($ccRaw, 'CC');
+        $bccList = self::parseEmailList($bccRaw, 'BCC');
+
+        // Exclude the employee's primary TO email address
+        $ccList = array_values(array_filter(
+            $ccList,
+            static fn(string $addr): bool => $empEmail === '' || strtolower($addr) !== $empEmail
+        ));
+        $bccList = array_values(array_filter(
+            $bccList,
+            static fn(string $addr): bool => $empEmail === '' || strtolower($addr) !== $empEmail
+        ));
+
+        if (empty($ccList) && empty($bccList)) {
+            return [
+                'recipients_count' => 0,
+                'cc'               => [],
+                'bcc'              => [],
+            ];
+        }
+
+        $companyName = (string)setting('app_name', 'Noor Staffing Group');
+        $empName     = (string)($payload['employee_name'] ?? 'Employee');
+        $signedBy    = (string)($formRecord['signed_by_name'] ?? $empName);
+        $signedAt    = (string)($formRecord['signed_at'] ?? gmdate('Y-m-d H:i:s'));
+        $sigHash     = (string)($formRecord['signature_hash'] ?? '');
+        $sigMode     = (string)($payload['signature_mode'] ?? 'default');
+
+        $assetLines = [];
+        foreach (($payload['items'] ?? []) as $it) {
+            $assetLines[] = '- ' . ($it['equipment_id'] ?? '') . ': ' . ($it['brand_model'] ?? '') . (!empty($it['serial_number']) ? ' (S/N: ' . $it['serial_number'] . ')' : '');
+        }
+        $assetSummary = !empty($assetLines)
+            ? implode("\n", $assetLines)
+            : (($payload['equipment_id'] ?? '') . ' — ' . ($payload['model'] ?? ''));
+
+        $origSubject = trim((string)($payload['last_email_subject'] ?? ''));
+        if ($origSubject === '') {
+            $subjectTpl  = trim((string)setting('allocation_email_subject', AllocationFormService::DEFAULT_EMAIL_SUBJECT));
+            $origSubject = strtr($subjectTpl !== '' ? $subjectTpl : AllocationFormService::DEFAULT_EMAIL_SUBJECT, [
+                '{{employee_name}}' => $empName,
+                '{{date}}'          => (string)($payload['issue_date'] ?? date('Y-m-d')),
+                '{{company_name}}'  => $companyName,
+            ]);
+        }
+        $threadSubject = preg_match('/^re:/i', $origSubject) ? $origSubject : ('Re: ' . $origSubject);
+
+        $body = "Hello Team,\n\n"
+            . "{$signedBy} has digitally signed the IT Equipment Allocation & Handover Form.\n\n"
+            . "Assigned Equipment:\n{$assetSummary}\n\n"
+            . "Signature Verification Details:\n"
+            . "- Signed By: {$signedBy}\n"
+            . "- Signed At: {$signedAt} UTC\n"
+            . ($sigHash !== '' ? "- Verification Hash (SHA-256): {$sigHash}\n" : '')
+            . "\nThe final signed PDF copy is attached to this thread for your records.\n\n"
+            . "Best regards,\n"
+            . "{$companyName} IT Asset Desk";
+
+        $pdfBytes    = AllocationFormService::renderPdfBinary($formRecord);
+        $safeEmpSlug = preg_replace('/[^A-Za-z0-9_\-]/', '_', $empName);
+        $prefix      = ($formRecord['form_type'] === 'multi') ? 'IT_Equipment_Allocation_Form_MultiItem_' : 'IT_Equipment_Allocation_Form_';
+        $filename    = $prefix . $safeEmpSlug . '-Signed.pdf';
+
+        $mail = self::buildConfiguredMailer();
+
+        // Keep original CC/BCC placement without sending to the employee (TO)
+        if (!empty($ccList)) {
+            foreach ($ccList as $ccAddr) {
+                $mail->addCC($ccAddr);
+            }
+        }
+        foreach ($bccList as $bccAddr) {
+            $mail->addBCC($bccAddr);
+        }
+
+        // Attach RFC-5322 email threading headers so Gmail/Outlook groups this reply into the exact same conversation
+        $origMsgId = trim((string)($payload['last_message_id'] ?? ''));
+        if ($origMsgId !== '') {
+            $formattedId = str_starts_with($origMsgId, '<') ? $origMsgId : "<{$origMsgId}>";
+            $mail->addCustomHeader('In-Reply-To', $formattedId);
+            $mail->addCustomHeader('References', $formattedId);
+        }
+
+        $mail->Subject = $threadSubject;
+        EmailSignatureService::applyToMailer($mail, $body, 'allocation', $sigMode);
+        $mail->addStringAttachment($pdfBytes, $filename, 'base64', 'application/pdf');
+
+        $mail->send();
+
+        return [
+            'recipients_count' => count($ccList) + count($bccList),
+            'cc'               => $ccList,
+            'bcc'              => $bccList,
+        ];
     }
 }
