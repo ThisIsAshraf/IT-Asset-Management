@@ -478,8 +478,22 @@ $stages = [
                         <div class="form-text">The permanent Asset Tag will remain unchanged.</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Assign to Employee (Optional)</label>
-                        <select class="form-select" name="to_employee_id">
+                        <label class="form-label d-flex justify-content-between align-items-center" for="transferEmployeeSelect">
+                            <span>Assign to Employee (Optional)</span>
+                            <span class="small text-secondary fw-normal" id="transferEmployeeCount"><?= count($employees) ?> available</span>
+                        </label>
+                        <div class="input-group input-group-sm mb-2">
+                            <span class="input-group-text bg-light text-secondary"><i class="bi bi-search"></i></span>
+                            <input type="text"
+                                class="form-control"
+                                id="transferEmployeeSearch"
+                                placeholder="Search employee name, ID code, or room..."
+                                autocomplete="off">
+                            <button type="button" class="btn btn-outline-secondary d-none" id="transferEmployeeClear" title="Clear search">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        </div>
+                        <select class="form-select" name="to_employee_id" id="transferEmployeeSelect">
                             <option value="">Leave Unassigned (In Stock)</option>
                             <?php foreach ($employees as $emp): ?>
                                 <option value="<?= $emp['id'] ?>" <?= ($a['employee_id'] == $emp['id']) ? 'selected' : '' ?>>
@@ -501,6 +515,90 @@ $stages = [
         </div>
     </div>
 </div>
+
+<script>
+    (function() {
+        const modalEl = document.getElementById('transferModal');
+        const searchInput = document.getElementById('transferEmployeeSearch');
+        const clearBtn = document.getElementById('transferEmployeeClear');
+        const selectEl = document.getElementById('transferEmployeeSelect');
+        const countEl = document.getElementById('transferEmployeeCount');
+
+        if (!searchInput || !selectEl) return;
+
+        const allOptions = Array.from(selectEl.options).map(opt => ({
+            value: opt.value,
+            text: opt.textContent,
+            searchText: opt.textContent.toLowerCase(),
+        }));
+        const totalEmployees = Math.max(0, allOptions.length - 1);
+
+        function applyEmployeeFilter() {
+            const query = searchInput.value.trim().toLowerCase();
+            const currentVal = selectEl.value;
+
+            if (clearBtn) {
+                clearBtn.classList.toggle('d-none', query === '');
+            }
+
+            selectEl.innerHTML = '';
+            let matchCount = 0;
+
+            allOptions.forEach(item => {
+                const isPlaceholder = (item.value === '');
+                const isMatch = query === '' || item.searchText.includes(query);
+
+                if (isPlaceholder || isMatch) {
+                    const opt = document.createElement('option');
+                    opt.value = item.value;
+                    opt.textContent = item.text;
+                    if (item.value === currentVal) {
+                        opt.selected = true;
+                    }
+                    selectEl.appendChild(opt);
+                    if (!isPlaceholder) {
+                        matchCount++;
+                    }
+                }
+            });
+
+            // If user typed a query and current selection is filtered out, highlight the first match
+            if (query !== '' && selectEl.value !== currentVal && selectEl.options.length > 1) {
+                selectEl.selectedIndex = 1;
+            }
+
+            if (countEl) {
+                countEl.textContent = query === '' ?
+                    totalEmployees + ' available' :
+                    matchCount + ' of ' + totalEmployees + ' match' + (matchCount === 1 ? '' : 'es');
+            }
+        }
+
+        searchInput.addEventListener('input', applyEmployeeFilter);
+        searchInput.addEventListener('keydown', function(ev) {
+            if (ev.key === 'Enter') {
+                ev.preventDefault();
+            }
+        });
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function() {
+                searchInput.value = '';
+                applyEmployeeFilter();
+                searchInput.focus();
+            });
+        }
+
+        if (modalEl) {
+            modalEl.addEventListener('hidden.bs.modal', function() {
+                if (searchInput.value !== '') {
+                    searchInput.value = '';
+                    applyEmployeeFilter();
+                }
+            });
+        }
+    })();
+</script>
 
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
