@@ -124,6 +124,13 @@ final class OAuthService
             if ($email === '') {
                 throw new \RuntimeException('Google account did not return a verified email address.');
             }
+            $verified = $userInfo['email_verified'] ?? false;
+            if (!($verified === true || $verified === 'true' || $verified === 1 || $verified === '1')) {
+                throw new \RuntimeException('Google account email address is not verified.');
+            }
+            if (!sso_domain_allowed($email, (string)($userInfo['hd'] ?? ''))) {
+                throw new \RuntimeException('Only organization Google Workspace accounts can sign in.');
+            }
 
             return [
                 'email' => $email,

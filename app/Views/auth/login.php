@@ -237,9 +237,12 @@ $mobileLogoW   = max(50, min(280, (int)round((int)setting('app_logo_width', '170
                         <?php endif; ?>
                     </div>
 
+                    <?php if (password_login_enabled()): ?>
                     <div class="divider-text">or sign in with password</div>
+                    <?php endif; ?>
                 <?php endif; ?>
 
+                <?php if (password_login_enabled()): ?>
                 <form method="post" action="<?= url('login') ?>">
                     <?= csrf_field() ?>
 
@@ -263,6 +266,9 @@ $mobileLogoW   = max(50, min(280, (int)round((int)setting('app_logo_width', '170
                         <i class="bi bi-box-arrow-in-right me-1"></i> Sign In to Portal
                     </button>
                 </form>
+                <?php elseif (!$googleEnabled && !$msEnabled): ?>
+                    <div class="alert alert-warning">Sign-in is not available yet. Please contact IT.</div>
+                <?php endif; ?>
 
                 <?php if (!empty($footerNote)): ?>
                     <div class="mt-4 pt-3 border-top text-center text-muted" style="font-size: 0.76rem;">

@@ -116,6 +116,13 @@ final class AuthController extends BaseController
      */
     public static function login(): void
     {
+        if (!password_login_enabled()) {
+            audit('password_login_blocked', 'user', null, ['email' => trim((string)($_POST['email'] ?? ''))]);
+            flash('danger', 'Password sign-in is disabled. Please use Continue with Google.');
+            redirect(url('login'));
+            return;
+        }
+
         $email    = trim((string)($_POST['email'] ?? ''));
         $password = (string)($_POST['password'] ?? '');
 

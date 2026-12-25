@@ -170,3 +170,30 @@ function format_dt(?string $value, bool $includeTime = true): string
         return $raw;
     }
 }
+
+/**
+ * Password sign-in toggle (Google-only deployments set AUTH_PASSWORD_LOGIN_ENABLED=false in .env).
+ */
+function password_login_enabled(): bool
+{
+    $v = strtolower(trim((string)($_ENV['AUTH_PASSWORD_LOGIN_ENABLED'] ?? getenv('AUTH_PASSWORD_LOGIN_ENABLED') ?: 'true')));
+    return !in_array($v, ['false', '0', 'off', 'no'], true);
+}
+
+/**
+ * Restrict Google SSO to the organization's Workspace domains (SSO_ALLOWED_DOMAINS, comma-separated).
+ * Empty list = no domain restriction. Requires a Google Workspace hosted-domain (hd) claim.
+ */
+function sso_domain_allowed(string $email, string $hd = ''): bool
+{
+    $raw = trim((string)($_ENV['SSO_ALLOWED_DOMAINS'] ?? getenv('SSO_ALLOWED_DOMAINS') ?: ''));
+    if ($raw === '') {
+        return true;
+    }
+    $allowed = array_filter(array_map(fn($d) => strtolower(trim($d)), explode(',', $raw)));
+    $domain  = strtolower(substr(strrchr($email, '@') ?: '', 1));
+    if ($domain === '' || !in_array($domain, $allowed, true)) {
+        return false;
+    }
+    return $hd !== '' && in_array(strtolower($hd), $allowed, true);
+}
