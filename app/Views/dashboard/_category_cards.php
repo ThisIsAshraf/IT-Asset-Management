@@ -120,25 +120,25 @@
                             <div class="col-3">
                                 <?php if ($canAssetsView): ?>
                                     <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'repair_damaged']) ?>" class="cat-mini-metric" title="Active assets in Maintenance or marked Damaged">
-                                        <span class="fw-bold <?= $repairOrDmg > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $repairOrDmg ?></span>
-                                        <span class="text-secondary text-nowrap" style="font-size: 0.65rem;">Repair/Dmg</span>
+                                        <span class="<?= $repairOrDmg > 0 ? 'fw-bold' : 'fw-bold text-secondary' ?>"<?= $repairOrDmg > 0 ? ' style="color: #ca8a04;"' : '' ?>><?= $repairOrDmg ?></span>
+                                        <span class="text-secondary text-nowrap" style="font-size: 0.65rem;">Repair</span>
                                     </a>
                                 <?php else: ?>
                                     <div class="cat-mini-metric">
-                                        <span class="fw-bold <?= $repairOrDmg > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $repairOrDmg ?></span>
-                                        <span class="text-secondary text-nowrap" style="font-size: 0.65rem;">Repair/Dmg</span>
+                                        <span class="<?= $repairOrDmg > 0 ? 'fw-bold' : 'fw-bold text-secondary' ?>"<?= $repairOrDmg > 0 ? ' style="color: #ca8a04;"' : '' ?>><?= $repairOrDmg ?></span>
+                                        <span class="text-secondary text-nowrap" style="font-size: 0.65rem;">Repair</span>
                                     </div>
                                 <?php endif; ?>
                             </div>
                             <div class="col-3">
                                 <?php if ($canAssetsView): ?>
                                     <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'retired_missing']) ?>" class="cat-mini-metric" title="Decommissioned (Retired) or Missing assets">
-                                        <span class="fw-bold <?= $other > 0 ? 'text-dark' : 'text-secondary' ?>"><?= $other ?></span>
+                                        <span class="fw-bold <?= $other > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $other ?></span>
                                         <span class="text-secondary text-nowrap" style="font-size: 0.65rem;">Ret/Miss</span>
                                     </a>
                                 <?php else: ?>
                                     <div class="cat-mini-metric">
-                                        <span class="fw-bold <?= $other > 0 ? 'text-dark' : 'text-secondary' ?>"><?= $other ?></span>
+                                        <span class="fw-bold <?= $other > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $other ?></span>
                                         <span class="text-secondary text-nowrap" style="font-size: 0.65rem;">Ret/Miss</span>
                                     </div>
                                 <?php endif; ?>
@@ -168,15 +168,15 @@
                                 <?php endif; ?>
                             <?php elseif ($maint > 0): ?>
                                 <?php if ($canAssetsView): ?>
-                                    <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="text-warning-emphasis fw-semibold text-decoration-none"><?= $maint ?> in repair</a>
+                                    <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="fw-semibold text-decoration-none" style="color: #ca8a04;"><?= $maint ?> in repair</a>
                                 <?php else: ?>
-                                    <span class="text-warning-emphasis fw-semibold"><?= $maint ?> in repair</span>
+                                    <span class="fw-semibold" style="color: #ca8a04;"><?= $maint ?> in repair</span>
                                 <?php endif; ?>
                             <?php elseif ($other > 0): ?>
                                 <?php if ($canAssetsView): ?>
-                                    <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'retired_missing']) ?>" class="text-secondary fw-semibold text-decoration-none"><?= $other ?> retired/missing</a>
+                                    <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'retired_missing']) ?>" class="text-danger fw-semibold text-decoration-none"><?= $other ?> retired/missing</a>
                                 <?php else: ?>
-                                    <span class="text-secondary"><?= $other ?> retired/missing</span>
+                                    <span class="text-danger fw-semibold"><?= $other ?> retired/missing</span>
                                 <?php endif; ?>
                             <?php else: ?>
                                 <span class="text-success">Healthy condition</span>
