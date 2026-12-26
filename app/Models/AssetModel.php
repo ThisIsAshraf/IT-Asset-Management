@@ -202,6 +202,12 @@ final class AssetModel
         if ($status !== '' && in_array($status, ['available', 'assigned', 'maintenance', 'retired', 'missing'], true)) {
             $whereParts[] = 'a.status = ?';
             $args[]       = $status;
+        } elseif ($status === 'damaged') {
+            $whereParts[] = "a.condition_status = 'damaged' AND a.status NOT IN ('retired', 'missing')";
+        } elseif ($status === 'repair_damaged') {
+            $whereParts[] = "(a.status = 'maintenance' OR (a.condition_status = 'damaged' AND a.status NOT IN ('retired', 'missing')))";
+        } elseif ($status === 'retired_missing') {
+            $whereParts[] = "a.status IN ('retired', 'missing')";
         }
 
         if ($branchId > 0) {

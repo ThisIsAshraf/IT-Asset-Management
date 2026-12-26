@@ -245,6 +245,9 @@ $resolveCategoryIcon = static function (string $catName): string {
                     <?php foreach (['available', 'assigned', 'maintenance', 'retired', 'missing'] as $st): ?>
                         <option value="<?= e($st) ?>" <?= $statusFilter === $st ? 'selected' : '' ?>><?= e(ucfirst($st)) ?></option>
                     <?php endforeach; ?>
+                    <option value="damaged" <?= $statusFilter === 'damaged' ? 'selected' : '' ?>>Damaged (Active)</option>
+                    <option value="repair_damaged" <?= $statusFilter === 'repair_damaged' ? 'selected' : '' ?>>Repair / Damaged (Active)</option>
+                    <option value="retired_missing" <?= $statusFilter === 'retired_missing' ? 'selected' : '' ?>>Retired / Missing</option>
                 </select>
             </div>
 

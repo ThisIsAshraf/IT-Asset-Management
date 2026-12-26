@@ -262,11 +262,17 @@ $resolveCatVisual = static function (string $name): array {
     </div>
     <div class="d-flex flex-wrap gap-2">
         <?php if ($canDashboardView && $canAssetsView): ?>
-            <a href="<?= url('assets', ['status' => 'maintenance']) ?>" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
-                Damaged: <strong class="text-danger"><?= $damagedCount ?></strong> &middot;
-                Retired: <strong><?= $counts['retired'] ?></strong> &middot;
-                Missing: <strong><?= $counts['missing'] ?></strong>
-            </a>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Asset status filters">
+                <a href="<?= url('assets', ['status' => 'damaged']) ?>" class="btn btn-outline-secondary rounded-start-pill px-3" title="Active assets marked Damaged">
+                    Damaged: <strong class="text-danger"><?= $damagedCount ?></strong>
+                </a>
+                <a href="<?= url('assets', ['status' => 'retired']) ?>" class="btn btn-outline-secondary px-3" title="Retired / Decommissioned assets">
+                    Retired: <strong><?= $counts['retired'] ?></strong>
+                </a>
+                <a href="<?= url('assets', ['status' => 'missing']) ?>" class="btn btn-outline-secondary rounded-end-pill px-3" title="Missing / Lost or Stolen assets">
+                    Missing: <strong><?= $counts['missing'] ?></strong>
+                </a>
+            </div>
         <?php endif; ?>
 
         <?php if ($canAssetsManage): ?>
@@ -411,9 +417,10 @@ $resolveCatVisual = static function (string $name): array {
                         $tot     = (int)$cr['cnt'];
                         $avail   = (int)$cr['available_cnt'];
                         $assign  = (int)$cr['assigned_cnt'];
-                        $maint   = (int)$cr['maintenance_cnt'];
-                        $damaged = (int)$cr['damaged_cnt'];
-                        $other   = (int)$cr['retired_missing_cnt'];
+                        $maint       = (int)$cr['maintenance_cnt'];
+                        $damaged     = (int)$cr['damaged_cnt'];
+                        $repairOrDmg = (int)($cr['repair_or_damaged_cnt'] ?? ($maint + $damaged));
+                        $other       = (int)$cr['retired_missing_cnt'];
                         $vis     = $resolveCatVisual((string)$cr['name']);
 
                         $denom     = max(1, $tot);
@@ -512,13 +519,13 @@ $resolveCatVisual = static function (string $name): array {
                                         </div>
                                         <div class="col-3">
                                             <?php if ($canAssetsView): ?>
-                                                <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'maintenance']) ?>" class="cat-mini-metric">
-                                                    <span class="fw-bold <?= ($maint + $damaged) > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $maint + $damaged ?></span>
+                                                <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'repair_damaged']) ?>" class="cat-mini-metric" title="Active assets in Maintenance or marked Damaged">
+                                                    <span class="fw-bold <?= $repairOrDmg > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $repairOrDmg ?></span>
                                                     <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
                                                 </a>
                                             <?php else: ?>
                                                 <div class="cat-mini-metric">
-                                                    <span class="fw-bold <?= ($maint + $damaged) > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $maint + $damaged ?></span>
+                                                    <span class="fw-bold <?= $repairOrDmg > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $repairOrDmg ?></span>
                                                     <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
                                                 </div>
                                             <?php endif; ?>
@@ -535,7 +542,9 @@ $resolveCatVisual = static function (string $name): array {
                                     </div>
                                     <div class="d-flex justify-content-between mt-1" style="font-size: 0.7rem;">
                                         <span class="text-secondary"><?= $tot > 0 ? (int)round(($assign / $tot) * 100) : 0 ?>% deployed</span>
-                                        <?php if ($damaged > 0): ?>
+                                        <?php if ($damaged > 0 && $other > 0): ?>
+                                            <span class="text-truncate ms-2"><span class="text-danger fw-semibold"><?= $damaged ?> dmg</span> &middot; <span class="text-secondary"><?= $other ?> ret/miss</span></span>
+                                        <?php elseif ($damaged > 0): ?>
                                             <span class="text-danger fw-semibold"><?= $damaged ?> damaged</span>
                                         <?php elseif ($other > 0): ?>
                                             <span class="text-secondary"><?= $other ?> retired/missing</span>
@@ -648,8 +657,8 @@ $resolveCatVisual = static function (string $name): array {
                                 </td>
                                 <td class="text-center">
                                     <?php if ($damaged > 0): ?>
-                                        <?php if ($canWarranties): ?>
-                                            <a href="<?= url('maintenance') ?>" class="cat-stat-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle">
+                                        <?php if ($canAssetsView): ?>
+                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'damaged']) ?>" class="cat-stat-pill bg-danger-subtle text-danger-emphasis border border-danger-subtle">
                                                 <?= number_format($damaged) ?>
                                             </a>
                                         <?php else: ?>
@@ -662,7 +671,7 @@ $resolveCatVisual = static function (string $name): array {
                                 <td class="text-center">
                                     <?php if ($other > 0): ?>
                                         <?php if ($canAssetsView): ?>
-                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'retired']) ?>" class="cat-stat-pill bg-secondary-subtle text-secondary-emphasis border">
+                                            <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'retired_missing']) ?>" class="cat-stat-pill bg-secondary-subtle text-secondary-emphasis border">
                                                 <?= number_format($other) ?>
                                             </a>
                                         <?php else: ?>

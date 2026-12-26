@@ -148,15 +148,22 @@ final class AssetOperationModel
 
         $pdo->beginTransaction();
         try {
+            $condStmt = $pdo->prepare('SELECT condition_status FROM assets WHERE id = ? LIMIT 1');
+            $condStmt->execute([$assetId]);
+            $currentCond = strtolower(trim((string)($condStmt->fetchColumn() ?: 'good')));
+            $conditionIn = ($method === 'scrapped')
+                ? 'damaged'
+                : (in_array($currentCond, ['fair', 'damaged'], true) ? $currentCond : 'good');
+
             $curAsn = $pdo->prepare('
                 UPDATE asset_assignments
                 SET returned_at = NOW(),
-                    condition_in = "damaged",
+                    condition_in = ?,
                     return_notes = CONCAT("Decommissioned/Disposed: ", ?),
                     received_by = ?
                 WHERE asset_id = ? AND returned_at IS NULL
             ');
-            $curAsn->execute([$reason, $userId, $assetId]);
+            $curAsn->execute([$conditionIn, $reason, $userId, $assetId]);
 
             $upAst = $pdo->prepare('UPDATE assets SET status = ?, retired_at = NOW(), updated_at = NOW() WHERE id = ?');
             $upAst->execute([$newStatus, $assetId]);
