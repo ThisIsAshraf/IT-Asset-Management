@@ -176,7 +176,24 @@ function format_dt(?string $value, bool $includeTime = true): string
  */
 function password_login_enabled(): bool
 {
-    $v = strtolower(trim((string)($_ENV['AUTH_PASSWORD_LOGIN_ENABLED'] ?? getenv('AUTH_PASSWORD_LOGIN_ENABLED') ?: 'true')));
+    $raw = $_ENV['AUTH_PASSWORD_LOGIN_ENABLED'] ?? null;
+    if ($raw === null || (is_string($raw) && trim($raw) === '')) {
+        $envVal = getenv('AUTH_PASSWORD_LOGIN_ENABLED');
+        $raw    = ($envVal !== false) ? $envVal : null;
+    }
+
+    if ($raw === null) {
+        return true;
+    }
+    if (is_bool($raw)) {
+        return $raw;
+    }
+
+    $v = strtolower(trim((string)$raw));
+    if ($v === '') {
+        return true;
+    }
+
     return !in_array($v, ['false', '0', 'off', 'no'], true);
 }
 

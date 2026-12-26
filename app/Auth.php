@@ -6,6 +6,9 @@ use App\Services\PermissionService;
 
 final class Auth
 {
+    private static ?int $verifiedUserId = null;
+    private static bool $verifiedActive = false;
+
     public static function start(): void
     {
         if (session_status() !== PHP_SESSION_ACTIVE) {
@@ -17,7 +20,48 @@ final class Auth
 
     public static function user(): ?array
     {
-        return $_SESSION['user'] ?? null;
+        if (empty($_SESSION['user']) || !is_array($_SESSION['user'])) {
+            self::$verifiedUserId = null;
+            self::$verifiedActive = false;
+            return null;
+        }
+
+        $sessionUserId = (int)($_SESSION['user']['id'] ?? 0);
+        if ($sessionUserId <= 0) {
+            self::clearSession();
+            return null;
+        }
+
+        if (self::$verifiedUserId === $sessionUserId) {
+            return self::$verifiedActive ? $_SESSION['user'] : null;
+        }
+
+        $stmt = Database::pdo()->prepare(
+            'SELECT u.id, u.name, u.email, u.role_id, u.is_active, r.name AS role
+             FROM users u
+             JOIN roles r ON r.id = u.role_id
+             WHERE u.id = ?
+             LIMIT 1'
+        );
+        $stmt->execute([$sessionUserId]);
+        $row = $stmt->fetch();
+
+        if (!$row || (int)$row['is_active'] !== 1) {
+            self::clearSession();
+            return null;
+        }
+
+        $_SESSION['user'] = [
+            'id'      => $row['id'],
+            'name'    => $row['name'],
+            'email'   => $row['email'],
+            'role_id' => (int)$row['role_id'],
+            'role'    => $row['role'],
+        ];
+        self::$verifiedUserId = $sessionUserId;
+        self::$verifiedActive = true;
+
+        return $_SESSION['user'];
     }
 
     public static function check(): bool
@@ -85,6 +129,8 @@ final class Auth
             'role_id' => (int)$u['role_id'],
             'role'    => $u['role'],
         ];
+        self::$verifiedUserId = (int)$u['id'];
+        self::$verifiedActive = true;
         return true;
     }
 
@@ -117,12 +163,34 @@ final class Auth
             'role_id' => (int)$u['role_id'],
             'role'    => $u['role'],
         ];
+        self::$verifiedUserId = (int)$u['id'];
+        self::$verifiedActive = true;
         return $_SESSION['user'];
     }
 
     public static function logout(): void
     {
+        self::clearSession();
+    }
+
+    private static function clearSession(): void
+    {
+        self::$verifiedUserId = null;
+        self::$verifiedActive = false;
         $_SESSION = [];
-        session_destroy();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            if (!headers_sent() && ini_get('session.use_cookies')) {
+                $params = session_get_cookie_params();
+                setcookie(session_name(), '', [
+                    'expires'  => time() - 42000,
+                    'path'     => $params['path'] ?: '/',
+                    'domain'   => $params['domain'] ?? '',
+                    'secure'   => (bool)($params['secure'] ?? false),
+                    'httponly' => (bool)($params['httponly'] ?? true),
+                    'samesite' => $params['samesite'] ?: 'Lax',
+                ]);
+            }
+            session_destroy();
+        }
     }
 }
