@@ -108,10 +108,10 @@ $resolveCatVisual = static function (string $name): array {
 
     .kpi-hero-icon {
         position: absolute;
+        top: 14px;
         right: 16px;
-        bottom: 14px;
-        font-size: 2.6rem;
-        opacity: 0.16;
+        font-size: 2.35rem;
+        opacity: 0.14;
         pointer-events: none;
     }
 
@@ -285,18 +285,34 @@ $resolveCatVisual = static function (string $name): array {
 
 <?php if ($canDashboardView): ?>
     <!-- 1. Executive Dark KPI Cards (Shown only to roles with `dashboard.view`) -->
+    <?php
+    $inactiveFleetCount = (int)$counts['retired'] + (int)$counts['missing'];
+    $activeFleetCount   = max(0, (int)$counts['all'] - $inactiveFleetCount);
+    $activeFleetPct     = $counts['all'] > 0 ? (int)round(($activeFleetCount / $counts['all']) * 100) : 0;
+    $inactiveParts      = [];
+    if ((int)$counts['retired'] > 0) {
+        $inactiveParts[] = number_format((int)$counts['retired']) . ' retired';
+    }
+    if ((int)$counts['missing'] > 0) {
+        $inactiveParts[] = number_format((int)$counts['missing']) . ' missing';
+    }
+    $fleetBreakdownHtml  = !empty($inactiveParts)
+        ? number_format((int)$counts['all']) . ' total &middot; ' . implode(' &middot; ', $inactiveParts)
+        : number_format((int)$counts['all']) . ' total (all active)';
+    $fleetBreakdownTitle = number_format((int)$counts['all']) . ' total' . (!empty($inactiveParts) ? ' | ' . implode(' | ', $inactiveParts) : ' (all active)');
+    ?>
     <div class="row g-3 mb-4">
         <div class="col-12 col-sm-6 <?= $canFleetValue ? 'col-xl-3' : 'col-xl-4' ?>">
             <div class="card kpi-hero-card variant-slate shadow-sm h-100">
                 <div class="card-body p-3 p-md-4">
-                    <div class="small text-white-50 fw-semibold mb-1">Total Assets</div>
-                    <div class="fs-2 fw-bold mb-2"><?= number_format($counts['all']) ?></div>
-                    <div class="d-flex justify-content-between small text-white-50 mb-1">
-                        <span>Active Fleet</span>
-                        <span>100%</span>
+                    <div class="small text-white-50 fw-semibold mb-1">Active Fleet</div>
+                    <div class="fs-2 fw-bold mb-2"><?= number_format($activeFleetCount) ?> <span class="fs-6 fw-normal text-white-50">Active</span></div>
+                    <div class="d-flex justify-content-between gap-2 small text-white-50 mb-1">
+                        <span class="text-truncate" title="<?= e($fleetBreakdownTitle) ?>"><?= $fleetBreakdownHtml ?></span>
+                        <span class="flex-shrink-0"><?= $activeFleetPct ?>%</span>
                     </div>
                     <div class="kpi-progress">
-                        <div class="kpi-progress-bar" style="width: 100%; background: #38bdf8;"></div>
+                        <div class="kpi-progress-bar" style="width: <?= $activeFleetPct ?>%; background: #38bdf8;"></div>
                     </div>
                     <i class="bi bi-hdd-stack kpi-hero-icon"></i>
                 </div>
@@ -343,9 +359,9 @@ $resolveCatVisual = static function (string $name): array {
                     <div class="card-body p-3 p-md-4">
                         <div class="small text-white-50 fw-semibold mb-1">Active Fleet Net Book Value</div>
                         <div class="fs-2 fw-bold mb-2 text-truncate"><?= e($baseCurrency) ?> <?= number_format($totalFleetValue, 0) ?></div>
-                        <div class="d-flex justify-content-between small text-white-50 mb-1">
-                            <span>Initial Cost: <?= e($baseCurrency) ?> <?= number_format($totalInitialCost ?? $totalFleetValue, 0) ?></span>
-                            <span>Maint./Miss: <?= $counts['maintenance'] + $counts['missing'] ?></span>
+                        <div class="d-flex justify-content-between gap-2 small text-white-50 mb-1">
+                            <span class="text-truncate">Initial Cost: <?= e($baseCurrency) ?> <?= number_format($totalInitialCost ?? $totalFleetValue, 0) ?></span>
+                            <span class="flex-shrink-0">Maint./Miss: <?= $counts['maintenance'] + $counts['missing'] ?></span>
                         </div>
                         <div class="kpi-progress">
                             <div class="kpi-progress-bar" style="width: <?= max(6, $maintenancePct) ?>%; background: #fbbf24;"></div>
@@ -408,156 +424,7 @@ $resolveCatVisual = static function (string $name): array {
             }
             ?>
 
-            <!-- VIEW A: Visual Category Cards Grid -->
-            <div class="card-body p-3 px-md-4" id="catCardsContainer">
-                <div class="row g-3">
-                    <?php foreach ($catRows as $cr): ?>
-                        <?php
-                        $catId   = (int)$cr['id'];
-                        $tot     = (int)$cr['cnt'];
-                        $avail   = (int)$cr['available_cnt'];
-                        $assign  = (int)$cr['assigned_cnt'];
-                        $maint       = (int)$cr['maintenance_cnt'];
-                        $damaged     = (int)$cr['damaged_cnt'];
-                        $repairOrDmg = (int)($cr['repair_or_damaged_cnt'] ?? ($maint + $damaged));
-                        $other       = (int)$cr['retired_missing_cnt'];
-                        $vis     = $resolveCatVisual((string)$cr['name']);
-
-                        $denom     = max(1, $tot);
-                        $pctAvail  = round(($avail / $denom) * 100, 1);
-                        $pctAssign = round(($assign / $denom) * 100, 1);
-                        $pctMaint  = round(($maint / $denom) * 100, 1);
-                        $pctOther  = max(0, 100 - ($pctAvail + $pctAssign + $pctMaint));
-
-                        $branchChips = [];
-                        if (!empty($cr['branch_mix'])) {
-                            foreach (explode('|', (string)$cr['branch_mix']) as $pair) {
-                                [$bCode, $bVal] = array_pad(explode(':', $pair, 2), 2, '0');
-                                $branchChips[]  = $bCode . ': ' . $bVal;
-                            }
-                        }
-                        ?>
-                        <div class="col-12 col-sm-6 col-lg-4 col-xl-3 dash-cat-item" data-name="<?= e(strtolower((string)$cr['name'])) ?>">
-                            <div class="cat-grid-card p-3 h-100 d-flex flex-column justify-content-between">
-                                <div>
-                                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                                        <div class="d-flex align-items-center gap-2 min-w-0">
-                                            <span class="cat-icon-badge" style="background: <?= e($vis['bg']) ?>; color: <?= e($vis['fg']) ?>;">
-                                                <i class="bi <?= e($vis['icon']) ?>"></i>
-                                            </span>
-                                            <div class="min-w-0">
-                                                <?php if ($canAssetsView): ?>
-                                                    <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="fw-bold text-dark text-decoration-none d-block text-truncate">
-                                                        <?= e($cr['name']) ?>
-                                                    </a>
-                                                <?php else: ?>
-                                                    <span class="fw-bold text-dark d-block text-truncate"><?= e($cr['name']) ?></span>
-                                                <?php endif; ?>
-                                                <div class="small text-secondary">
-                                                    <?= !empty($branchChips) ? e(implode(' · ', $branchChips)) : 'No units yet' ?>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                                            <?php if ($tot === 0): ?>
-                                                <span class="badge text-bg-light border text-secondary">Empty</span>
-                                            <?php elseif ($avail === 0): ?>
-                                                <span class="badge text-bg-danger-subtle text-danger-emphasis border border-danger-subtle">0 Stock</span>
-                                            <?php elseif ($avail <= 2): ?>
-                                                <span class="badge text-bg-warning-subtle text-warning-emphasis border border-warning-subtle">Low Stock</span>
-                                            <?php else: ?>
-                                                <span class="badge text-bg-success-subtle text-success-emphasis border border-success-subtle">In Stock</span>
-                                            <?php endif; ?>
-                                            <?php if ($canAssetsManage): ?>
-                                                <a href="<?= url('asset-create', ['category_id' => $catId]) ?>" class="btn btn-sm btn-light border py-0 px-1.5" title="Register new <?= e($cr['name']) ?>">
-                                                    <i class="bi bi-plus"></i>
-                                                </a>
-                                            <?php endif; ?>
-                                        </div>
-                                    </div>
-
-                                    <div class="row g-1 my-2">
-                                        <div class="col-3">
-                                            <?php if ($canAssetsView): ?>
-                                                <a href="<?= url('assets', ['category_id' => $catId]) ?>" class="cat-mini-metric">
-                                                    <span class="fw-bold text-dark"><?= $tot ?></span>
-                                                    <span class="text-secondary" style="font-size: 0.68rem;">Total</span>
-                                                </a>
-                                            <?php else: ?>
-                                                <div class="cat-mini-metric">
-                                                    <span class="fw-bold text-dark"><?= $tot ?></span>
-                                                    <span class="text-secondary" style="font-size: 0.68rem;">Total</span>
-                                                </div>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="col-3">
-                                            <?php if ($canAssetsView): ?>
-                                                <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'available']) ?>" class="cat-mini-metric">
-                                                    <span class="fw-bold <?= $avail > 0 ? 'text-success' : 'text-secondary' ?>"><?= $avail ?></span>
-                                                    <span class="text-secondary" style="font-size: 0.68rem;">In Stock</span>
-                                                </a>
-                                            <?php else: ?>
-                                                <div class="cat-mini-metric">
-                                                    <span class="fw-bold <?= $avail > 0 ? 'text-success' : 'text-secondary' ?>"><?= $avail ?></span>
-                                                    <span class="text-secondary" style="font-size: 0.68rem;">In Stock</span>
-                                                </div>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="col-3">
-                                            <?php if ($canAssetsView): ?>
-                                                <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'assigned']) ?>" class="cat-mini-metric">
-                                                    <span class="fw-bold <?= $assign > 0 ? 'text-primary' : 'text-secondary' ?>"><?= $assign ?></span>
-                                                    <span class="text-secondary" style="font-size: 0.68rem;">Assigned</span>
-                                                </a>
-                                            <?php else: ?>
-                                                <div class="cat-mini-metric">
-                                                    <span class="fw-bold <?= $assign > 0 ? 'text-primary' : 'text-secondary' ?>"><?= $assign ?></span>
-                                                    <span class="text-secondary" style="font-size: 0.68rem;">Assigned</span>
-                                                </div>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="col-3">
-                                            <?php if ($canAssetsView): ?>
-                                                <a href="<?= url('assets', ['category_id' => $catId, 'status' => 'repair_damaged']) ?>" class="cat-mini-metric" title="Active assets in Maintenance or marked Damaged">
-                                                    <span class="fw-bold <?= $repairOrDmg > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $repairOrDmg ?></span>
-                                                    <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
-                                                </a>
-                                            <?php else: ?>
-                                                <div class="cat-mini-metric">
-                                                    <span class="fw-bold <?= $repairOrDmg > 0 ? 'text-danger' : 'text-secondary' ?>"><?= $repairOrDmg ?></span>
-                                                    <span class="text-secondary" style="font-size: 0.68rem;">Repair/Dmg</span>
-                                                </div>
-                                            <?php endif; ?>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="pt-1">
-                                    <div class="cat-stacked-bar w-100" title="In Stock: <?= $avail ?> | Assigned: <?= $assign ?> | Repair: <?= $maint ?> | Retired/Missing: <?= $other ?>">
-                                        <?php if ($avail > 0): ?><div style="width: <?= $pctAvail ?>%; background: #10b981;"></div><?php endif; ?>
-                                        <?php if ($assign > 0): ?><div style="width: <?= $pctAssign ?>%; background: #4f46e5;"></div><?php endif; ?>
-                                        <?php if ($maint > 0): ?><div style="width: <?= $pctMaint ?>%; background: #f59e0b;"></div><?php endif; ?>
-                                        <?php if ($other > 0): ?><div style="width: <?= $pctOther ?>%; background: #94a3b8;"></div><?php endif; ?>
-                                    </div>
-                                    <div class="d-flex justify-content-between mt-1" style="font-size: 0.7rem;">
-                                        <span class="text-secondary"><?= $tot > 0 ? (int)round(($assign / $tot) * 100) : 0 ?>% deployed</span>
-                                        <?php if ($damaged > 0 && $other > 0): ?>
-                                            <span class="text-truncate ms-2"><span class="text-danger fw-semibold"><?= $damaged ?> dmg</span> &middot; <span class="text-secondary"><?= $other ?> ret/miss</span></span>
-                                        <?php elseif ($damaged > 0): ?>
-                                            <span class="text-danger fw-semibold"><?= $damaged ?> damaged</span>
-                                        <?php elseif ($other > 0): ?>
-                                            <span class="text-secondary"><?= $other ?> retired/missing</span>
-                                        <?php else: ?>
-                                            <span class="text-success">Healthy condition</span>
-                                        <?php endif; ?>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-            </div>
+            <?php require __DIR__ . '/_category_cards.php'; ?>
 
             <!-- VIEW B: Compact Matrix Table -->
             <div class="table-responsive d-none" id="catTableContainer">

@@ -165,8 +165,13 @@ final class AssetOperationModel
             ');
             $curAsn->execute([$conditionIn, $reason, $userId, $assetId]);
 
-            $upAst = $pdo->prepare('UPDATE assets SET status = ?, retired_at = NOW(), updated_at = NOW() WHERE id = ?');
-            $upAst->execute([$newStatus, $assetId]);
+            if ($method === 'scrapped') {
+                $upAst = $pdo->prepare("UPDATE assets SET status = ?, condition_status = 'damaged', retired_at = NOW(), updated_at = NOW() WHERE id = ?");
+                $upAst->execute([$newStatus, $assetId]);
+            } else {
+                $upAst = $pdo->prepare('UPDATE assets SET status = ?, retired_at = NOW(), updated_at = NOW() WHERE id = ?');
+                $upAst->execute([$newStatus, $assetId]);
+            }
 
             $insDisp = $pdo->prepare('
                 INSERT INTO asset_disposals(asset_id, disposal_date, disposal_method, salvage_value, currency, reason, authorized_by, created_at)
