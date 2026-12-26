@@ -130,7 +130,8 @@ final class DashboardReportModel
                    COALESCE(SUM(CASE WHEN a.status = 'available' THEN 1 ELSE 0 END), 0) AS available_cnt,
                    COALESCE(SUM(CASE WHEN a.status = 'assigned' THEN 1 ELSE 0 END), 0) AS assigned_cnt,
                    COALESCE(SUM(CASE WHEN a.status = 'maintenance' THEN 1 ELSE 0 END), 0) AS maintenance_cnt,
-                   COALESCE(SUM(CASE WHEN a.condition_status = 'damaged' THEN 1 ELSE 0 END), 0) AS damaged_cnt,
+                   COALESCE(SUM(CASE WHEN a.condition_status = 'damaged' AND a.status NOT IN ('retired', 'missing') THEN 1 ELSE 0 END), 0) AS damaged_cnt,
+                   COALESCE(SUM(CASE WHEN a.status = 'maintenance' OR (a.condition_status = 'damaged' AND a.status NOT IN ('retired', 'missing')) THEN 1 ELSE 0 END), 0) AS repair_or_damaged_cnt,
                    COALESCE(SUM(CASE WHEN a.status IN ('retired', 'missing') THEN 1 ELSE 0 END), 0) AS retired_missing_cnt
             FROM asset_categories c
             LEFT JOIN assets a ON a.category_id = c.id
