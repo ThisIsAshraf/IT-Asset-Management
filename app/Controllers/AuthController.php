@@ -86,7 +86,7 @@ final class AuthController extends BaseController
         try {
             $profile = OAuthService::handleCallback($provider, $code, $state);
             $email   = $profile['email'];
-            $user    = Auth::loginByVerifiedEmail($email);
+            $user    = Auth::loginByVerifiedEmail($email, strtolower($provider));
 
             if (!$user) {
                 audit('sso_login_denied', 'user', null, [
